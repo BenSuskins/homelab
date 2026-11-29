@@ -15,6 +15,7 @@ struct ProfileView: View {
     @Environment(\.openURL) private var openURL
 
     @State private var isConfirmingSignOut = false
+    @AppStorage(AppAppearance.preferenceKey) private var appearanceRawValue = AppAppearance.system.rawValue
 
     private var state: AppState? { session.appState }
 
@@ -23,6 +24,7 @@ struct ProfileView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
                     account
+                    appearance
                     repository
                     about
                     signOut
@@ -32,9 +34,8 @@ struct ProfileView: View {
                 .padding(.bottom, 28)
             }
             .scrollIndicators(.hidden)
-            .navigationTitle("Account")
+            .navigationTitle("Profile & App Settings")
             .navigationBarTitleDisplayMode(.inline)
-            .screenBackground()
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") { dismiss() }
@@ -43,6 +44,7 @@ struct ProfileView: View {
                 }
             }
         }
+        .presentationBackground(.regularMaterial)
     }
 
     // MARK: Sections
@@ -115,6 +117,27 @@ struct ProfileView: View {
                         label: "Last refresh",
                         value: state?.snapshot.lastRefreshedAt.map { RelativeTime.ago($0) } ?? "—"
                     )
+                }
+            }
+        }
+    }
+
+    private var appearance: some View {
+        VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
+            SectionHeader("Appearance")
+            Card {
+                VStack(alignment: .leading, spacing: 8) {
+                    Picker("Appearance", selection: $appearanceRawValue) {
+                        ForEach(AppAppearance.allCases) { option in
+                            Text(option.label).tag(option.rawValue)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityLabel("App appearance")
+
+                    Text("System follows your iPhone’s appearance.")
+                        .font(Typeface.footnote)
+                        .foregroundStyle(palette.textSecondary)
                 }
             }
         }

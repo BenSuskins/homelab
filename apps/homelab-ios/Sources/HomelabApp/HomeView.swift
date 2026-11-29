@@ -1,107 +1,73 @@
 import HomelabCore
 import SwiftUI
 
-/// The home screen, and the one the app opens on. It was a list of three rows
-/// and a sign-out button; it is now the `Status → Topic → Detail` grammar the
-/// Grafana dashboards use — a hero that answers "is anything wrong", a strip of
-/// numbers, then the workflows with their history under them, then what has
-/// happened recently.
-///
-/// The sign-out button is gone from here entirely: a destructive control under
-/// three buttons that deploy six hosts was one mis-tap from a surprise. It
-/// lives behind the profile button in the corner, where every other app puts it.
+/// A compact command-centre overview with direct paths to operational detail.
 struct HomeView: View {
-    @Environment(\.openURL) private var openURL
     @Environment(AppState.self) private var state
     @Environment(Session.self) private var session
+    @Environment(AppNavigation.self) private var navigation
     @Environment(\.palette) private var palette
 
     @State private var isShowingProfile = false
 
+    private var health: HealthMonitor { session.healthMonitor }
+
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
-                hero
-                statusStrip
-
-                section("Workflows") {
-                    ForEach(state.snapshot.runRows) { row in
+                overview
+                if let alert { attention(alert) }
+                section("At a glance") {
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: Metrics.cardSpacing) {
+                        summaryTile("Hosts", value: "\(health.snapshot.hosts.count)", detail: "\(health.snapshot.strainedHosts.count) need attention", symbol: "server.rack", action: { navigation.openHealth() })
+                        summaryTile("Services", value: "\(health.snapshot.upCount)/\(health.snapshot.services.count)", detail: "\(health.snapshot.downCount) unavailable", symbol: "heart.text.square", action: { navigation.openHealth() })
+                        summaryTile("Workflows", value: "\(state.snapshot.runRows.filter { $0.status.isActive }.count)", detail: "\(state.snapshot.runRows.count) tracked", symbol: "arrow.triangle.2.circlepath", action: { navigation.openDeployments() })
+                        summaryTile("Open PRs", value: "\(state.snapshot.pullRequests.count)", detail: "\(state.mergeablePullRequests.count) ready", symbol: "arrow.trianglehead.pull", action: { navigation.openDeployments() })
+                    }
+                }
+                section("Latest update") {
+                    if let row = state.snapshot.runRows.first(where: { $0.workflow == .update }) {
                         WorkflowCard(row: row, history: state.runHistory(for: row.workflow))
                     }
                 }
-
-                section("Pull requests") {
-                    PullRequestsView(embedded: true)
-                }
-
-                if !state.history.timeline.isEmpty {
-                    section("Recent activity") {
-                        ActivityTimeline(entries: Array(state.history.timeline.prefix(8)))
-                    }
-                }
-
-                links
             }
             .padding(.horizontal, Metrics.gutter)
             .padding(.bottom, 28)
         }
         .scrollBounceBehavior(.always, axes: .vertical)
         .scrollIndicators(.hidden)
-        .navigationTitle("Homelab")
+        .navigationTitle("Home")
         .navigationBarTitleDisplayMode(.large)
         .screenBackground()
         .refreshable {
-            // Pull-to-refresh is the one gesture that means "I want the real
-            // thing", so it always fetches the deep page rather than waiting
-            // for the two-minute history window to come round.
             state.invalidateHistory()
             await state.refresh()
+            await health.refresh()
         }
+        .task { await health.refresh() }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                ProfileButton(viewer: session.viewer) { isShowingProfile = true }
+                ProfileButton { isShowingProfile = true }
             }
         }
-        .sheet(isPresented: $isShowingProfile) {
-            ProfileView()
-        }
+        .sheet(isPresented: $isShowingProfile) { ProfileView() }
     }
 
-    // MARK: Status
-
-    private var hero: some View {
+    private var overview: some View {
         Card {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 9) {
-                    StatusDot(
-                        colour: state.snapshot.lastRefreshedAt == nil ? palette.textTertiary : palette.color(for: state.snapshot.glyph),
-                        size: 9,
-                        isPulsing: state.snapshot.hasActiveRun
-                    )
-                    Text(headline)
-                        .font(Typeface.headline)
-                        .foregroundStyle(palette.textPrimary)
-                    Spacer(minLength: 0)
-                    if state.isRefreshing {
-                        ProgressView()
-                            .controlSize(.mini)
-                            .tint(palette.textTertiary)
-                    }
+                    StatusDot(colour: overviewTint, size: 9, isPulsing: state.snapshot.hasActiveRun)
+                    Text(overviewTitle).font(Typeface.headline).foregroundStyle(palette.textPrimary)
+                    Spacer()
+                    if state.isRefreshing || health.isRefreshing { ProgressView().controlSize(.mini) }
                 }
-
-                Text(subheadline)
-                    .font(Typeface.caption)
-                    .foregroundStyle(palette.textSecondary)
-
-                if let waiting = state.snapshot.runRows.first(where: { $0.status == .awaitingApproval }),
-                   let url = waiting.run?.url {
-                    Link(destination: url) {
-                        Label("Review \(waiting.workflow.displayName) approval", systemImage: "arrow.up.right")
-                            .font(Typeface.caption.weight(.semibold))
-                            .frame(minHeight: 44)
-                    }
+                Text("\(health.snapshot.hosts.count) hosts · \(health.snapshot.upCount) of \(health.snapshot.services.count) services up · \(state.snapshot.pullRequests.count) open PRs")
+                    .font(Typeface.caption).foregroundStyle(palette.textSecondary)
+                if let refreshed = health.snapshot.lastRefreshedAt {
+                    Text("Health updated \(RelativeTime.ago(refreshed))")
+                        .font(Typeface.footnote).foregroundStyle(palette.textTertiary)
                 }
-
                 if let error = state.snapshot.errorMessage, state.actionFailure == nil {
                     RequestFailure(message: error) { await state.refresh() }
                 }
@@ -110,6 +76,7 @@ struct HomeView: View {
                         Label(error, systemImage: "exclamationmark.triangle")
                             .font(Typeface.caption)
                             .foregroundStyle(palette.negative)
+                        Spacer(minLength: 4)
                         Button("Dismiss") { state.clearActionFailure() }
                             .font(Typeface.caption)
                             .frame(minHeight: 44)
@@ -119,116 +86,89 @@ struct HomeView: View {
         }
     }
 
-    private var headline: String {
-        guard state.snapshot.lastRefreshedAt != nil else {
-            return state.isRefreshing ? "Loading workflows…" : "Workflow status unavailable"
-        }
-        if state.snapshot.errorMessage != nil { return "Showing the last workflow status" }
-        if let failing = state.snapshot.runRows.first(where: { $0.status == .failed }) {
-            return "\(failing.workflow.displayName) failed"
-        }
-        if let active = state.snapshot.runRows.first(where: { $0.status.isActive }) {
-            return "\(active.workflow.displayName) \(active.status == .queued ? "queued" : "running")"
-        }
-        if let waiting = state.snapshot.runRows.first(where: { $0.status == .awaitingApproval }) {
-            return "\(waiting.workflow.displayName) awaiting approval"
-        }
-        if state.snapshot.runRows.allSatisfy({ $0.status == .succeeded }) { return "All workflows passed" }
-        return "No active workflows"
+    private var overviewTitle: String {
+        if !health.snapshot.downServices.isEmpty { return "\(health.snapshot.downServices.count) services need attention" }
+        if !health.snapshot.strainedHosts.isEmpty { return "\(health.snapshot.strainedHosts.count) hosts need attention" }
+        if state.snapshot.runRows.contains(where: { $0.status == .failed }) { return "A workflow needs attention" }
+        if health.snapshot.isEmpty { return health.isRefreshing ? "Loading homelab…" : "Health status unavailable" }
+        return "Homelab is healthy"
     }
 
-    private var subheadline: String {
-        var parts: [String] = []
-        if let refreshed = state.snapshot.lastRefreshedAt {
-            parts.append("Updated \(RelativeTime.ago(refreshed))")
-        } else {
-            parts.append("Not refreshed yet")
-        }
-        let deploys = state.history.deployCount(since: Date().addingTimeInterval(-7 * 86_400))
-        if deploys > 0 {
-            parts.append("\(deploys) deploy\(deploys == 1 ? "" : "s") this week")
-        }
-        return parts.joined(separator: " · ")
+    private var overviewTint: Color {
+        if !health.snapshot.downServices.isEmpty { return palette.negative }
+        if !health.snapshot.strainedHosts.isEmpty { return palette.warning }
+        return health.snapshot.isEmpty ? palette.textTertiary : palette.positive
     }
 
-    private var statusStrip: some View {
-        StatStrip {
-            StatTile(
-                label: "Pass rate",
-                value: state.history.successRate.map { "\(Int(($0 * 100).rounded()))%" } ?? "—",
-                tint: passRateTint,
-                detail: "last \(state.history.histories.flatMap(\.judged).count) runs"
-            )
-            StatTile(
-                label: "Deploys",
-                value: "\(state.history.deployCount(since: Date().addingTimeInterval(-7 * 86_400)))",
-                detail: "7 days"
-            )
-            StatTile(
-                label: "Open PRs",
-                value: "\(state.snapshot.pullRequests.count)",
-                tint: state.mergeablePullRequests.isEmpty ? nil : palette.accent,
-                detail: state.mergeablePullRequests.isEmpty
-                    ? "none ready"
-                    : "\(state.mergeablePullRequests.count) ready"
-            )
-        }
+    private enum Attention {
+        case service(ServiceHealth)
+        case host(HostHealth)
+        case workflow(RunRow)
     }
 
-    private var passRateTint: Color? {
-        guard let rate = state.history.successRate else { return nil }
-        if rate >= 0.9 { return palette.positive }
-        return rate >= 0.7 ? palette.warning : palette.negative
+    private var alert: Attention? {
+        if let service = health.snapshot.downServices.first { return .service(service) }
+        if let host = health.snapshot.strainedHosts.first { return .host(host) }
+        if let workflow = state.snapshot.runRows.first(where: { $0.status == .failed }) { return .workflow(workflow) }
+        return nil
     }
 
-    // MARK: Links
-
-    private var links: some View {
-        section("Links") {
-            HStack(spacing: 8) {
-                ForEach(state.quickLinks) { link in
-                    Button {
-                        openURL(link.url)
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: link.symbolName)
-                                .font(.system(size: 11, weight: .medium))
-                            Text(link.title)
-                                .font(Typeface.caption)
+    @ViewBuilder private func attention(_ alert: Attention) -> some View {
+        section("Needs attention") {
+            Card {
+                HStack(alignment: .center, spacing: 12) {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(palette.warning)
+                    VStack(alignment: .leading, spacing: 3) {
+                        switch alert {
+                        case .service(let service):
+                            Text("\(service.name) is down").font(Typeface.body).foregroundStyle(palette.textPrimary)
+                            Text(service.host).font(Typeface.caption).foregroundStyle(palette.textSecondary)
+                        case .host(let host):
+                            Text("\(host.host) needs attention").font(Typeface.body).foregroundStyle(palette.textPrimary)
+                            Text("Review host readings and services").font(Typeface.caption).foregroundStyle(palette.textSecondary)
+                        case .workflow(let row):
+                            Text("\(row.workflow.displayName) failed").font(Typeface.body).foregroundStyle(palette.textPrimary)
+                            Text(row.subtitle()).font(Typeface.caption).foregroundStyle(palette.textSecondary)
                         }
-                        .foregroundStyle(palette.textSecondary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                        .background(
-                            RoundedRectangle(cornerRadius: Metrics.innerCorner, style: .continuous)
-                                .fill(palette.surface)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: Metrics.innerCorner, style: .continuous)
-                                .strokeBorder(palette.border, lineWidth: Metrics.hairline)
-                        )
                     }
-                    .buttonStyle(.plain)
+                    Spacer(minLength: 4)
+                    switch alert {
+                    case .service(let service):
+                        Button("Logs") { navigation.openHealth(.logs(service.host)) }.font(Typeface.caption.weight(.semibold))
+                    case .host(let host):
+                        Button("Details") { navigation.openHealth(.host(host.host)) }.font(Typeface.caption.weight(.semibold))
+                    case .workflow:
+                        Button("Open") { navigation.openDeployments() }.font(Typeface.caption.weight(.semibold))
+                    }
                 }
+                .frame(minHeight: 44)
             }
         }
     }
 
-    @ViewBuilder
-    private func section<Content: View>(
-        _ title: String,
-        @ViewBuilder content: () -> Content
-    ) -> some View {
-        VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
-            SectionHeader(title)
-            content()
+    private func summaryTile(_ title: String, value: String, detail: String, symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Card {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label(title, systemImage: symbol).font(Typeface.caption).foregroundStyle(palette.textSecondary)
+                    Text(value).font(Typeface.headline.monospacedDigit()).foregroundStyle(palette.textPrimary)
+                    Text(detail).font(Typeface.footnote).foregroundStyle(palette.textTertiary).lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
+            }
         }
+        .buttonStyle(.plain)
+        .accessibilityHint("Opens \(title.lowercased())")
+    }
+
+    @ViewBuilder private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: Metrics.cardSpacing) { SectionHeader(title); content() }
     }
 }
 
 /// One workflow: what it is doing now, what it has been doing, and the button
 /// that starts or stops it.
-private struct WorkflowCard: View {
+struct WorkflowCard: View {
     let row: RunRow
     let history: RunHistory?
 
@@ -264,9 +204,12 @@ private struct WorkflowCard: View {
                     Text(row.workflow.displayName)
                         .font(Typeface.body)
                         .foregroundStyle(palette.textPrimary)
+                    Text(row.workflow.summary)
+                        .font(Typeface.footnote)
+                        .foregroundStyle(palette.textSecondary)
                     Text(row.subtitle())
                         .font(Typeface.caption)
-                        .foregroundStyle(palette.textSecondary)
+                        .foregroundStyle(palette.textTertiary)
                 }
                 .frame(minHeight: 44)
             }
@@ -309,14 +252,21 @@ private struct WorkflowCard: View {
                 Task { await state.cancel(row.workflow) }
             }
         } else {
-            IconButton(
-                symbol: "play.fill",
-                label: "Run \(row.workflow.displayName)",
-                tint: palette.accent,
-                isEnabled: state.canTrigger(row.workflow)
-            ) {
+            Button {
                 Task { await state.trigger(row.workflow) }
+            } label: {
+                Label(row.workflow == .update ? "Run Update" : "Run", systemImage: "play.fill")
+                    .font(Typeface.footnote.weight(.semibold))
+                    .labelStyle(.titleAndIcon)
+                    .foregroundStyle(palette.accent)
+                    .padding(.horizontal, 10)
+                    .frame(minHeight: 44)
+                    .background(Capsule().fill(palette.accentMuted))
             }
+            .buttonStyle(.plain)
+            .disabled(!state.canTrigger(row.workflow))
+            .opacity(state.canTrigger(row.workflow) ? 1 : 0.55)
+            .accessibilityLabel("Run \(row.workflow.displayName). \(row.workflow.summary). Face ID required.")
         }
     }
 }
@@ -384,39 +334,39 @@ private struct ActivityTimeline: View {
 /// answer to "which account is this phone acting as", which the app previously
 /// never said anywhere.
 struct ProfileButton: View {
-    let viewer: GitHubViewer?
     let action: () -> Void
 
     @Environment(\.palette) private var palette
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
         Button(action: action) {
             ZStack {
-                Circle()
-                    .fill(palette.surfaceRaised)
-                    .overlay(Circle().strokeBorder(palette.border, lineWidth: Metrics.hairline))
-
-                if let url = viewer?.avatarURL {
-                    AsyncImage(url: url) { image in
-                        image.resizable().scaledToFill()
-                    } placeholder: {
-                        initial
-                    }
-                    .clipShape(Circle())
-                } else {
-                    initial
-                }
+                Text("BS")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(palette.textSecondary)
             }
             .frame(width: 28, height: 28)
             .frame(width: 44, height: 44)
+            .background(
+                reduceTransparency ? AnyShapeStyle(palette.surfaceRaised) : AnyShapeStyle(.ultraThinMaterial),
+                in: Circle()
+            )
+            .overlay {
+                Circle()
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [.white.opacity(0.72), palette.border.opacity(0.8), palette.border.opacity(0.45)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: Metrics.hairline
+                    )
+            }
+            .shadow(color: .black.opacity(0.12), radius: 9, x: 0, y: 4)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Account")
+        .accessibilityLabel("Profile and app settings")
     }
 
-    private var initial: some View {
-        Text(viewer?.initial ?? "?")
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(palette.textSecondary)
-    }
 }

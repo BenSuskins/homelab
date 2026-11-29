@@ -1,13 +1,48 @@
 import HomelabCore
 import SwiftUI
 
+struct DeploymentsView: View {
+    @Environment(AppState.self) private var state
+    @State private var isShowingProfile = false
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
+                VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
+                    SectionHeader("Workflows")
+                    ForEach(state.snapshot.runRows) { row in
+                        WorkflowCard(row: row, history: state.runHistory(for: row.workflow))
+                    }
+                }
+                VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
+                    SectionHeader("Open pull requests")
+                    PullRequestsView(embedded: true)
+                }
+            }
+            .padding(.horizontal, Metrics.gutter)
+            .padding(.bottom, 28)
+        }
+        .scrollBounceBehavior(.always, axes: .vertical)
+        .scrollIndicators(.hidden)
+        .refreshable { state.invalidateHistory(); await state.refresh() }
+        .navigationTitle("Deployments")
+        .navigationBarTitleDisplayMode(.large)
+        .screenBackground()
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                ProfileButton { isShowingProfile = true }
+            }
+        }
+        .sheet(isPresented: $isShowingProfile) { ProfileView() }
+    }
+}
+
 /// Open pull requests, with the one that can be merged made obvious and the
 /// consequence of merging said out loud: a squash onto `main` starts Update
 /// Homelab, which deploys six hosts.
 struct PullRequestsView: View {
     var embedded = false
     @Environment(AppState.self) private var state
-    @Environment(Session.self) private var session
     @Environment(\.palette) private var palette
 
     @State private var isShowingProfile = false
@@ -29,7 +64,7 @@ struct PullRequestsView: View {
         .toolbar {
             if !embedded {
                 ToolbarItem(placement: .topBarTrailing) {
-                    ProfileButton(viewer: session.viewer) { isShowingProfile = true }
+                    ProfileButton { isShowingProfile = true }
                 }
             }
         }
