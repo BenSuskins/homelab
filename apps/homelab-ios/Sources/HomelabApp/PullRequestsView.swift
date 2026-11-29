@@ -5,6 +5,7 @@ import SwiftUI
 /// consequence of merging said out loud: a squash onto `main` starts Update
 /// Homelab, which deploys six hosts.
 struct PullRequestsView: View {
+    var embedded = false
     @Environment(AppState.self) private var state
     @Environment(Session.self) private var session
     @Environment(\.palette) private var palette
@@ -12,49 +13,56 @@ struct PullRequestsView: View {
     @State private var isShowingProfile = false
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
-                if let error = state.snapshot.errorMessage {
-                    RequestFailure(message: error) { await state.refresh() }
-                }
-                if state.snapshot.lastRefreshedAt == nil {
-                    if state.isRefreshing { ProgressView("Loading pull requests…") }
-                    else if state.snapshot.errorMessage == nil {
-                        EmptyState(title: "Pull requests not loaded", message: "Refresh to read GitHub.")
-                    }
-                } else if state.snapshot.pullRequests.isEmpty {
-                    EmptyState(
-                        title: "No open pull requests",
-                        message: "GitHub reports no open pull requests.",
-                        symbol: "checkmark.circle",
-                        tint: palette.positive
-                    )
-                } else {
-                    strip
-
-                    if !state.mergeablePullRequests.isEmpty {
-                        group("Ready to merge", state.mergeablePullRequests)
-                    }
-                    if !blocked.isEmpty {
-                        group("Waiting", blocked)
-                    }
-                }
+        Group {
+            if embedded {
+                listContent
+            } else {
+                ScrollView { listContent }
+                    .scrollBounceBehavior(.always, axes: .vertical)
+                    .scrollIndicators(.hidden)
+                    .refreshable { await state.refresh() }
             }
-            .padding(.horizontal, Metrics.gutter)
-            .padding(.bottom, 28)
         }
-        .scrollBounceBehavior(.always, axes: .vertical)
-        .scrollIndicators(.hidden)
-        .navigationTitle("Pull requests")
+        .navigationTitle(embedded ? "" : "Pull requests")
         .navigationBarTitleDisplayMode(.large)
         .screenBackground()
-        .refreshable { await state.refresh() }
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                ProfileButton(viewer: session.viewer) { isShowingProfile = true }
+            if !embedded {
+                ToolbarItem(placement: .topBarTrailing) {
+                    ProfileButton(viewer: session.viewer) { isShowingProfile = true }
+                }
             }
         }
         .sheet(isPresented: $isShowingProfile) { ProfileView() }
+    }
+
+    private var listContent: some View {
+        LazyVStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
+            if let error = state.snapshot.errorMessage {
+                RequestFailure(message: error) { await state.refresh() }
+            }
+            if state.snapshot.lastRefreshedAt == nil {
+                if state.isRefreshing { ProgressView("Loading pull requests…") }
+                else if state.snapshot.errorMessage == nil {
+                    EmptyState(title: "Pull requests not loaded", message: "Refresh to read GitHub.")
+                }
+            } else if state.snapshot.pullRequests.isEmpty {
+                EmptyState(
+                    title: "No open pull requests",
+                    message: "GitHub reports no open pull requests.",
+                    symbol: "checkmark.circle",
+                    tint: palette.positive
+                )
+            } else {
+                strip
+                if !state.mergeablePullRequests.isEmpty {
+                    group("Ready to merge", state.mergeablePullRequests)
+                }
+                if !blocked.isEmpty { group("Waiting", blocked) }
+            }
+        }
+        .padding(.horizontal, embedded ? 0 : Metrics.gutter)
+        .padding(.bottom, embedded ? 0 : 28)
     }
 
     private var blocked: [PullRequestSummary] {

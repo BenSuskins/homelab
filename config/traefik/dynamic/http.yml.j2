@@ -28,6 +28,19 @@ http:
         - {{ svc.middleware }}
 {% endif %}
       tls: true
+{% if svc.authelia_bypass_path_prefix is defined %}
+    {{ svc.name }}-api:
+      rule: "Host(`{{ svc.host }}`) && (Path(`{{ svc.authelia_bypass_path_prefix }}`) || PathPrefix(`{{ svc.authelia_bypass_path_prefix }}/`))"
+      priority: 100
+      service: "{{ svc.name }}"
+      entryPoints:
+        - websecure
+      middlewares:
+        - private-network
+        - ratelimit
+        - security-headers
+      tls: true
+{% endif %}
 {% endfor %}
 
   middlewares:

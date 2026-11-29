@@ -2,7 +2,7 @@ import HomelabCore
 import SwiftUI
 
 private enum AppTab: String {
-    case home, pulls, health, logs
+    case home, health, media
 }
 
 struct RootView: View {
@@ -20,9 +20,10 @@ struct RootView: View {
                 guard url.scheme == "homelab" else { return }
                 switch url.host {
                 case "home": selectedTab = .home
-                case "pull-requests": selectedTab = .pulls
+                case "pull-requests": selectedTab = .home
                 case "health": selectedTab = .health
-                case "logs": selectedTab = .logs
+                case "logs": selectedTab = .health
+                case "media": selectedTab = .media
                 default: break
                 }
             }
@@ -71,14 +72,11 @@ private struct SignedInView: View {
             Tab("Home", systemImage: "square.grid.2x2", value: .home) {
                 NavigationStack { HomeView() }
             }
-            Tab("Pull requests", systemImage: "arrow.trianglehead.pull", value: .pulls) {
-                NavigationStack { PullRequestsView() }
-            }
             Tab("Health", systemImage: "waveform.path.ecg", value: .health) {
                 NavigationStack { HealthView() }
             }
-            Tab("Logs", systemImage: "doc.text.magnifyingglass", value: .logs) {
-                NavigationStack { LogsView() }
+            Tab("Media", systemImage: "play.rectangle.on.rectangle", value: .media) {
+                NavigationStack { MediaView() }
             }
         }
         .environment(state)

@@ -42,6 +42,9 @@ struct HealthView: View {
                     section("Hosts") { hosts }
                     if !monitor.snapshot.services.isEmpty { section("Services") { services } }
                 }
+                section("Logs") {
+                    LogsView(embedded: true)
+                }
             }
             .padding(.horizontal, Metrics.gutter)
             .padding(.bottom, 28)
@@ -51,8 +54,14 @@ struct HealthView: View {
         .navigationTitle("Health")
         .navigationBarTitleDisplayMode(.large)
         .screenBackground()
-        .refreshable { await monitor.refresh() }
-        .task { await monitor.refresh() }
+        .refreshable {
+            await monitor.refresh()
+            await session.logMonitor.refresh()
+        }
+        .task {
+            await monitor.refresh()
+            await session.logMonitor.refresh()
+        }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 ProfileButton(viewer: session.viewer) { isShowingProfile = true }
