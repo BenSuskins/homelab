@@ -102,6 +102,46 @@ struct SeerrClientTests {
         #expect(URLComponents(url: sent[1].url!, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "requestedBy" })?.value == "7")
     }
 
+    @Test("loads movie and TV titles from media details")
+    func loadsRequestTitles() async throws {
+        let transport = SeerrStubTransport(responses: [
+            .init(statusCode: 200, headers: [:], data: Data(#"{"id":41,"title":"Arrival"}"#.utf8)),
+            .init(statusCode: 200, headers: [:], data: Data(#"{"id":42,"name":"Severance"}"#.utf8)),
+        ])
+        let client = SeerrClient(
+            baseURL: URL(string: "https://seerr.test")!,
+            transport: transport,
+            tokens: InMemoryTokenStore(token: "session")
+        )
+
+        let movie = try await client.details(for: .movie, id: 41)
+        let tv = try await client.details(for: .tv, id: 42)
+
+        #expect(movie.title == "Arrival")
+        #expect(tv.title == "Severance")
+        let sent = await transport.requests
+        #expect(sent[0].url?.path == "/api/v1/movie/41")
+        #expect(sent[1].url?.path == "/api/v1/tv/42")
+    }
+
+    @Test("clears a Seerr session rejected with HTTP 401")
+    func clearsExpiredSession() async {
+        let transport = SeerrStubTransport(responses: [
+            .init(statusCode: 401, headers: [:], data: Data()),
+        ])
+        let tokens = InMemoryTokenStore(token: "expired-session")
+        let client = SeerrClient(baseURL: URL(string: "https://seerr.test")!, transport: transport, tokens: tokens)
+
+        do {
+            _ = try await client.search("Arrival")
+            Issue.record("Expected sign-in failure")
+        } catch {
+            #expect(error == SeerrFailure.signedOut)
+        }
+
+        #expect(await tokens.token() == nil)
+    }
+
     @Test("request approval and availability remain independent")
     func decodesSeparateRequestAndAvailabilityStatuses() throws {
         let request = try JSONDecoder().decode(
@@ -160,6 +200,21 @@ struct SeerrClientTests {
         let requests = await transport.requests
         #expect(requests.first?.url?.path == "/api/v1/auth/logout")
         #expect(requests.first?.value(forHTTPHeaderField: "Cookie") == "connect.sid=session")
+    }
+}
+
+@Suite("Seerr media availability")
+struct SeerrAvailabilityTests {
+    @Test("labels every known availability state")
+    func labelsKnownStates() {
+        #expect(SeerrMediaAvailability.label(for: 2) == "Queued")
+        #expect(SeerrMediaAvailability.label(for: 3) == "Downloading")
+        #expect(SeerrMediaAvailability.label(for: 4) == "Partly available")
+        #expect(SeerrMediaAvailability.label(for: 5) == "Available")
+        #expect(SeerrMediaAvailability.label(for: 6) == "Blocklisted")
+        #expect(SeerrMediaAvailability.label(for: 7) == "Deleted")
+        #expect(SeerrMediaAvailability.label(for: nil) == "Availability unknown")
+        #expect(SeerrMediaAvailability.label(for: 99) == "Availability unknown")
     }
 }
 

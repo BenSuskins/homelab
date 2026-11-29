@@ -10,8 +10,10 @@ final class MediaStore {
     private(set) var isLoading = false
     private(set) var results: [SeerrSearchResult] = []
     private(set) var requests: [SeerrRequest] = []
+    private(set) var requestTitles: [Int: String] = [:]
     private(set) var pinGrant: PlexPINGrant?
     private(set) var failure: String?
+    private var loadingRequestTitles: Set<Int> = []
 
     init() {
         let preferences = UserDefaults.standard
@@ -70,12 +72,39 @@ final class MediaStore {
         isLoading = true
         failure = nil
         do { results = try await client.search(query) }
-        catch { failure = error.displayMessage; results = [] }
+        catch {
+            results = []
+            handle(error)
+        }
         isLoading = false
     }
 
     func details(for result: SeerrSearchResult) async throws -> SeerrMediaDetails {
-        try await client.details(for: result)
+        do { return try await client.details(for: result) }
+        catch {
+            handle(error)
+            throw error
+        }
+    }
+
+    func resolveTitle(for request: SeerrRequest) async {
+        guard requestTitles[request.id] == nil,
+              !loadingRequestTitles.contains(request.id),
+              let media = request.media,
+              media.title == nil,
+              media.name == nil,
+              let mediaType = media.mediaType,
+              let mediaId = media.tmdbId,
+              mediaType == .movie || mediaType == .tv else { return }
+
+        loadingRequestTitles.insert(request.id)
+        defer { loadingRequestTitles.remove(request.id) }
+        do {
+            let details = try await client.details(for: mediaType, id: mediaId)
+            requestTitles[request.id] = details.title
+        } catch {
+            handle(error)
+        }
     }
 
     func submit(_ result: SeerrSearchResult, seasons: SeerrSeasonSelection? = nil) async -> Bool {
@@ -84,7 +113,7 @@ final class MediaStore {
             await refreshRequests()
             return true
         } catch {
-            failure = error.displayMessage
+            handle(error)
             return false
         }
     }
@@ -93,8 +122,7 @@ final class MediaStore {
         guard isSignedIn else { return }
         do { requests = try await client.requests() }
         catch {
-            failure = error.displayMessage
-            if case SeerrFailure.signedOut = error { isSignedIn = false }
+            handle(error)
         }
     }
 
@@ -105,13 +133,18 @@ final class MediaStore {
             requests = []
             results = []
         } catch {
-            failure = error.displayMessage
-            if case SeerrFailure.signedOut = error {
-                isSignedIn = false
-                requests = []
-                results = []
-            }
+            handle(error)
         }
+    }
+
+    private func handle(_ error: Error) {
+        let seerrFailure = error as? SeerrFailure
+        failure = seerrFailure?.displayMessage ?? error.localizedDescription
+        guard seerrFailure == .signedOut else { return }
+        isSignedIn = false
+        requests = []
+        results = []
+        requestTitles = [:]
     }
 }
 
@@ -255,7 +288,8 @@ struct MediaView: View {
                 EmptyState(title: "No requests yet", message: "Titles you request will appear here.")
             } else {
                 ForEach(media.requests) { request in
-                    RequestCard(request: request)
+                    RequestCard(request: request, resolvedTitle: media.requestTitles[request.id])
+                        .task(id: request.id) { await media.resolveTitle(for: request) }
                 }
             }
             Button("Sign out of Seerr", role: .destructive) {
@@ -326,11 +360,12 @@ private struct SearchResultCard: View {
 private struct RequestCard: View {
     @Environment(\.palette) private var palette
     let request: SeerrRequest
+    let resolvedTitle: String?
 
     var body: some View {
         Card {
             VStack(alignment: .leading, spacing: 8) {
-                Text(request.media?.displayTitle ?? "Media request")
+                Text(resolvedTitle ?? request.media?.displayTitle ?? "Media request")
                     .font(Typeface.body.weight(.semibold))
                     .foregroundStyle(palette.textPrimary)
                 HStack(spacing: 8) {
@@ -349,10 +384,15 @@ private struct RequestCard: View {
         switch status { case 2: palette.positive; case 3: palette.negative; default: palette.warning }
     }
     private func availability(_ status: Int?) -> String {
-        switch status { case 2: "Queued"; case 3: "Downloading"; case 4: "Partly available"; case 5: "Available"; case 6: "Removed"; default: "Availability unknown" }
+        SeerrMediaAvailability.label(for: status)
     }
     private func availabilityTint(_ status: Int?) -> Color {
-        switch status { case 5: palette.positive; case 3, 4: palette.accent; case 6: palette.negative; default: palette.textSecondary }
+        switch SeerrMediaAvailability(rawValue: status ?? 0) {
+        case .available: palette.positive
+        case .downloading, .partlyAvailable: palette.accent
+        case .blocklisted, .deleted: palette.negative
+        default: palette.textSecondary
+        }
     }
 }
 

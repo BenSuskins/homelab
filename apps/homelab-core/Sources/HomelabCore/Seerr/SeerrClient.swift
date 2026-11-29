@@ -6,6 +6,29 @@ public enum SeerrMediaType: String, Codable, Sendable {
     case person
 }
 
+public enum SeerrMediaAvailability: Int, Sendable {
+    case queued = 2
+    case downloading = 3
+    case partlyAvailable = 4
+    case available = 5
+    case blocklisted = 6
+    case deleted = 7
+
+    public static func label(for status: Int?) -> String {
+        guard let status, let availability = SeerrMediaAvailability(rawValue: status) else {
+            return "Availability unknown"
+        }
+        return switch availability {
+        case .queued: "Queued"
+        case .downloading: "Downloading"
+        case .partlyAvailable: "Partly available"
+        case .available: "Available"
+        case .blocklisted: "Blocklisted"
+        case .deleted: "Deleted"
+        }
+    }
+}
+
 public enum SeerrSeasonSelection: Sendable, Equatable {
     case all
     case selected([Int])
@@ -168,7 +191,7 @@ public struct SeerrRequest: Decodable, Identifiable, Sendable, Equatable {
         public let title: String?
         public let name: String?
 
-        public var displayTitle: String { title ?? name ?? "Untitled" }
+        public var displayTitle: String { title ?? name ?? "Media request" }
     }
 
     public struct RequestSummary: Decodable, Sendable, Equatable {
@@ -223,7 +246,12 @@ public struct SeerrClient: Sendable {
     }
 
     public func details(for result: SeerrSearchResult) async throws(SeerrFailure) -> SeerrMediaDetails {
-        let data = try await get("\(result.mediaType.rawValue)/\(result.id)")
+        try await details(for: result.mediaType, id: result.id)
+    }
+
+    public func details(for mediaType: SeerrMediaType, id: Int) async throws(SeerrFailure) -> SeerrMediaDetails {
+        guard mediaType == .movie || mediaType == .tv else { throw .malformedResponse("People do not have media details") }
+        let data = try await get("\(mediaType.rawValue)/\(id)")
         do { return try JSONDecoder().decode(SeerrMediaDetails.self, from: data) }
         catch { throw .malformedResponse(String(describing: error)) }
     }
