@@ -1,0 +1,377 @@
+import Foundation
+
+public enum SeerrMediaType: String, Codable, Sendable {
+    case movie
+    case tv
+    case person
+}
+
+public enum SeerrMediaAvailability: Int, Sendable {
+    case queued = 2
+    case downloading = 3
+    case partlyAvailable = 4
+    case available = 5
+    case blocklisted = 6
+    case deleted = 7
+
+    public static func label(for status: Int?) -> String {
+        guard let status, let availability = SeerrMediaAvailability(rawValue: status) else {
+            return "Availability unknown"
+        }
+        return switch availability {
+        case .queued: "Queued"
+        case .downloading: "Downloading"
+        case .partlyAvailable: "Partly available"
+        case .available: "Available"
+        case .blocklisted: "Blocklisted"
+        case .deleted: "Deleted"
+        }
+    }
+}
+
+public enum SeerrSeasonSelection: Sendable, Equatable {
+    case all
+    case selected([Int])
+}
+
+public enum SeerrFailure: Error, Equatable, Sendable {
+    case signedOut
+    case transport(String)
+    case rejected(status: Int, message: String)
+    case malformedResponse(String)
+
+    public var displayMessage: String {
+        switch self {
+        case .signedOut: "Sign in to Seerr to continue"
+        case .transport: "Seerr is unavailable. Check your network or Tailscale connection."
+        case .rejected(let status, let message): message.isEmpty ? "Seerr returned HTTP \(status)" : message
+        case .malformedResponse: "Seerr returned an unexpected response"
+        }
+    }
+}
+
+public struct SeerrHTTPResponse: Sendable {
+    public let statusCode: Int
+    public let headers: [String: String]
+    public let data: Data
+
+    public init(statusCode: Int, headers: [String: String], data: Data) {
+        self.statusCode = statusCode
+        self.headers = headers
+        self.data = data
+    }
+
+    public func header(_ name: String) -> String? {
+        headers.first { $0.key.caseInsensitiveCompare(name) == .orderedSame }?.value
+    }
+}
+
+public protocol SeerrHTTPTransport: Sendable {
+    func send(_ request: URLRequest) async throws -> SeerrHTTPResponse
+}
+
+/// URLSession transport with automatic cookie handling disabled. Seerr's
+/// session is held only by the injected token store, which is Keychain-backed
+/// in the app.
+public struct URLSessionSeerrTransport: SeerrHTTPTransport {
+    private let session: URLSession
+
+    public init(session: URLSession? = nil) {
+        self.session = session ?? Self.makeSession()
+    }
+
+    public func send(_ request: URLRequest) async throws -> SeerrHTTPResponse {
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw SeerrFailure.malformedResponse("Response was not HTTP")
+        }
+        let headers = http.allHeaderFields.reduce(into: [String: String]()) { result, field in
+            result[String(describing: field.key)] = String(describing: field.value)
+        }
+        return SeerrHTTPResponse(statusCode: http.statusCode, headers: headers, data: data)
+    }
+
+    private static func makeSession() -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
+        configuration.httpCookieAcceptPolicy = .never
+        configuration.timeoutIntervalForRequest = 15
+        configuration.waitsForConnectivity = false
+        return URLSession(configuration: configuration)
+    }
+}
+
+public struct SeerrSearchResult: Decodable, Identifiable, Sendable, Equatable {
+    public let id: Int
+    public let mediaType: SeerrMediaType
+    public let title: String
+    public let overview: String?
+    public let posterPath: String?
+    public let releaseDate: String?
+    public let mediaStatus: Int?
+    public let hasRequest: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case id, mediaType, title, name, overview, posterPath, releaseDate, firstAirDate, mediaInfo
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(Int.self, forKey: .id)
+        guard let type = SeerrMediaType(rawValue: try container.decode(String.self, forKey: .mediaType)) else {
+            throw DecodingError.dataCorruptedError(forKey: .mediaType, in: container, debugDescription: "Unknown media type")
+        }
+        mediaType = type
+        title = try container.decodeIfPresent(String.self, forKey: .title)
+            ?? container.decodeIfPresent(String.self, forKey: .name)
+            ?? "Unknown title"
+        overview = try container.decodeIfPresent(String.self, forKey: .overview)
+        posterPath = try container.decodeIfPresent(String.self, forKey: .posterPath)
+        releaseDate = try container.decodeIfPresent(String.self, forKey: .releaseDate)
+            ?? container.decodeIfPresent(String.self, forKey: .firstAirDate)
+
+        if let info = try container.decodeIfPresent(SearchMediaInfo.self, forKey: .mediaInfo) {
+            mediaStatus = info.status
+            hasRequest = !(info.requests ?? []).isEmpty
+        } else {
+            mediaStatus = nil
+            hasRequest = false
+        }
+    }
+}
+
+private struct SearchMediaInfo: Decodable {
+    let status: Int?
+    let requests: [SearchRequestInfo]?
+}
+
+private struct SearchRequestInfo: Decodable { let status: Int? }
+
+public struct SeerrSeason: Decodable, Identifiable, Sendable, Equatable {
+    public let seasonNumber: Int
+    public let name: String?
+    public let episodeCount: Int?
+    public var id: Int { seasonNumber }
+}
+
+public struct SeerrMediaDetails: Decodable, Sendable, Equatable {
+    public let id: Int
+    public let title: String
+    public let overview: String?
+    public let posterPath: String?
+    public let releaseDate: String?
+    public let seasons: [SeerrSeason]?
+
+    enum CodingKeys: String, CodingKey { case id, title, name, overview, posterPath, releaseDate, firstAirDate, seasons }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(Int.self, forKey: .id)
+        title = try container.decodeIfPresent(String.self, forKey: .title)
+            ?? container.decode(String.self, forKey: .name)
+        overview = try container.decodeIfPresent(String.self, forKey: .overview)
+        posterPath = try container.decodeIfPresent(String.self, forKey: .posterPath)
+        releaseDate = try container.decodeIfPresent(String.self, forKey: .releaseDate)
+            ?? container.decodeIfPresent(String.self, forKey: .firstAirDate)
+        seasons = try container.decodeIfPresent([SeerrSeason].self, forKey: .seasons)
+    }
+}
+
+public struct SeerrRequest: Decodable, Identifiable, Sendable, Equatable {
+    public let id: Int
+    public let status: Int
+    public let media: RequestMedia?
+
+    public struct RequestMedia: Decodable, Sendable, Equatable {
+        public let tmdbId: Int?
+        public let mediaType: SeerrMediaType?
+        public let status: Int?
+        public let requests: [RequestSummary]?
+        public let title: String?
+        public let name: String?
+
+        public var displayTitle: String { title ?? name ?? "Media request" }
+    }
+
+    public struct RequestSummary: Decodable, Sendable, Equatable {
+        public let status: Int?
+    }
+
+}
+
+public struct SeerrClient: Sendable {
+    public static let defaultBaseURL = URL(string: "https://seerr.suskins.co.uk")!
+
+    private let baseURL: URL
+    private let transport: any SeerrHTTPTransport
+    private let tokens: any TokenStoring
+
+    public init(
+        baseURL: URL = SeerrClient.defaultBaseURL,
+        transport: any SeerrHTTPTransport = URLSessionSeerrTransport(),
+        tokens: any TokenStoring
+    ) {
+        self.baseURL = baseURL
+        self.transport = transport
+        self.tokens = tokens
+    }
+
+    public func hasSession() async -> Bool { await tokens.token() != nil }
+
+    public func login(plexToken: String) async throws(SeerrFailure) {
+        let response = try await send(path: "auth/plex", method: "POST", body: ["authToken": plexToken], authenticated: false)
+        guard (200..<300).contains(response.statusCode) else { throw failure(for: response) }
+        guard let cookie = response.header("Set-Cookie"),
+              let sessionValue = Self.sessionValue(from: cookie) else {
+            throw .malformedResponse("Seerr did not issue a session cookie")
+        }
+        do { try await tokens.save(sessionValue) }
+        catch { throw .malformedResponse("Could not store the Seerr session") }
+    }
+
+    public func signOut() async throws(SeerrFailure) {
+        let response = try await send(path: "auth/logout", method: "POST", body: [:], authenticated: true)
+        guard (200..<300).contains(response.statusCode) else { throw failure(for: response) }
+        do { try await tokens.clear() }
+        catch { throw .malformedResponse("Could not clear the Seerr session") }
+    }
+
+    public func search(_ query: String) async throws(SeerrFailure) -> [SeerrSearchResult] {
+        let data = try await get("search", query: [URLQueryItem(name: "query", value: query)])
+        do {
+            let payload = try JSONDecoder().decode(SearchPayload.self, from: data)
+            return payload.results.filter { $0.mediaType == .movie || $0.mediaType == .tv }
+        } catch { throw .malformedResponse(String(describing: error)) }
+    }
+
+    public func details(for result: SeerrSearchResult) async throws(SeerrFailure) -> SeerrMediaDetails {
+        try await details(for: result.mediaType, id: result.id)
+    }
+
+    public func details(for mediaType: SeerrMediaType, id: Int) async throws(SeerrFailure) -> SeerrMediaDetails {
+        guard mediaType == .movie || mediaType == .tv else { throw .malformedResponse("People do not have media details") }
+        let data = try await get("\(mediaType.rawValue)/\(id)")
+        do { return try JSONDecoder().decode(SeerrMediaDetails.self, from: data) }
+        catch { throw .malformedResponse(String(describing: error)) }
+    }
+
+    public func requests() async throws(SeerrFailure) -> [SeerrRequest] {
+        let userData = try await get("auth/me")
+        let user: CurrentUser
+        do { user = try JSONDecoder().decode(CurrentUser.self, from: userData) }
+        catch { throw .malformedResponse(String(describing: error)) }
+
+        let data = try await get("request", query: [
+            URLQueryItem(name: "take", value: "100"),
+            URLQueryItem(name: "filter", value: "all"),
+            URLQueryItem(name: "sort", value: "added"),
+            URLQueryItem(name: "sortDirection", value: "desc"),
+            URLQueryItem(name: "requestedBy", value: String(user.id)),
+        ])
+        do { return try JSONDecoder().decode(RequestPayload.self, from: data).results }
+        catch { throw .malformedResponse(String(describing: error)) }
+    }
+
+    public func request(_ result: SeerrSearchResult, seasons: SeerrSeasonSelection? = nil) async throws(SeerrFailure) -> SeerrRequest {
+        guard result.mediaType != .person else { throw .malformedResponse("People cannot be requested") }
+        var fields: [String: Any] = ["mediaType": result.mediaType.rawValue, "mediaId": result.id]
+        if result.mediaType == .tv {
+            switch seasons ?? .all {
+            case .all: fields["seasons"] = "all"
+            case .selected(let values): fields["seasons"] = values
+            }
+        }
+        let data: Data
+        do { data = try JSONSerialization.data(withJSONObject: fields) }
+        catch { throw .malformedResponse(String(describing: error)) }
+        var request = URLRequest(url: apiURL("request"))
+        request.httpMethod = "POST"
+        request.httpBody = data
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let response = try await send(request, authenticated: true)
+        guard (200..<300).contains(response.statusCode) else { throw failure(for: response) }
+        do { return try JSONDecoder().decode(SeerrRequest.self, from: response.data) }
+        catch { throw .malformedResponse(String(describing: error)) }
+    }
+
+    public func posterURL(path: String, size: String = "w342") -> URL? {
+        guard path.hasPrefix("/"), !path.contains("..") else { return nil }
+        return URL(string: "https://image.tmdb.org/t/p/\(size)\(path)")
+    }
+
+    private func get(_ path: String, query: [URLQueryItem] = []) async throws(SeerrFailure) -> Data {
+        var components = URLComponents(url: apiURL(path), resolvingAgainstBaseURL: false)
+        if !query.isEmpty { components?.queryItems = query }
+        guard let url = components?.url else { throw .malformedResponse("Could not build request URL") }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let response = try await send(request, authenticated: true)
+        guard (200..<300).contains(response.statusCode) else { throw failure(for: response) }
+        return response.data
+    }
+
+    private func send(
+        path: String,
+        method: String,
+        body fields: [String: String],
+        authenticated: Bool
+    ) async throws(SeerrFailure) -> SeerrHTTPResponse {
+        let data: Data
+        do { data = try JSONSerialization.data(withJSONObject: fields) }
+        catch { throw .malformedResponse(String(describing: error)) }
+        var request = URLRequest(url: apiURL(path))
+        request.httpMethod = method
+        request.httpBody = data
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        return try await send(request, authenticated: authenticated)
+    }
+
+    private func send(_ original: URLRequest, authenticated: Bool) async throws(SeerrFailure) -> SeerrHTTPResponse {
+        var request = original
+        if authenticated {
+            guard let token = await tokens.token() else { throw .signedOut }
+            request.setValue("connect.sid=\(token)", forHTTPHeaderField: "Cookie")
+        }
+        let response: SeerrHTTPResponse
+        do { response = try await transport.send(request) }
+        catch let failure as SeerrFailure { throw failure }
+        catch { throw .transport((error as NSError).localizedDescription) }
+        if response.statusCode == 401 {
+            try? await tokens.clear()
+            throw .signedOut
+        }
+        if authenticated,
+           let cookie = response.header("Set-Cookie"),
+           let sessionValue = Self.sessionValue(from: cookie) {
+            do { try await tokens.save(sessionValue) }
+            catch { throw .malformedResponse("Could not update the Seerr session") }
+        }
+        return response
+    }
+
+    private func apiURL(_ path: String) -> URL {
+        baseURL.appendingPathComponent("api/v1").appendingPathComponent(path)
+    }
+
+    private func failure(for response: SeerrHTTPResponse) -> SeerrFailure {
+        let message = (try? JSONDecoder().decode(ErrorPayload.self, from: response.data).message) ?? ""
+        return .rejected(status: response.statusCode, message: message)
+    }
+
+    private static func sessionValue(from header: String) -> String? {
+        guard let pair = header.split(separator: ";", maxSplits: 1).first else { return nil }
+        let parts = pair.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+        guard parts.count == 2, parts[0] == "connect.sid", !parts[1].isEmpty else { return nil }
+        return String(parts[1])
+    }
+
+    private struct SearchPayload: Decodable { let results: [SeerrSearchResult] }
+    private struct RequestPayload: Decodable { let results: [SeerrRequest] }
+    private struct CurrentUser: Decodable { let id: Int }
+    private struct ErrorPayload: Decodable { let message: String? }
+}
+

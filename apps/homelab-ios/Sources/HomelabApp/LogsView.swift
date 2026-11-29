@@ -13,6 +13,7 @@ import SwiftUI
 /// container writes, and the rest of the fields become chips. Tapping a row
 /// opens everything that was parsed out of it, plus the raw line underneath.
 struct LogsView: View {
+    var embedded = false
     @Environment(Session.self) private var session
     @Environment(\.palette) private var palette
 
@@ -32,57 +33,38 @@ struct LogsView: View {
     var body: some View {
         // A binding into the monitor, for the search field only.
         @Bindable var bindable = session.logMonitor
-
-        ScrollViewReader { position in
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: Metrics.cardSpacing) {
-                Color.clear.frame(height: 0).id("logs-top")
-                filters
-                if let failure = monitor.failure {
-                    RequestFailure(message: failure.displayMessage) { await monitor.refresh() }
-                    if !monitor.snapshot.entries.isEmpty {
-                        OffTailnetNotice(detail: "Showing the last successful read")
-                    }
-                }
-                levels
-                summary
-                Text("Search and level counts apply to up to \(LogMonitor.lineLimit) fetched lines.")
-                    .font(Typeface.footnote).foregroundStyle(palette.textSecondary)
-                if let read = monitor.snapshot.lastRefreshedAt {
-                    Text("Read \(RelativeTime.ago(read))").font(Typeface.footnote).foregroundStyle(palette.textSecondary)
-                }
-                if monitor.snapshot.lastRefreshedAt == nil {
-                    if monitor.isRefreshing { ProgressView("Loading logs…") }
-                    else if monitor.failure == nil { Text("Logs not loaded. Pull to refresh.") }
-                } else {
-                    entries
+        Group {
+            if embedded {
+                logContent
+            } else {
+                ScrollViewReader { position in
+                    ScrollView { logContent }
+                        .onScrollGeometryChange(for: Bool.self) { geometry in
+                            geometry.contentOffset.y + geometry.contentInsets.top > 180
+                        } action: { _, readsOlderLines in
+                            if readsOlderLines && heldEntries == nil { heldEntries = monitor.visibleEntries }
+                            if !readsOlderLines { heldEntries = nil }
+                        }
+                        .safeAreaInset(edge: .top) {
+                            if pendingCount > 0 {
+                                Button("\(pendingCount) new lines · Show latest") {
+                                    heldEntries = nil
+                                    position.scrollTo("logs-top", anchor: .top)
+                                }
+                                .buttonStyle(.bordered)
+                                .frame(minHeight: 44)
+                            }
+                        }
+                        .refreshable { await monitor.refresh() }
+                        .task { await monitor.refresh() }
                 }
             }
-            .padding(.horizontal, Metrics.gutter)
-            .padding(.bottom, 28)
-        }
-        .onScrollGeometryChange(for: Bool.self) { geometry in
-            geometry.contentOffset.y + geometry.contentInsets.top > 180
-        } action: { _, readsOlderLines in
-            if readsOlderLines && heldEntries == nil { heldEntries = monitor.visibleEntries }
-            if !readsOlderLines { heldEntries = nil }
-        }
-        .safeAreaInset(edge: .top) {
-            if pendingCount > 0 {
-                Button("\(pendingCount) new lines · Show latest") {
-                    heldEntries = nil
-                    position.scrollTo("logs-top", anchor: .top)
-                }
-                .buttonStyle(.bordered)
-                .frame(minHeight: 44)
-            }
-        }
         }
         .onChange(of: monitor.search) { _, _ in heldEntries = nil }
         .onChange(of: monitor.selectedLevel) { _, _ in heldEntries = nil }
         .scrollBounceBehavior(.always, axes: .vertical)
         .scrollIndicators(.hidden)
-        .navigationTitle("Logs")
+        .navigationTitle(embedded ? "" : "Logs")
         .navigationBarTitleDisplayMode(.large)
         .searchable(
             text: $bindable.search,
@@ -90,12 +72,15 @@ struct LogsView: View {
             prompt: "Find in these lines"
         )
         .screenBackground()
-        .refreshable { await monitor.refresh() }
-        .task { await monitor.refresh() }
+        .onAppear {
+            if embedded { Task { await monitor.refresh() } }
+        }
         .onDisappear { monitor.stopTail() }
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                ProfileButton(viewer: session.viewer) { isShowingProfile = true }
+            if !embedded {
+                ToolbarItem(placement: .topBarTrailing) {
+                    ProfileButton(viewer: session.viewer) { isShowingProfile = true }
+                }
             }
         }
         .sheet(isPresented: $isShowingProfile) { ProfileView() }
@@ -106,6 +91,34 @@ struct LogsView: View {
                 reload()
             }
         }
+    }
+
+    private var logContent: some View {
+        LazyVStack(alignment: .leading, spacing: Metrics.cardSpacing) {
+            Color.clear.frame(height: 0).id("logs-top")
+            filters
+            if let failure = monitor.failure {
+                RequestFailure(message: failure.displayMessage) { await monitor.refresh() }
+                if !monitor.snapshot.entries.isEmpty {
+                    OffTailnetNotice(detail: "Showing the last successful read")
+                }
+            }
+            levels
+            summary
+            Text("Search and level counts apply to up to \(LogMonitor.lineLimit) fetched lines.")
+                .font(Typeface.footnote).foregroundStyle(palette.textSecondary)
+            if let read = monitor.snapshot.lastRefreshedAt {
+                Text("Read \(RelativeTime.ago(read))").font(Typeface.footnote).foregroundStyle(palette.textSecondary)
+            }
+            if monitor.snapshot.lastRefreshedAt == nil {
+                if monitor.isRefreshing { ProgressView("Loading logs…") }
+                else if monitor.failure == nil { Text("Logs not loaded. Pull to refresh.") }
+            } else {
+                entries
+            }
+        }
+        .padding(.horizontal, embedded ? 0 : Metrics.gutter)
+        .padding(.bottom, embedded ? 0 : 28)
     }
 
     // MARK: Controls

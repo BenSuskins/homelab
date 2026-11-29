@@ -30,6 +30,10 @@ struct HomeView: View {
                     }
                 }
 
+                section("Pull requests") {
+                    PullRequestsView(embedded: true)
+                }
+
                 if !state.history.timeline.isEmpty {
                     section("Recent activity") {
                         ActivityTimeline(entries: Array(state.history.timeline.prefix(8)))

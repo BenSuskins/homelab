@@ -11,6 +11,17 @@
     quiet: true
   loop: "{{ all_services | selectattr('public', 'defined') | map(attribute='public') | list }}"
 
+- name: TRAEFIK - Protect routes that bypass Authelia
+  ansible.builtin.assert:
+    that:
+      - item.secured | default(false)
+      - not (item.public | default(false))
+      - item.authelia_bypass_path_prefix is match('^/api(/|$)')
+    fail_msg: >-
+      An Authelia bypass must use a secured, non-public service and an API path.
+    quiet: true
+  loop: "{{ all_services | selectattr('authelia_bypass_path_prefix', 'defined') | list }}"
+
 - name: TRAEFIK - Check public DNS and routes agree
   ansible.builtin.assert:
     that:
