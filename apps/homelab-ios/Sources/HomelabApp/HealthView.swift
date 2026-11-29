@@ -35,16 +35,22 @@ struct HealthView: View {
                     }
                 } else {
                     statusStrip
-                    section("Logs") {
-                        NavigationLink(value: HealthDestination.logs(nil)) {
-                            Card { Label("Search and review logs", systemImage: "doc.text.magnifyingglass").font(Typeface.body).foregroundStyle(palette.textPrimary).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading) }
-                        }.buttonStyle(.plain)
-                    }
                     if !monitor.history.servicesDown.isEmpty {
                         section("Availability") { availability }
                     }
                     section("Hosts") { hosts }
                     if !monitor.snapshot.services.isEmpty { section("Services") { services } }
+                }
+                section("Logs") {
+                    NavigationLink(value: HealthDestination.logs(nil)) {
+                        Card {
+                            Label("Search and review logs", systemImage: "doc.text.magnifyingglass")
+                                .font(Typeface.body)
+                                .foregroundStyle(palette.textPrimary)
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        }
+                    }
+                    .buttonStyle(.plain)
                 }
             }
             .padding(.horizontal, Metrics.gutter)

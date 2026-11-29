@@ -71,6 +71,17 @@ struct HomeView: View {
                 if let error = state.snapshot.errorMessage, state.actionFailure == nil {
                     RequestFailure(message: error) { await state.refresh() }
                 }
+                if let error = state.actionFailure?.displayMessage {
+                    HStack(alignment: .top, spacing: 8) {
+                        Label(error, systemImage: "exclamationmark.triangle")
+                            .font(Typeface.caption)
+                            .foregroundStyle(palette.negative)
+                        Spacer(minLength: 4)
+                        Button("Dismiss") { state.clearActionFailure() }
+                            .font(Typeface.caption)
+                            .frame(minHeight: 44)
+                    }
+                }
             }
         }
     }
