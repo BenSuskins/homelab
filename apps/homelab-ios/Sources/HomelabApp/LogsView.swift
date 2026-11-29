@@ -14,6 +14,7 @@ import SwiftUI
 /// opens everything that was parsed out of it, plus the raw line underneath.
 struct LogsView: View {
     var embedded = false
+    var hostFilter: String? = nil
     @Environment(Session.self) private var session
     @Environment(\.palette) private var palette
 
@@ -56,7 +57,10 @@ struct LogsView: View {
                             }
                         }
                         .refreshable { await monitor.refresh() }
-                        .task { await monitor.refresh() }
+                        .task {
+                            monitor.selectedHost = hostFilter
+                            await monitor.refresh()
+                        }
                 }
             }
         }
@@ -72,14 +76,11 @@ struct LogsView: View {
             prompt: "Find in these lines"
         )
         .screenBackground()
-        .onAppear {
-            if embedded { Task { await monitor.refresh() } }
-        }
         .onDisappear { monitor.stopTail() }
         .toolbar {
             if !embedded {
                 ToolbarItem(placement: .topBarTrailing) {
-                    ProfileButton(viewer: session.viewer) { isShowingProfile = true }
+                    ProfileButton { isShowingProfile = true }
                 }
             }
         }

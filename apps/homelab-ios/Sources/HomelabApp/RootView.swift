@@ -1,17 +1,65 @@
 import HomelabCore
+import Observation
 import SwiftUI
 
-private enum AppTab: String {
-    case home, health, media
+enum AppTab: Hashable {
+    case home, deployments, health, media
+}
+
+enum HealthDestination: Hashable {
+    case host(String)
+    case logs(String?)
+}
+
+@Observable @MainActor
+final class AppNavigation {
+    var selectedTab: AppTab = .home
+    var healthPath: [HealthDestination] = []
+
+    func openHealth(_ destination: HealthDestination? = nil) {
+        healthPath = destination.map { [$0] } ?? []
+        selectedTab = .health
+    }
+
+    func openDeployments() {
+        selectedTab = .deployments
+    }
+}
+
+enum AppAppearance: String, CaseIterable, Identifiable {
+    static let preferenceKey = "homelab.appearance"
+
+    case system
+    case light
+    case dark
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .system: "System"
+        case .light: "Light"
+        case .dark: "Dark"
+        }
+    }
+
+    var preferredColorScheme: ColorScheme? {
+        switch self {
+        case .system: nil
+        case .light: .light
+        case .dark: .dark
+        }
+    }
 }
 
 struct RootView: View {
     @Environment(Session.self) private var session
     @Environment(\.colorScheme) private var colorScheme
-    @State private var selectedTab: AppTab = .home
+    @State private var navigation = AppNavigation()
 
     var body: some View {
         content
+            .environment(navigation)
             // One line wires the whole palette: every view below reads
             // `\.palette` and none of them knows which appearance it is in.
             .homelabPalette(colorScheme)
@@ -19,11 +67,11 @@ struct RootView: View {
             .onOpenURL { url in
                 guard url.scheme == "homelab" else { return }
                 switch url.host {
-                case "home": selectedTab = .home
-                case "pull-requests": selectedTab = .home
-                case "health": selectedTab = .health
-                case "logs": selectedTab = .health
-                case "media": selectedTab = .media
+                case "home": navigation.selectedTab = .home
+                case "pull-requests", "deployments": navigation.openDeployments()
+                case "health": navigation.openHealth()
+                case "logs": navigation.openHealth(.logs(nil))
+                case "media": navigation.selectedTab = .media
                 default: break
                 }
             }
@@ -41,7 +89,7 @@ struct RootView: View {
             DeviceCodeView(grant: grant)
         case .signedIn:
             if let state = session.appState {
-                SignedInView(state: state, selection: $selectedTab)
+                SignedInView(state: state)
             } else {
                 LoadingScreen()
             }
@@ -62,23 +110,45 @@ private struct LoadingScreen: View {
 
 private struct SignedInView: View {
     let state: AppState
-    @Binding var selection: AppTab
 
     @Environment(Session.self) private var session
+    @Environment(AppNavigation.self) private var navigation
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.palette) private var palette
 
     var body: some View {
-        TabView(selection: $selection) {
+        @Bindable var navigation = navigation
+
+        TabView(selection: $navigation.selectedTab) {
             Tab("Home", systemImage: "square.grid.2x2", value: .home) {
                 NavigationStack { HomeView() }
             }
+            Tab("Deployments", systemImage: "arrow.triangle.2.circlepath", value: .deployments) {
+                NavigationStack { DeploymentsView() }
+            }
             Tab("Health", systemImage: "waveform.path.ecg", value: .health) {
-                NavigationStack { HealthView() }
+                NavigationStack(path: $navigation.healthPath) {
+                    HealthView()
+                        .navigationDestination(for: HealthDestination.self) { destination in
+                            switch destination {
+                            case .host(let host):
+                                HostDetailView(hostName: host)
+                            case .logs(let host):
+                                LogsView(hostFilter: host)
+                            }
+                        }
+                }
             }
             Tab("Media", systemImage: "play.rectangle.on.rectangle", value: .media) {
                 NavigationStack { MediaView() }
             }
         }
+        .toolbarBackground(
+            reduceTransparency ? AnyShapeStyle(palette.surfaceRaised) : AnyShapeStyle(.ultraThinMaterial),
+            for: .tabBar
+        )
+        .toolbarBackground(.visible, for: .tabBar)
         .environment(state)
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }

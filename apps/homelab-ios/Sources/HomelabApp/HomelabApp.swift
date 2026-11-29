@@ -5,6 +5,7 @@ import WidgetKit
 @main
 struct HomelabApp: App {
     @State private var session: Session
+    @AppStorage(AppAppearance.preferenceKey) private var appearanceRawValue = AppAppearance.system.rawValue
     @Environment(\.scenePhase) private var scenePhase
 
     /// Built in `init()` rather than as a default value on the property.
@@ -45,6 +46,9 @@ struct HomelabApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                .preferredColorScheme(
+                    AppAppearance(rawValue: appearanceRawValue)?.preferredColorScheme
+                )
                 .environment(session)
                 .task { await session.restore() }
                 .onChange(of: scenePhase) { _, phase in
