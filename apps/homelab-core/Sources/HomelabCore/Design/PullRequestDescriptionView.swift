@@ -97,6 +97,8 @@ private struct DescriptionMarkdown: View {
     let source: String
     let baseURL: URL
 
+    @Environment(\.palette) private var palette
+
     var bodyView: some View {
         VStack(alignment: .leading, spacing: 14) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
@@ -118,20 +120,16 @@ private struct DescriptionMarkdown: View {
                     }
                     .fixedSize(horizontal: false, vertical: true)
                 case .table(let rows):
-                    ScrollView(.horizontal) {
-                        Grid(alignment: .topLeading, horizontalSpacing: 20, verticalSpacing: 10) {
-                            ForEach(rows.indices, id: \.self) { row in
-                                GridRow {
-                                    ForEach(rows[row].indices, id: \.self) { column in
-                                        Text(inline(rows[row][column]))
-                                            .fontWeight(row == 0 ? .semibold : .regular)
-                                            .frame(maxWidth: 300, alignment: .leading)
-                                    }
-                                }
-                                Divider()
+                    if let headers = rows.first, rows.count > 1 {
+                        VStack(alignment: .leading, spacing: 8) {
+                            ForEach(Array(rows.dropFirst().enumerated()), id: \.offset) { item in
+                                tableRow(item.element, headers: headers)
                             }
-                        }.padding(.vertical, 8)
+                        }
                     }
+                case .divider:
+                    Divider()
+                        .overlay(palette.border)
                 }
             }
         }
@@ -140,7 +138,7 @@ private struct DescriptionMarkdown: View {
     var body: some View { bodyView }
 
     private enum Block {
-        case text(String), heading(String, Int), code(String), quote(String), table([[String]])
+        case text(String), heading(String, Int), code(String), quote(String), table([[String]]), divider
     }
 
     private func inline(_ text: String) -> AttributedString {
@@ -149,13 +147,57 @@ private struct DescriptionMarkdown: View {
         ), baseURL: baseURL)) ?? AttributedString(text)
     }
 
+    private func tableRow(_ row: [String], headers: [String]) -> some View {
+        let cells = Array(zip(headers, row))
+
+        return LazyVGrid(
+            columns: [GridItem(.flexible()), GridItem(.flexible())],
+            alignment: .leading,
+            spacing: 12
+        ) {
+            ForEach(cells.indices, id: \.self) { index in
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(inline(cells[index].0))
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                    Text(inline(cells[index].1))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.surfaceRaised, in: .rect(cornerRadius: 12))
+    }
+
     private var blocks: [Block] {
         let lines = source.components(separatedBy: .newlines)
         var result: [Block] = []
         var index = 0
         while index < lines.count {
-            let line = lines[index]
+            let sourceLine = lines[index]
+            let sourceTrimmed = sourceLine.trimmingCharacters(in: .whitespaces)
+            if sourceTrimmed.lowercased() == "<details>" || sourceTrimmed.lowercased() == "</details>" {
+                index += 1
+                continue
+            }
+            if sourceTrimmed == "---" || sourceTrimmed == "***" || sourceTrimmed == "___" {
+                result.append(.divider)
+                index += 1
+                continue
+            }
+
+            let line = visibleHTMLText(sourceLine)
             let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.isEmpty {
+                index += 1
+                continue
+            }
+            if sourceTrimmed.lowercased().hasPrefix("<summary") {
+                result.append(.heading(trimmed, 3))
+                index += 1
+                continue
+            }
             if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") {
                 let fence = String(trimmed.prefix(3))
                 index += 1
@@ -200,5 +242,13 @@ private struct DescriptionMarkdown: View {
             let value = $0.replacingOccurrences(of: ":", with: "").trimmingCharacters(in: .whitespaces)
             return value.count >= 3 && value.allSatisfy { $0 == "-" }
         }
+    }
+
+    private func visibleHTMLText(_ line: String) -> String {
+        line.replacingOccurrences(
+            of: #"</?[^>]+>"#,
+            with: "",
+            options: .regularExpression
+        )
     }
 }

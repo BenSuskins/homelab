@@ -111,6 +111,7 @@ private struct LoadingScreen: View {
 private struct SignedInView: View {
     let state: AppState
 
+    @State private var media = MediaStore()
     @Environment(Session.self) private var session
     @Environment(AppNavigation.self) private var navigation
     @Environment(\.scenePhase) private var scenePhase
@@ -150,10 +151,12 @@ private struct SignedInView: View {
         )
         .toolbarBackground(.visible, for: .tabBar)
         .environment(state)
+        .environment(media)
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
             state.start()
             await session.refresh()
+            await media.restore()
         }
         // A grant revoked on github.com shows up as a 401 on the next poll;
         // drop to sign-in rather than sitting behind a permanent error.

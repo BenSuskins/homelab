@@ -1,7 +1,53 @@
 import HomelabCore
 import SwiftUI
 
-// Shared layout and controls for the flat dashboard.
+// Shared layout and controls for the Homelab command centre.
+
+struct ScreenHeader: View {
+    let title: String
+    var backTitle: String? = nil
+    var onBack: (() -> Void)? = nil
+    var profileAction: (() -> Void)? = nil
+
+    @Environment(\.palette) private var palette
+    @ScaledMetric(relativeTo: .largeTitle) private var titleSize: CGFloat = 27
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                if let backTitle, let onBack {
+                    Button(action: onBack) {
+                        Label(backTitle, systemImage: "chevron.left")
+                            .font(Typeface.footnote.weight(.medium))
+                            .foregroundStyle(palette.textSecondary)
+                            .frame(minHeight: 28, alignment: .leading)
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    Text("HOMELAB")
+                        .font(.system(size: 9, weight: .bold))
+                        .tracking(1.4)
+                        .foregroundStyle(palette.textTertiary)
+                }
+
+                Text(title)
+                    .font(.system(size: titleSize, weight: .semibold))
+                    .tracking(-0.45)
+                    .foregroundStyle(palette.textPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+
+            Spacer(minLength: 0)
+
+            if let profileAction {
+                ProfileButton(action: profileAction)
+            }
+        }
+        .frame(minHeight: 48, alignment: .center)
+        .accessibilityElement(children: .contain)
+    }
+}
 
 struct Card<Content: View>: View {
     @Environment(\.palette) private var palette
@@ -18,8 +64,14 @@ struct Card<Content: View>: View {
         content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 12)
-            .overlay(alignment: .bottom) { Divider().overlay(palette.border) }
+            .background(
+                RoundedRectangle(cornerRadius: Metrics.corner, style: .continuous)
+                    .fill(palette.surface)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: Metrics.corner, style: .continuous)
+                    .strokeBorder(palette.border, lineWidth: Metrics.hairline)
+            }
     }
 }
 

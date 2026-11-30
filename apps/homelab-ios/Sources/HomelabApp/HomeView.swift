@@ -6,6 +6,7 @@ struct HomeView: View {
     @Environment(AppState.self) private var state
     @Environment(Session.self) private var session
     @Environment(AppNavigation.self) private var navigation
+    @Environment(MediaStore.self) private var media
     @Environment(\.palette) private var palette
 
     @State private var isShowingProfile = false
@@ -15,41 +16,58 @@ struct HomeView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
-                overview
                 if let alert { attention(alert) }
-                section("At a glance") {
+                VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
+                    overview
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: Metrics.cardSpacing) {
-                        summaryTile("Hosts", value: "\(health.snapshot.hosts.count)", detail: "\(health.snapshot.strainedHosts.count) need attention", symbol: "server.rack", action: { navigation.openHealth() })
-                        summaryTile("Services", value: "\(health.snapshot.upCount)/\(health.snapshot.services.count)", detail: "\(health.snapshot.downCount) unavailable", symbol: "heart.text.square", action: { navigation.openHealth() })
-                        summaryTile("Workflows", value: "\(state.snapshot.runRows.filter { $0.status.isActive }.count)", detail: "\(state.snapshot.runRows.count) tracked", symbol: "arrow.triangle.2.circlepath", action: { navigation.openDeployments() })
-                        summaryTile("Open PRs", value: "\(state.snapshot.pullRequests.count)", detail: "\(state.mergeablePullRequests.count) ready", symbol: "arrow.trianglehead.pull", action: { navigation.openDeployments() })
+                        summaryTile("Hosts", value: "\(health.snapshot.hosts.filter(\.isReporting).count)/\(health.snapshot.hosts.count)", detail: health.snapshot.strainedHosts.isEmpty ? "healthy" : "\(health.snapshot.strainedHosts.count) need attention", action: { navigation.openHealth() })
+                        summaryTile("Services", value: "\(health.snapshot.upCount)/\(health.snapshot.services.count)", detail: health.snapshot.downCount == 0 ? "all up" : "\(health.snapshot.downCount) need attention", action: { navigation.openHealth() })
+                        summaryTile("Workflows", value: "\(state.snapshot.runRows.count)", detail: "\(state.snapshot.runRows.filter { $0.status.isActive }.count) active", action: { navigation.openDeployments() })
+                        summaryTile("Pull requests", value: "\(state.snapshot.pullRequests.count)", detail: "\(state.mergeablePullRequests.count) ready", action: { navigation.openDeployments() })
                     }
                 }
-                section("Latest update") {
+                VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
+                    SectionHeader("Latest workflow") {
+                        Button {
+                            navigation.openDeployments()
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text("All workflows")
+                                Image(systemName: "chevron.right")
+                                    .font(Typeface.footnote.weight(.semibold))
+                            }
+                            .font(Typeface.footnote.weight(.medium))
+                            .foregroundStyle(palette.accent)
+                            .frame(minHeight: 44)
+                        }
+                        .buttonStyle(.plain)
+                    }
                     if let row = state.snapshot.runRows.first(where: { $0.workflow == .update }) {
-                        WorkflowCard(row: row, history: state.runHistory(for: row.workflow))
+                        latestWorkflow(row)
                     }
                 }
+                mediaPreview
             }
             .padding(.horizontal, Metrics.gutter)
             .padding(.bottom, 28)
         }
         .scrollBounceBehavior(.always, axes: .vertical)
         .scrollIndicators(.hidden)
-        .navigationTitle("Home")
-        .navigationBarTitleDisplayMode(.large)
+        .toolbar(.hidden, for: .navigationBar)
         .screenBackground()
+        .safeAreaInset(edge: .top, spacing: 0) {
+            ScreenHeader(title: "Home", profileAction: { isShowingProfile = true })
+                .padding(.horizontal, Metrics.gutter)
+                .padding(.top, 2)
+                .padding(.bottom, 8)
+                .background(palette.canvas)
+        }
         .refreshable {
             state.invalidateHistory()
             await state.refresh()
             await health.refresh()
         }
         .task { await health.refresh() }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                ProfileButton { isShowingProfile = true }
-            }
-        }
         .sheet(isPresented: $isShowingProfile) { ProfileView() }
     }
 
@@ -58,14 +76,12 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 9) {
                     StatusDot(colour: overviewTint, size: 9, isPulsing: state.snapshot.hasActiveRun)
-                    Text(overviewTitle).font(Typeface.headline).foregroundStyle(palette.textPrimary)
+                    Text(overviewTitle).font(Typeface.body.weight(.semibold)).foregroundStyle(palette.textPrimary)
                     Spacer()
                     if state.isRefreshing || health.isRefreshing { ProgressView().controlSize(.mini) }
                 }
-                Text("\(health.snapshot.hosts.count) hosts · \(health.snapshot.upCount) of \(health.snapshot.services.count) services up · \(state.snapshot.pullRequests.count) open PRs")
-                    .font(Typeface.caption).foregroundStyle(palette.textSecondary)
                 if let refreshed = health.snapshot.lastRefreshedAt {
-                    Text("Health updated \(RelativeTime.ago(refreshed))")
+                    Text("Updated \(RelativeTime.ago(refreshed))")
                         .font(Typeface.footnote).foregroundStyle(palette.textTertiary)
                 }
                 if let error = state.snapshot.errorMessage, state.actionFailure == nil {
@@ -91,7 +107,7 @@ struct HomeView: View {
         if !health.snapshot.strainedHosts.isEmpty { return "\(health.snapshot.strainedHosts.count) hosts need attention" }
         if state.snapshot.runRows.contains(where: { $0.status == .failed }) { return "A workflow needs attention" }
         if health.snapshot.isEmpty { return health.isRefreshing ? "Loading homelab…" : "Health status unavailable" }
-        return "Homelab is healthy"
+        return "All systems healthy"
     }
 
     private var overviewTint: Color {
@@ -146,19 +162,110 @@ struct HomeView: View {
         }
     }
 
-    private func summaryTile(_ title: String, value: String, detail: String, symbol: String, action: @escaping () -> Void) -> some View {
+    private func summaryTile(_ title: String, value: String, detail: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Card {
-                VStack(alignment: .leading, spacing: 8) {
-                    Label(title, systemImage: symbol).font(Typeface.caption).foregroundStyle(palette.textSecondary)
-                    Text(value).font(Typeface.headline.monospacedDigit()).foregroundStyle(palette.textPrimary)
-                    Text(detail).font(Typeface.footnote).foregroundStyle(palette.textTertiary).lineLimit(1)
+            Card(padding: 10) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(value).font(Typeface.metric(20)).foregroundStyle(palette.textPrimary)
+                    Text("\(title) · \(detail)")
+                        .font(Typeface.footnote)
+                        .foregroundStyle(palette.textSecondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
-                .frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 42, alignment: .leading)
             }
         }
         .buttonStyle(.plain)
         .accessibilityHint("Opens \(title.lowercased())")
+    }
+
+    private func latestWorkflow(_ row: RunRow) -> some View {
+        Card(padding: 12) {
+            HStack(spacing: 10) {
+                Image(systemName: row.presentation.symbolName)
+                    .font(Typeface.footnote.weight(.semibold))
+                    .foregroundStyle(palette.color(for: row.status))
+                    .frame(width: 20)
+                    .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(row.workflow.displayName)
+                        .font(Typeface.caption.weight(.semibold))
+                        .foregroundStyle(palette.textPrimary)
+                    Text(compactSubtitle(for: row))
+                        .font(Typeface.footnote)
+                        .foregroundStyle(palette.textSecondary)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 6)
+
+                Pill(text: row.presentation.label.capitalized, tint: palette.color(for: row.status))
+            }
+            .frame(minHeight: 44)
+        }
+    }
+
+    private func compactSubtitle(for row: RunRow) -> String {
+        if row.status.isOpen { return row.subtitle() }
+        guard let date = row.run?.finishedAt ?? row.run?.startedAt else {
+            return row.presentation.label.capitalized
+        }
+        return "\(row.presentation.label.capitalized) · \(RelativeTime.ago(date))"
+    }
+
+    private var mediaPreview: some View {
+        section("Media requests") {
+            Button { navigation.selectedTab = .media } label: {
+                Card(padding: 0) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "play.rectangle.on.rectangle")
+                            .font(Typeface.body)
+                            .foregroundStyle(palette.accent)
+                            .frame(width: 20)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(mediaSummary)
+                                .font(Typeface.caption.weight(.semibold))
+                                .foregroundStyle(palette.textPrimary)
+                            Text(mediaDetail)
+                                .font(Typeface.footnote)
+                                .foregroundStyle(palette.textSecondary)
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right")
+                            .font(Typeface.footnote.weight(.semibold))
+                            .foregroundStyle(palette.textTertiary)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .frame(minHeight: 52)
+                }
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private var activeMediaRequests: [SeerrRequest] {
+        media.requests.filter { $0.status != 3 }
+    }
+
+    private var mediaSummary: String {
+        guard media.isSignedIn else { return "Seerr is not connected" }
+        guard !activeMediaRequests.isEmpty else { return "No requests yet" }
+        return "\(activeMediaRequests.count) requests in progress"
+    }
+
+    private var mediaDetail: String {
+        guard media.isSignedIn else { return "Sign in to search and request media" }
+        guard !activeMediaRequests.isEmpty else { return "Search Seerr to find something to watch" }
+        let readyCount = activeMediaRequests.filter { $0.media?.status == SeerrMediaAvailability.available.rawValue }.count
+        let processingCount = activeMediaRequests.filter {
+            guard let status = $0.media?.status,
+                  let availability = SeerrMediaAvailability(rawValue: status) else { return false }
+            return availability == .queued || availability == .downloading || availability == .partlyAvailable
+        }.count
+        return "\(readyCount) ready · \(processingCount) processing"
     }
 
     @ViewBuilder private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
@@ -170,28 +277,11 @@ struct HomeView: View {
 /// that starts or stops it.
 struct WorkflowCard: View {
     let row: RunRow
-    let history: RunHistory?
 
     @Environment(AppState.self) private var state
     @Environment(\.palette) private var palette
-    @Environment(\.openURL) private var openURL
 
     var body: some View {
-        Card {
-            VStack(alignment: .leading, spacing: 12) {
-                header
-
-                if let history, !history.bars.isEmpty {
-                    VStack(alignment: .leading, spacing: 6) {
-                        RunDurationChart(bars: history.bars)
-                        footer(history)
-                    }
-                }
-            }
-        }
-    }
-
-    private var header: some View {
         HStack(alignment: .center, spacing: 11) {
             StatusDot(
                 colour: palette.color(for: row.status),
@@ -202,42 +292,27 @@ struct WorkflowCard: View {
             Link(destination: row.run?.url ?? state.repository.actionsURL) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(row.workflow.displayName)
-                        .font(Typeface.body)
+                        .font(Typeface.caption.weight(.semibold))
                         .foregroundStyle(palette.textPrimary)
                     Text(row.workflow.summary)
                         .font(Typeface.footnote)
                         .foregroundStyle(palette.textSecondary)
                     Text(row.subtitle())
-                        .font(Typeface.caption)
+                        .font(Typeface.footnote)
                         .foregroundStyle(palette.textTertiary)
+                        .lineLimit(1)
                 }
-                .frame(minHeight: 44)
+                .frame(minHeight: 44, alignment: .leading)
             }
+            .buttonStyle(.plain)
 
             Spacer(minLength: 8)
 
             control
         }
-    }
-
-    private func footer(_ history: RunHistory) -> some View {
-        HStack(spacing: 14) {
-            if let rate = history.successRate {
-                Text("\(Int((rate * 100).rounded()))% pass")
-                    .font(Typeface.footnote)
-                    .foregroundStyle(rate >= 0.9 ? palette.textSecondary : palette.warning)
-            }
-            if let median = history.medianDuration {
-                Text("median \(RelativeTime.duration(median))")
-                    .font(Typeface.footnote)
-                    .foregroundStyle(palette.textSecondary)
-            }
-            TrendBadge(change: history.durationTrend, risingIsBad: true, threshold: 0.25)
-            Spacer(minLength: 0)
-            Text("last \(history.bars.count)")
-                .font(Typeface.footnote)
-                .foregroundStyle(palette.textTertiary)
-        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(minHeight: 64)
     }
 
     @ViewBuilder
@@ -346,8 +421,7 @@ struct ProfileButton: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(palette.textSecondary)
             }
-            .frame(width: 28, height: 28)
-            .frame(width: 44, height: 44)
+            .frame(width: 36, height: 36)
             .background(
                 reduceTransparency ? AnyShapeStyle(palette.surfaceRaised) : AnyShapeStyle(.ultraThinMaterial),
                 in: Circle()
@@ -356,14 +430,15 @@ struct ProfileButton: View {
                 Circle()
                     .strokeBorder(
                         LinearGradient(
-                            colors: [.white.opacity(0.72), palette.border.opacity(0.8), palette.border.opacity(0.45)],
+                            colors: [.white.opacity(0.62), palette.border.opacity(0.65), palette.border.opacity(0.35)],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         ),
                         lineWidth: Metrics.hairline
                     )
             }
-            .shadow(color: .black.opacity(0.12), radius: 9, x: 0, y: 4)
+            .shadow(color: .black.opacity(0.1), radius: 7, x: 0, y: 3)
+            .frame(width: 44, height: 44)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Profile and app settings")

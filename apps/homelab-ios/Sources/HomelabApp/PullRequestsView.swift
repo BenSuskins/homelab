@@ -3,19 +3,33 @@ import SwiftUI
 
 struct DeploymentsView: View {
     @Environment(AppState.self) private var state
+    @Environment(\.palette) private var palette
     @State private var isShowingProfile = false
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
                 VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
-                    SectionHeader("Workflows")
-                    ForEach(state.snapshot.runRows) { row in
-                        WorkflowCard(row: row, history: state.runHistory(for: row.workflow))
+                    SectionHeader("Workflows") {
+                        Text("\(state.snapshot.runRows.count) available")
+                            .font(Typeface.footnote)
+                            .foregroundStyle(palette.textTertiary)
+                    }
+                    Card(padding: 0) {
+                        VStack(spacing: 0) {
+                            ForEach(Array(state.snapshot.runRows.enumerated()), id: \.element.id) { index, row in
+                                if index > 0 { Divider().overlay(palette.border) }
+                                WorkflowCard(row: row)
+                            }
+                        }
                     }
                 }
                 VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
-                    SectionHeader("Open pull requests")
+                    SectionHeader("Pull requests") {
+                        Text("\(state.snapshot.pullRequests.count) open · \(state.mergeablePullRequests.count) ready")
+                            .font(Typeface.footnote)
+                            .foregroundStyle(palette.textTertiary)
+                    }
                     PullRequestsView(embedded: true)
                 }
             }
@@ -25,13 +39,14 @@ struct DeploymentsView: View {
         .scrollBounceBehavior(.always, axes: .vertical)
         .scrollIndicators(.hidden)
         .refreshable { state.invalidateHistory(); await state.refresh() }
-        .navigationTitle("Deployments")
-        .navigationBarTitleDisplayMode(.large)
+        .toolbar(.hidden, for: .navigationBar)
         .screenBackground()
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                ProfileButton { isShowingProfile = true }
-            }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            ScreenHeader(title: "Deployments", profileAction: { isShowingProfile = true })
+                .padding(.horizontal, Metrics.gutter)
+                .padding(.top, 2)
+                .padding(.bottom, 8)
+                .background(palette.canvas)
         }
         .sheet(isPresented: $isShowingProfile) { ProfileView() }
     }
@@ -89,55 +104,20 @@ struct PullRequestsView: View {
                     tint: palette.positive
                 )
             } else {
-                strip
-                if !state.mergeablePullRequests.isEmpty {
-                    group("Ready to merge", state.mergeablePullRequests)
+                Card(padding: 0) {
+                    VStack(spacing: 0) {
+                        ForEach(Array(state.snapshot.pullRequests.enumerated()), id: \.element.id) { index, pullRequest in
+                            if index > 0 { Divider().overlay(palette.border) }
+                            PullRequestCard(pullRequest: pullRequest)
+                        }
+                    }
                 }
-                if !blocked.isEmpty { group("Waiting", blocked) }
             }
         }
         .padding(.horizontal, embedded ? 0 : Metrics.gutter)
         .padding(.bottom, embedded ? 0 : 28)
     }
 
-    private var blocked: [PullRequestSummary] {
-        state.snapshot.pullRequests.filter { !$0.canMerge }
-    }
-
-    private var strip: some View {
-        StatStrip {
-            StatTile(label: "Open", value: "\(state.snapshot.pullRequests.count)")
-            StatTile(
-                label: "Ready",
-                value: "\(state.mergeablePullRequests.count)",
-                tint: state.mergeablePullRequests.isEmpty ? nil : palette.positive
-            )
-            StatTile(
-                label: "Blocked",
-                value: "\(blocked.count)",
-                tint: blocked.isEmpty ? nil : palette.warning,
-                detail: conflictCount > 0 ? "\(conflictCount) conflicting" : nil
-            )
-        }
-    }
-
-    private var conflictCount: Int {
-        state.snapshot.pullRequests.filter { $0.readiness == .conflicting }.count
-    }
-
-    @ViewBuilder
-    private func group(_ title: String, _ pullRequests: [PullRequestSummary]) -> some View {
-        VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
-            SectionHeader(title) {
-                Text("\(pullRequests.count)")
-                    .font(Typeface.footnote)
-                    .foregroundStyle(palette.textTertiary)
-            }
-            ForEach(pullRequests) { pullRequest in
-                PullRequestCard(pullRequest: pullRequest)
-            }
-        }
-    }
 }
 
 private struct PullRequestCard: View {
@@ -147,63 +127,48 @@ private struct PullRequestCard: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        Card {
-            VStack(alignment: .leading, spacing: 10) {
-                NavigationLink {
-                    PullRequestDescriptionView(pullRequest: pullRequest)
-                        .screenBackground()
-                } label: {
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: symbol)
-                        .font(Typeface.caption)
-                        .foregroundStyle(tint)
-                        .frame(width: 16)
+        HStack(alignment: .center, spacing: 9) {
+            Image(systemName: symbol)
+                .font(Typeface.caption)
+                .foregroundStyle(tint)
+                .frame(width: 16)
 
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(pullRequest.title)
-                            .font(Typeface.body)
-                            .foregroundStyle(palette.textPrimary)
-                            .multilineTextAlignment(.leading)
+            NavigationLink {
+                PullRequestDetailScreen(pullRequest: pullRequest)
+            } label: {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(pullRequest.title)
+                        .font(Typeface.caption.weight(.medium))
+                        .foregroundStyle(palette.textPrimary)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(2)
 
-                        HStack(spacing: 6) {
-                            Text("#\(pullRequest.number)")
-                                .font(Typeface.footnote.monospacedDigit())
-                            Text(pullRequest.authorLogin)
-                                .lineLimit(1)
-                            Text("·")
-                            Text(RelativeTime.ago(pullRequest.createdAt))
-                        }
-                        .font(Typeface.footnote)
-                        .foregroundStyle(palette.textTertiary)
+                    HStack(spacing: 5) {
+                        Text("#\(pullRequest.number)").monospacedDigit()
+                        Text(pullRequest.authorLogin).lineLimit(1)
+                        Text("·")
+                        Text(RelativeTime.ago(pullRequest.createdAt))
                     }
-
-                        Spacer(minLength: 0)
-                    }
-                    .frame(minHeight: 44, alignment: .top)
+                    .font(Typeface.footnote)
+                    .foregroundStyle(palette.textTertiary)
                 }
-                .buttonStyle(.plain)
+                .frame(minHeight: 44, alignment: .leading)
+            }
+            .buttonStyle(.plain)
 
-                HStack(spacing: 6) {
-                    if pullRequest.isDraft {
-                        Pill(text: "draft", tint: palette.textTertiary)
-                    }
-                    if pullRequest.readiness == .conflicting {
-                        Pill(text: "conflicts", tint: palette.warning, icon: "exclamationmark")
-                    }
-                    if pullRequest.readiness == .unknown && !pullRequest.isDraft {
-                        Pill(text: "checking", tint: palette.textTertiary)
-                    }
+            Spacer(minLength: 4)
 
-                    Spacer(minLength: 0)
-
-                    if state.isBusy(pullRequest: pullRequest.number) {
-                        ProgressView().controlSize(.small).tint(palette.textSecondary)
-                    } else if pullRequest.canMerge {
-                        mergeButton
-                    }
-                }
+            if state.isBusy(pullRequest: pullRequest.number) {
+                ProgressView().controlSize(.small).tint(palette.textSecondary)
+            } else if pullRequest.canMerge {
+                mergeButton
+            } else {
+                Pill(text: readinessLabel, tint: tint)
             }
         }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .frame(minHeight: 64)
     }
 
     /// A button rather than a swipe action. The swipe was invisible — nothing
@@ -217,7 +182,7 @@ private struct PullRequestCard: View {
             HStack(spacing: 5) {
                 Image(systemName: "arrow.triangle.merge")
                     .font(.system(size: 10, weight: .bold))
-                Text("Squash merge · deploys")
+                Text("Merge")
                     .font(Typeface.footnote)
             }
             .foregroundStyle(palette.accent)
@@ -228,7 +193,7 @@ private struct PullRequestCard: View {
             )
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Squash merge #\(pullRequest.number). Starts deployment.")
+            .accessibilityLabel("Squash merge #\(pullRequest.number). Starts deployment.")
     }
 
     private var symbol: String {
@@ -245,5 +210,38 @@ private struct PullRequestCard: View {
         case .conflicting: return palette.warning
         case .unknown: return palette.textSecondary
         }
+    }
+
+    private var readinessLabel: String {
+        if pullRequest.isDraft { return "Draft" }
+        if pullRequest.readiness == .conflicting { return "Conflicts" }
+        return "Waiting"
+    }
+}
+
+private struct PullRequestDetailScreen: View {
+    let pullRequest: PullRequestSummary
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.palette) private var palette
+    @State private var isShowingProfile = false
+
+    var body: some View {
+        PullRequestDescriptionView(pullRequest: pullRequest)
+            .toolbar(.hidden, for: .navigationBar)
+            .screenBackground()
+            .safeAreaInset(edge: .top, spacing: 0) {
+                ScreenHeader(
+                    title: "Pull request #\(pullRequest.number)",
+                    backTitle: "Deployments",
+                    onBack: { dismiss() },
+                    profileAction: { isShowingProfile = true }
+                )
+                .padding(.horizontal, Metrics.gutter)
+                .padding(.top, 2)
+                .padding(.bottom, 8)
+                .background(palette.canvas)
+            }
+            .sheet(isPresented: $isShowingProfile) { ProfileView() }
     }
 }

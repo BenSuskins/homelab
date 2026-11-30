@@ -17,6 +17,7 @@ struct LogsView: View {
     var hostFilter: String? = nil
     @Environment(Session.self) private var session
     @Environment(\.palette) private var palette
+    @Environment(\.dismiss) private var dismiss
 
     @State private var isShowingProfile = false
     @State private var inspected: LokiLogEntry?
@@ -32,8 +33,6 @@ struct LogsView: View {
     private var monitor: LogMonitor { session.logMonitor }
 
     var body: some View {
-        // A binding into the monitor, for the search field only.
-        @Bindable var bindable = session.logMonitor
         Group {
             if embedded {
                 logContent
@@ -60,6 +59,7 @@ struct LogsView: View {
                         .task {
                             monitor.selectedHost = hostFilter
                             await monitor.refresh()
+                            monitor.setTailing(true)
                         }
                 }
             }
@@ -68,14 +68,20 @@ struct LogsView: View {
         .onChange(of: monitor.selectedLevel) { _, _ in heldEntries = nil }
         .scrollBounceBehavior(.always, axes: .vertical)
         .scrollIndicators(.hidden)
-        .navigationTitle(embedded ? "" : "Logs")
-        .navigationBarTitleDisplayMode(.large)
-        .searchable(
-            text: $bindable.search,
-            placement: .navigationBarDrawer(displayMode: .automatic),
-            prompt: "Find in these lines"
-        )
+        .toolbar(.hidden, for: .navigationBar)
         .screenBackground()
+        .safeAreaInset(edge: .top, spacing: 0) {
+            ScreenHeader(
+                title: "Logs",
+                backTitle: "Health",
+                onBack: { dismiss() },
+                profileAction: embedded ? nil : { isShowingProfile = true }
+            )
+            .padding(.horizontal, Metrics.gutter)
+            .padding(.top, 2)
+            .padding(.bottom, 8)
+            .background(palette.canvas)
+        }
         .onDisappear { monitor.stopTail() }
         .toolbar {
             if !embedded {
@@ -97,6 +103,8 @@ struct LogsView: View {
     private var logContent: some View {
         LazyVStack(alignment: .leading, spacing: Metrics.cardSpacing) {
             Color.clear.frame(height: 0).id("logs-top")
+            liveStatus
+            searchField
             filters
             if let failure = monitor.failure {
                 RequestFailure(message: failure.displayMessage) { await monitor.refresh() }
@@ -106,11 +114,6 @@ struct LogsView: View {
             }
             levels
             summary
-            Text("Search and level counts apply to up to \(LogMonitor.lineLimit) fetched lines.")
-                .font(Typeface.footnote).foregroundStyle(palette.textSecondary)
-            if let read = monitor.snapshot.lastRefreshedAt {
-                Text("Read \(RelativeTime.ago(read))").font(Typeface.footnote).foregroundStyle(palette.textSecondary)
-            }
             if monitor.snapshot.lastRefreshedAt == nil {
                 if monitor.isRefreshing { ProgressView("Loading logs…") }
                 else if monitor.failure == nil { Text("Logs not loaded. Pull to refresh.") }
@@ -120,6 +123,44 @@ struct LogsView: View {
         }
         .padding(.horizontal, embedded ? 0 : Metrics.gutter)
         .padding(.bottom, embedded ? 0 : 28)
+    }
+
+    private var liveStatus: some View {
+        Card(padding: 0) {
+            HStack(spacing: 9) {
+                StatusDot(colour: monitor.isTailing ? palette.positive : palette.textTertiary, size: 7, isPulsing: monitor.isTailing)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(monitor.isTailing ? "Live log stream" : "Log stream paused")
+                        .font(Typeface.caption.weight(.semibold))
+                        .foregroundStyle(palette.textPrimary)
+                    Text("\(monitor.snapshot.containers.count) containers · latest activity first")
+                        .font(Typeface.footnote)
+                        .foregroundStyle(palette.textSecondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .frame(minHeight: 50)
+        }
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 9) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(palette.textTertiary)
+            TextField(
+                "Search message or container",
+                text: Binding(get: { monitor.search }, set: { monitor.search = $0 })
+            )
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .submitLabel(.search)
+        }
+        .font(Typeface.caption)
+        .padding(.horizontal, 13)
+        .frame(minHeight: 46)
+        .background(palette.surfaceRaised, in: RoundedRectangle(cornerRadius: Metrics.innerCorner, style: .continuous))
     }
 
     // MARK: Controls
@@ -149,19 +190,40 @@ struct LogsView: View {
             }
 
             HStack(spacing: 8) {
-                SegmentedControl(
-                    values: LogRange.allCases,
-                    title: { $0.label },
-                    selection: LogRange.matching(monitor.range),
-                    onSelect: { range in
-                        monitor.range = range.seconds
-                        reload()
-                    }
-                )
+                rangePicker
 
                 Spacer(minLength: 4)
 
                 tailToggle
+            }
+        }
+    }
+
+    private var rangePicker: some View {
+        HStack(spacing: 5) {
+            ForEach(LogRange.allCases) { range in
+                let isSelected = LogRange.matching(monitor.range) == range
+
+                Button {
+                        monitor.range = range.seconds
+                        reload()
+                } label: {
+                    Text(range.label)
+                        .font(Typeface.caption.weight(.medium))
+                        .foregroundStyle(isSelected ? palette.textPrimary : palette.textSecondary)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .background {
+                            Capsule()
+                                .fill(isSelected ? palette.surfaceRaised : .clear)
+                        }
+                        .overlay {
+                            Capsule()
+                                .strokeBorder(palette.border, lineWidth: Metrics.hairline)
+                        }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(range.accessibilityLabel)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
     }
@@ -236,26 +298,17 @@ struct LogsView: View {
     }
 
     private var summary: some View {
-        HStack(spacing: 8) {
-            Text(monitor.query)
-                .font(Typeface.monoSmall)
-                .foregroundStyle(palette.textTertiary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-
-            Spacer(minLength: 8)
-
+        SectionHeader("Recent entries") {
             if monitor.isRefreshing {
                 ProgressView().controlSize(.mini).tint(palette.textTertiary)
             } else {
                 let shown = monitor.visibleEntries.count
                 let total = monitor.snapshot.entries.count
-                Text(shown == total ? "\(total) lines" : "\(shown) of \(total)")
+                Text(shown == total ? "\(total) lines" : "\(shown) of \(total) lines")
                     .font(Typeface.footnote)
                     .foregroundStyle(palette.textTertiary)
             }
         }
-        .padding(.top, 2)
     }
 
     // MARK: Lines
@@ -284,9 +337,7 @@ struct LogsView: View {
             }
         } else {
             Card(padding: 0) {
-                // Lazy, because the window is five hundred lines and each row
-                // is now a header, a message and a set of chips rather than
-                // one `Text`.
+                // Lazy, because the selected window can contain hundreds of lines.
                 LazyVStack(spacing: 0) {
                     ForEach(Array(visible.enumerated()), id: \.element.id) { item in
                         if item.offset > 0 {
@@ -306,24 +357,22 @@ struct LogsView: View {
 
     private func reload() {
         heldEntries = nil
+        let shouldResumeTail = monitor.isTailing
         monitor.stopTail()
-        Task { await monitor.refresh() }
+        Task {
+            await monitor.refresh()
+            if shouldResumeTail { monitor.setTailing(true) }
+        }
     }
 }
 
 // MARK: Row
 
-/// One line. Three bands: metadata, the message, then the fields that did not
-/// fit — which is the same `Status → Topic → Detail` grammar the dashboards
-/// use, turned on its side.
+/// A compact entry preview; the detail sheet holds the full structured record.
 private struct LogRow: View {
     let entry: LokiLogEntry
 
     @Environment(\.palette) private var palette
-
-    /// Three is what fits on a phone without the row wrapping. The rest are one
-    /// tap away, and the count says how many there are.
-    private static let chipLimit = 3
 
     private var record: LogRecord { entry.record }
     private var tint: Color { palette.color(for: record.level) }
@@ -334,12 +383,11 @@ private struct LogRow: View {
                 .fill(record.level.isNotable ? tint : Color.clear)
                 .frame(width: 2)
 
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 3) {
                 header
                 message
-                if !record.fields.isEmpty { chips }
             }
-            .padding(.vertical, 8)
+            .padding(.vertical, 9)
             .padding(.trailing, 12)
 
             Image(systemName: "chevron.right")
@@ -355,83 +403,41 @@ private struct LogRow: View {
 
     private var header: some View {
         HStack(spacing: 6) {
-            Text(LogTime.clock(entry.writtenAt))
-                .font(.system(size: 10, weight: .medium).monospacedDigit())
-                .foregroundStyle(palette.textTertiary)
+            Text(record.level.label.uppercased())
+                .font(.system(.caption2, weight: .semibold))
+                .foregroundStyle(tint)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+                .background(Capsule().fill(tint.opacity(0.12)))
+
+            if let host = entry.host {
+                Text(host)
+                    .font(Typeface.footnote.weight(.medium))
+                    .foregroundStyle(palette.textPrimary)
+                    .lineLimit(1)
+            }
 
             if let container = entry.container {
                 Text(container)
                     .font(Typeface.footnote)
                     .foregroundStyle(palette.textSecondary)
-            }
-
-            if let host = entry.host {
-                Text(host)
-                    .font(Typeface.footnote)
-                    .foregroundStyle(palette.textTertiary)
+                    .lineLimit(1)
             }
 
             Spacer(minLength: 0)
 
-            if record.level.isNotable {
-                Text(record.level.label)
-                    .font(Typeface.footnote)
-                    .foregroundStyle(tint)
-            }
+            Text(RelativeTime.ago(entry.writtenAt))
+                .font(Typeface.footnote)
+                .foregroundStyle(palette.textTertiary)
         }
     }
 
     private var message: some View {
         Text(record.message)
-            .font(record.isStructured ? Typeface.caption : Typeface.mono)
+            .font(.system(.caption2, design: record.isStructured ? .default : .monospaced))
             .foregroundStyle(palette.textPrimary)
-            .lineLimit(3)
+            .lineLimit(1)
             .multilineTextAlignment(.leading)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private var chips: some View {
-        let shown = record.fields.prefix(Self.chipLimit)
-        let hidden = record.fields.count - shown.count
-
-        return HStack(spacing: 4) {
-            ForEach(shown) { field in
-                FieldChip(field: field)
-            }
-            if hidden > 0 {
-                Text("+\(hidden)")
-                    .font(Typeface.footnote)
-                    .foregroundStyle(palette.textTertiary)
-            }
-            Spacer(minLength: 0)
-        }
-    }
-}
-
-/// A `key=value` pair, sized so three of them fit across a phone. The key is
-/// dim and the value is not, because you scan the values.
-struct FieldChip: View {
-    let field: LogField
-
-    @Environment(\.palette) private var palette
-
-    var body: some View {
-        HStack(spacing: 2) {
-            Text(field.key)
-                .foregroundStyle(palette.textTertiary)
-            Text(field.value)
-                .foregroundStyle(palette.textSecondary)
-                .lineLimit(1)
-                .truncationMode(.tail)
-        }
-        .font(.system(size: 9, design: .monospaced))
-        .padding(.horizontal, 5)
-        .padding(.vertical, 2)
-        .background(
-            RoundedRectangle(cornerRadius: 4, style: .continuous)
-                .fill(palette.surfaceRaised)
-        )
-        .frame(maxWidth: 130, alignment: .leading)
     }
 }
 
@@ -498,13 +504,9 @@ private struct FilterMenu: View {
             }
         } label: {
             HStack(spacing: 5) {
-                Text(label.uppercased())
-                    .font(Typeface.footnote)
-                    .tracking(0.5)
-                    .foregroundStyle(palette.textTertiary)
-                Text(selection ?? "All")
+                Text(selection ?? emptyTitle)
                     .font(Typeface.caption)
-                    .foregroundStyle(selection == nil ? palette.textSecondary : palette.textPrimary)
+                    .foregroundStyle(palette.textPrimary)
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.down")
@@ -513,7 +515,7 @@ private struct FilterMenu: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, minHeight: 44)
             .background(
                 RoundedRectangle(cornerRadius: Metrics.innerCorner, style: .continuous)
                     .fill(palette.surface)
@@ -523,34 +525,45 @@ private struct FilterMenu: View {
                     .strokeBorder(palette.border, lineWidth: Metrics.hairline)
             )
         }
+        .accessibilityLabel(label)
+        .accessibilityValue(selection ?? emptyTitle)
     }
 }
 
 /// The four windows the log view offers, as a type rather than four tagged
 /// `TimeInterval` literals in a picker.
 enum LogRange: String, CaseIterable, Identifiable {
-    case fifteenMinutes
     case hour
     case sixHours
     case day
+    case week
 
     var id: String { rawValue }
 
     var seconds: TimeInterval {
         switch self {
-        case .fifteenMinutes: 900
         case .hour: 3_600
         case .sixHours: 21_600
         case .day: 86_400
+        case .week: 604_800
         }
     }
 
     var label: String {
         switch self {
-        case .fifteenMinutes: "15M"
-        case .hour: "1H"
-        case .sixHours: "6H"
-        case .day: "24H"
+        case .hour: "1h"
+        case .sixHours: "6h"
+        case .day: "24h"
+        case .week: "7d"
+        }
+    }
+
+    var accessibilityLabel: String {
+        switch self {
+        case .hour: "Last hour"
+        case .sixHours: "Last 6 hours"
+        case .day: "Last 24 hours"
+        case .week: "Last 7 days"
         }
     }
 
@@ -558,7 +571,7 @@ enum LogRange: String, CaseIterable, Identifiable {
     /// of these falls back to the nearest offered window rather than leaving
     /// the control with nothing selected.
     static func matching(_ interval: TimeInterval) -> LogRange {
-        allCases.min { abs($0.seconds - interval) < abs($1.seconds - interval) } ?? .hour
+        allCases.min { abs($0.seconds - interval) < abs($1.seconds - interval) } ?? .day
     }
 }
 

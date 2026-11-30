@@ -26,10 +26,7 @@ struct HomelabApp: App {
 
         return Session(
             configuration: .iOS,
-            tokens: KeychainTokenStore(
-                service: HomelabConfiguration.iOS.keychainService,
-                accessGroup: HomelabConfiguration.iOS.keychainAccessGroup
-            ),
+            tokens: makeTokenStore(),
             cache: SnapshotCache(appGroup: appGroup),
             // No notifier: a suspended iOS app never sees the failure, so the
             // widgets are the ambient signal instead.
@@ -41,6 +38,20 @@ struct HomelabApp: App {
             // visit, which is honest and is what the widget says on its face.
             healthMonitor: HealthMonitor(cache: HealthCache(appGroup: appGroup))
         )
+    }
+
+    private static func makeTokenStore() -> any TokenStoring {
+#if targetEnvironment(simulator)
+        // Ad-hoc simulator builds have no application identifier entitlement.
+        // Keep simulator sign-in in memory instead of asking Keychain to store
+        // a token that the simulator's security service will reject.
+        return InMemoryTokenStore()
+#else
+        return KeychainTokenStore(
+            service: HomelabConfiguration.iOS.keychainService,
+            accessGroup: HomelabConfiguration.iOS.keychainAccessGroup
+        )
+#endif
     }
 
     var body: some Scene {
