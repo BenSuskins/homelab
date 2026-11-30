@@ -9,6 +9,7 @@ final class MediaStore {
     private(set) var isSignedIn = false
     private(set) var isLoading = false
     private(set) var results: [SeerrSearchResult] = []
+    private(set) var searchFailure: String?
     private(set) var requests: [SeerrRequest] = []
     private(set) var requestTitles: [Int: String] = [:]
     private(set) var pinGrant: PlexPINGrant?
@@ -72,16 +73,23 @@ final class MediaStore {
     }
 
     func search(_ query: String) async {
-        guard isSignedIn, !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        let searchQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isSignedIn, !searchQuery.isEmpty else {
             results = []
+            searchFailure = nil
             return
         }
         isLoading = true
-        failure = nil
-        do { results = try await client.search(query) }
+        searchFailure = nil
+        do { results = try await client.search(searchQuery) }
         catch {
             results = []
-            handle(error)
+            if (error as? SeerrFailure) == .signedOut {
+                handle(error)
+            } else {
+                let seerrFailure = error as? SeerrFailure
+                searchFailure = seerrFailure?.displayMessage ?? error.localizedDescription
+            }
         }
         isLoading = false
     }
@@ -169,6 +177,11 @@ struct MediaView: View {
                 if media.isSignedIn {
                     searchField
                     searchSection
+                    if let failure = media.searchFailure {
+                        RequestFailure(message: failure) {
+                            await media.search(query)
+                        }
+                    }
                     if let failure = media.failure {
                         RequestFailure(message: failure) {
                             if query.isEmpty { await media.refreshRequests() }
@@ -264,7 +277,7 @@ struct MediaView: View {
             if media.isLoading {
                 ProgressView("Searching Seerr…")
                     .frame(maxWidth: .infinity, alignment: .leading)
-            } else if !query.isEmpty && media.results.isEmpty && media.failure == nil {
+            } else if !query.isEmpty && media.results.isEmpty && media.searchFailure == nil {
                 EmptyState(title: "No titles found", message: "Try another movie or TV title.")
             } else {
                 ForEach(media.results) { result in
@@ -407,10 +420,21 @@ private struct RequestCard: View {
     }
 
     private func requestStatus(_ status: Int) -> String {
-        switch status { case 1: "Pending"; case 2: "Approved"; case 3: "Declined"; default: "Request status unknown" }
+        switch status {
+        case 1: "Pending"
+        case 2: "Approved"
+        case 3: "Declined"
+        case 4: "Failed"
+        case 5: "Completed"
+        default: "Request status unknown"
+        }
     }
     private func requestTint(_ status: Int) -> Color {
-        switch status { case 2: palette.positive; case 3: palette.negative; default: palette.warning }
+        switch status {
+        case 2, 5: palette.positive
+        case 3, 4: palette.negative
+        default: palette.warning
+        }
     }
     private func availability(_ status: Int?) -> String {
         SeerrMediaAvailability.label(for: status)
