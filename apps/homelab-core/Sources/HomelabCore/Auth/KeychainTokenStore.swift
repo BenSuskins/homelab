@@ -1,12 +1,12 @@
 import Foundation
 import Security
 
-public struct KeychainFailure: Error, Equatable, Sendable {
+public struct KeychainFailure: LocalizedError, Equatable, Sendable {
     public let status: OSStatus
     public let operation: String
 
-    public var localizedDescription: String {
-        "Keychain \(operation) failed (\(status))"
+    public var errorDescription: String? {
+        "Keychain \(operation) failed (status \(status))."
     }
 }
 

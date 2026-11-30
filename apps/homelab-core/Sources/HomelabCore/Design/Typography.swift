@@ -17,11 +17,12 @@ public enum Typeface {
 
 public enum Metrics {
     public static let gutter: CGFloat = 20
-    public static let cardPadding: CGFloat = 0
-    public static let cardSpacing: CGFloat = 12
-    public static let sectionSpacing: CGFloat = 24
+    public static let cardPadding: CGFloat = 14
+    public static let cardSpacing: CGFloat = 8
+    public static let sectionSpacing: CGFloat = 19
     public static let rowSpacing: CGFloat = 12
-    public static let corner: CGFloat = 12
-    public static let innerCorner: CGFloat = 9
+    public static let corner: CGFloat = 18
+    public static let innerCorner: CGFloat = 12
+    public static let rowPadding: CGFloat = 12
     public static let hairline: CGFloat = 1
 }

@@ -106,10 +106,10 @@ public enum MetricWindow: String, CaseIterable, Sendable, Identifiable, Codable 
     /// Short enough for a segmented control on a phone.
     public var label: String {
         switch self {
-        case .hour: "1H"
-        case .sixHours: "6H"
-        case .day: "24H"
-        case .week: "7D"
+        case .hour: "1h"
+        case .sixHours: "6h"
+        case .day: "24h"
+        case .week: "7d"
         }
     }
 

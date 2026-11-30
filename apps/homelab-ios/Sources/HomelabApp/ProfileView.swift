@@ -24,9 +24,8 @@ struct ProfileView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
                     account
-                    appearance
                     repository
-                    about
+                    appSettings
                     signOut
                 }
                 .padding(.horizontal, Metrics.gutter)
@@ -123,31 +122,31 @@ struct ProfileView: View {
     }
 
     private var appearance: some View {
-        VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
-            SectionHeader("Appearance")
-            Card {
-                VStack(alignment: .leading, spacing: 8) {
-                    Picker("Appearance", selection: $appearanceRawValue) {
-                        ForEach(AppAppearance.allCases) { option in
-                            Text(option.label).tag(option.rawValue)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .accessibilityLabel("App appearance")
-
-                    Text("System follows your iPhone’s appearance.")
-                        .font(Typeface.footnote)
-                        .foregroundStyle(palette.textSecondary)
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Appearance")
+                .font(Typeface.caption.weight(.semibold))
+                .foregroundStyle(palette.textPrimary)
+            Picker("Appearance", selection: $appearanceRawValue) {
+                ForEach(AppAppearance.allCases) { option in
+                    Text(option.label).tag(option.rawValue)
                 }
             }
+            .pickerStyle(.segmented)
+            .accessibilityLabel("App appearance")
+
+            Text("System follows your iPhone’s appearance.")
+                .font(Typeface.footnote)
+                .foregroundStyle(palette.textSecondary)
         }
     }
 
-    private var about: some View {
+    private var appSettings: some View {
         VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
-            SectionHeader("How this app behaves")
+            SectionHeader("App settings")
             Card {
                 VStack(alignment: .leading, spacing: 10) {
+                    appearance
+                    Divider().overlay(palette.border)
                     Note(
                         symbol: "faceid",
                         title: "Writes are behind Face ID",

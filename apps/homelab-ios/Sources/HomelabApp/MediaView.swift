@@ -14,6 +14,7 @@ final class MediaStore {
     private(set) var pinGrant: PlexPINGrant?
     private(set) var failure: String?
     private var loadingRequestTitles: Set<Int> = []
+    private var hasRestored = false
 
     init() {
         let preferences = UserDefaults.standard
@@ -21,11 +22,17 @@ final class MediaStore {
         let clientIdentifier = preferences.string(forKey: identifierKey) ?? UUID().uuidString
         preferences.set(clientIdentifier, forKey: identifierKey)
         plex = PlexPINClient(clientIdentifier: clientIdentifier)
+        #if targetEnvironment(simulator)
+        let tokens = InMemoryTokenStore()
+        #else
         let tokens = KeychainTokenStore(account: "seerr-session")
+        #endif
         client = SeerrClient(tokens: tokens)
     }
 
     func restore() async {
+        guard !hasRestored else { return }
+        hasRestored = true
         isSignedIn = await client.hasSession()
         if isSignedIn { await refreshRequests() }
     }
@@ -149,9 +156,9 @@ final class MediaStore {
 }
 
 struct MediaView: View {
+    @Environment(MediaStore.self) private var media
     @Environment(\.palette) private var palette
     @Environment(\.openURL) private var openURL
-    @State private var media = MediaStore()
     @State private var query = ""
     @State private var selection: SeerrSearchResult?
     @State private var isShowingProfile = false
@@ -160,6 +167,7 @@ struct MediaView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
                 if media.isSignedIn {
+                    searchField
                     searchSection
                     if let failure = media.failure {
                         RequestFailure(message: failure) {
@@ -177,11 +185,18 @@ struct MediaView: View {
         }
         .scrollBounceBehavior(.always, axes: .vertical)
         .scrollIndicators(.hidden)
-        .navigationTitle("Media")
-        .navigationBarTitleDisplayMode(.large)
+        .toolbar(.hidden, for: .navigationBar)
         .screenBackground()
-        .searchable(text: $query, prompt: "Search movies and TV")
-        .task { await media.restore() }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            ScreenHeader(
+                title: "Media",
+                profileAction: { isShowingProfile = true }
+            )
+            .padding(.horizontal, Metrics.gutter)
+            .padding(.top, 2)
+            .padding(.bottom, 8)
+            .background(palette.canvas)
+        }
         .task(id: query) {
             guard media.isSignedIn else { return }
             do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
@@ -198,16 +213,6 @@ struct MediaView: View {
             }
         }
         .refreshable { await media.refreshRequests() }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { isShowingProfile = true } label: {
-                    Image(systemName: "person.crop.circle")
-                        .font(.system(size: 20, weight: .regular))
-                        .frame(width: 44, height: 44)
-                }
-                .accessibilityLabel("Profile")
-            }
-        }
         .sheet(isPresented: $isShowingProfile) { ProfileView() }
         .sheet(item: $selection) { result in
             NavigationStack {
@@ -256,7 +261,6 @@ struct MediaView: View {
 
     private var searchSection: some View {
         VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
-            SectionHeader("Search")
             if media.isLoading {
                 ProgressView("Searching Seerr…")
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -273,6 +277,22 @@ struct MediaView: View {
         }
     }
 
+    private var searchField: some View {
+        HStack(spacing: 9) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(palette.textTertiary)
+            TextField("Search movies and TV", text: $query)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+        }
+        .font(Typeface.body)
+        .padding(.horizontal, 13)
+        .frame(minHeight: 48)
+        .background(palette.surfaceRaised, in: Capsule())
+        .accessibilityElement(children: .contain)
+    }
+
     private var requestsSection: some View {
         VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
             SectionHeader("Your requests") {
@@ -287,9 +307,14 @@ struct MediaView: View {
             if media.requests.isEmpty {
                 EmptyState(title: "No requests yet", message: "Titles you request will appear here.")
             } else {
-                ForEach(media.requests) { request in
-                    RequestCard(request: request, resolvedTitle: media.requestTitles[request.id])
-                        .task(id: request.id) { await media.resolveTitle(for: request) }
+                Card(padding: 0) {
+                    VStack(spacing: 0) {
+                        ForEach(Array(media.requests.enumerated()), id: \.element.id) { index, request in
+                            if index > 0 { Divider().overlay(palette.border) }
+                            RequestCard(request: request, resolvedTitle: media.requestTitles[request.id])
+                                .task(id: request.id) { await media.resolveTitle(for: request) }
+                        }
+                    }
                 }
             }
             Button("Sign out of Seerr", role: .destructive) {
@@ -363,18 +388,22 @@ private struct RequestCard: View {
     let resolvedTitle: String?
 
     var body: some View {
-        Card {
-            VStack(alignment: .leading, spacing: 8) {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 5) {
                 Text(resolvedTitle ?? request.media?.displayTitle ?? "Media request")
-                    .font(Typeface.body.weight(.semibold))
+                    .font(Typeface.caption.weight(.semibold))
                     .foregroundStyle(palette.textPrimary)
-                HStack(spacing: 8) {
+                    .lineLimit(2)
+                HStack(spacing: 6) {
                     Pill(text: requestStatus(request.status), tint: requestTint(request.status))
                     Pill(text: availability(request.media?.status), tint: availabilityTint(request.media?.status))
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            Spacer(minLength: 0)
         }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .frame(minHeight: 64, alignment: .leading)
     }
 
     private func requestStatus(_ status: Int) -> String {

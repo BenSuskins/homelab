@@ -72,37 +72,37 @@ public struct Palette: Sendable, Equatable {
     }
 
     public static let dark = Palette(
-        canvas: Color(hex: 0x101318),
-        surface: Color(hex: 0x101318),
-        surfaceRaised: Color(hex: 0x1B2028),
-        border: Color(hex: 0x303945),
-        borderStrong: Color(hex: 0x455163),
-        textPrimary: Color(hex: 0xEDF0F4),
-        textSecondary: Color(hex: 0xB6BFCC),
-        textTertiary: Color(hex: 0xA4AFBE),
-        accent: Color(hex: 0x8AB7FF),
-        accentMuted: Color(hex: 0x1A2B45),
-        positive: Color(hex: 0x7BD4A8),
-        warning: Color(hex: 0xEDC477),
-        negative: Color(hex: 0xFF929B),
-        inProgress: Color(hex: 0x8AB7FF)
+        canvas: Color(hex: 0x111411),
+        surface: Color(hex: 0x1D221D),
+        surfaceRaised: Color(hex: 0x272E28),
+        border: Color(hex: 0x3A423B),
+        borderStrong: Color(hex: 0x566157),
+        textPrimary: Color(hex: 0xF0F3EE),
+        textSecondary: Color(hex: 0xA6B0A6),
+        textTertiary: Color(hex: 0x828E83),
+        accent: Color(hex: 0xADD8A9),
+        accentMuted: Color(hex: 0x29352A),
+        positive: Color(hex: 0xA6D9A4),
+        warning: Color(hex: 0xEEC679),
+        negative: Color(hex: 0xF09B8F),
+        inProgress: Color(hex: 0xA6C6FF)
     )
 
     public static let light = Palette(
-        canvas: Color(hex: 0xFFFFFF),
-        surface: Color(hex: 0xFFFFFF),
-        surfaceRaised: Color(hex: 0xF2F4F7),
-        border: Color(hex: 0xE0E5EB),
-        borderStrong: Color(hex: 0xCBCFD4),
-        textPrimary: Color(hex: 0x19202A),
-        textSecondary: Color(hex: 0x566170),
-        textTertiary: Color(hex: 0x626D7B),
-        accent: Color(hex: 0x225ED0),
-        accentMuted: Color(hex: 0xEDF2FC),
-        positive: Color(hex: 0x24734E),
-        warning: Color(hex: 0x86590C),
-        negative: Color(hex: 0xB52C36),
-        inProgress: Color(hex: 0x2567AD)
+        canvas: Color(hex: 0xF1F0EB),
+        surface: Color(hex: 0xFFFEFA),
+        surfaceRaised: Color(hex: 0xEEEEE7),
+        border: Color(hex: 0xDEDFD6),
+        borderStrong: Color(hex: 0xC4C9BF),
+        textPrimary: Color(hex: 0x202722),
+        textSecondary: Color(hex: 0x657068),
+        textTertiary: Color(hex: 0x818981),
+        accent: Color(hex: 0x3E7755),
+        accentMuted: Color(hex: 0xE8EFE8),
+        positive: Color(hex: 0x2F7950),
+        warning: Color(hex: 0x9B6718),
+        negative: Color(hex: 0xA64236),
+        inProgress: Color(hex: 0x3169BB)
     )
 
     public static func forScheme(_ scheme: ColorScheme) -> Palette {

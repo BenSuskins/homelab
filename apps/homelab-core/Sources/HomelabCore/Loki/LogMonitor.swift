@@ -34,7 +34,7 @@ public final class LogMonitor {
 
     public var selectedHost: String?
     public var selectedContainer: String?
-    public var range: TimeInterval = 3600
+    public var range: TimeInterval = 86_400
 
     /// Applied here rather than in the query, because there is no level label
     /// to select on — Alloy ships container stdout verbatim. So the window is
