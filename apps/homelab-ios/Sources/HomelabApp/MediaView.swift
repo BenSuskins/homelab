@@ -145,11 +145,14 @@ final class MediaStore {
     }
 
     func signOut() async {
+        failure = nil
         do {
             try await client.signOut()
             isSignedIn = false
             requests = []
             results = []
+            requestTitles = [:]
+            searchFailure = nil
         } catch {
             handle(error)
         }
@@ -333,10 +336,6 @@ struct MediaView: View {
                     }
                 }
             }
-            Button("Sign out of Seerr", role: .destructive) {
-                Task { await media.signOut() }
-            }
-            .frame(minHeight: 44)
         }
     }
 }

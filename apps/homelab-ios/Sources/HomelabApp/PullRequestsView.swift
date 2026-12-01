@@ -38,7 +38,6 @@ struct DeploymentsView: View {
         }
         .scrollBounceBehavior(.always, axes: .vertical)
         .scrollIndicators(.hidden)
-        .refreshable { state.invalidateHistory(); await state.refresh() }
         .toolbar(.hidden, for: .navigationBar)
         .screenBackground()
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -47,6 +46,10 @@ struct DeploymentsView: View {
                 .padding(.top, 2)
                 .padding(.bottom, 8)
                 .background(palette.canvas)
+        }
+        .refreshable {
+            state.invalidateHistory()
+            await state.refresh()
         }
         .sheet(isPresented: $isShowingProfile) { ProfileView() }
     }
