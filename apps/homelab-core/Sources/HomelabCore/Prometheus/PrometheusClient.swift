@@ -1,5 +1,26 @@
 import Foundation
 
+/// Network seam shared by the live URLSession client and deterministic test/demo clients.
+public protocol PrometheusHTTPTransport: Sendable {
+    func data(from url: URL) async throws -> (Data, URLResponse)
+}
+
+public struct URLSessionPrometheusTransport: PrometheusHTTPTransport {
+    private let session: URLSession
+    public init(session: URLSession? = nil) {
+        if let session { self.session = session }
+        else {
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.timeoutIntervalForRequest = 8
+            configuration.waitsForConnectivity = false
+            self.session = URLSession(configuration: configuration)
+        }
+    }
+    public func data(from url: URL) async throws -> (Data, URLResponse) {
+        try await session.data(from: url)
+    }
+}
+
 public enum PrometheusFailure: Error, Equatable, Sendable {
     /// The tailnet is not up, or Prometheus is down. Distinct from every other
     /// case because it is the expected state off the tailnet, not a fault.
@@ -45,17 +66,16 @@ public struct PrometheusClient: Sendable {
     public static let defaultBaseURL = URL(string: "http://192.168.0.203:9090")!
 
     private let baseURL: URL
-    private let session: URLSession
+    private let transport: any PrometheusHTTPTransport
 
     public init(baseURL: URL = PrometheusClient.defaultBaseURL, session: URLSession? = nil) {
         self.baseURL = baseURL
-        self.session = session ?? {
-            let configuration = URLSessionConfiguration.ephemeral
-            // Off the tailnet this should fail fast and say so, not spin.
-            configuration.timeoutIntervalForRequest = 8
-            configuration.waitsForConnectivity = false
-            return URLSession(configuration: configuration)
-        }()
+        self.transport = URLSessionPrometheusTransport(session: session)
+    }
+
+    public init(baseURL: URL = PrometheusClient.defaultBaseURL, transport: any PrometheusHTTPTransport) {
+        self.baseURL = baseURL
+        self.transport = transport
     }
 
     public func instantQuery(_ query: String) async throws(PrometheusFailure) -> [PrometheusSample] {
@@ -137,7 +157,7 @@ public struct PrometheusClient: Sendable {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await session.data(from: url)
+            (data, response) = try await transport.data(from: url)
         } catch {
             throw .unreachable((error as NSError).localizedDescription)
         }

@@ -54,10 +54,10 @@ struct ProfileView: View {
                 avatar
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(session.viewer?.displayName ?? "Signed in")
+                    Text(session.isDemo ? "Demo mode" : (session.viewer?.displayName ?? "Signed in"))
                         .font(Typeface.headline)
                         .foregroundStyle(palette.textPrimary)
-                    Text(session.viewer.map { "@\($0.login)" } ?? "GitHub device flow")
+                    Text(session.isDemo ? "Sample data" : (session.viewer.map { "@\($0.login)" } ?? "GitHub device flow"))
                         .font(Typeface.caption)
                         .foregroundStyle(palette.textSecondary)
                 }
@@ -178,7 +178,7 @@ struct ProfileView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "rectangle.portrait.and.arrow.right")
                         .font(.system(size: 12, weight: .medium))
-                    Text("Sign out")
+                    Text(session.isDemo ? "Exit demo" : "Sign out")
                         .font(Typeface.body)
                     Spacer(minLength: 0)
                 }
@@ -196,11 +196,11 @@ struct ProfileView: View {
             }
             .buttonStyle(.plain)
             .confirmationDialog(
-                "Sign out of GitHub?",
+                session.isDemo ? "Exit demo?" : "Sign out of GitHub?",
                 isPresented: $isConfirmingSignOut,
                 titleVisibility: .visible
             ) {
-                Button("Sign out", role: .destructive) {
+                Button(session.isDemo ? "Exit demo" : "Sign out", role: .destructive) {
                     Task {
                         await session.signOut()
                         dismiss()
@@ -208,8 +208,7 @@ struct ProfileView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("The token is removed from the Keychain. The widgets keep showing "
-                    + "their last reading until they next refresh.")
+                Text(session.isDemo ? "Sample changes will be discarded." : "The token is removed from the Keychain. The widgets keep showing their last reading until they next refresh.")
             }
         }
     }

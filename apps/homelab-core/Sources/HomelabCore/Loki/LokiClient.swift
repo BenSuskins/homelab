@@ -1,5 +1,49 @@
 import Foundation
 
+/// Loki's HTTP boundary. Keeping query and tail operations together lets tests
+/// and the demo feed the real client deterministic wire responses.
+public protocol LokiHTTPTransport: Sendable {
+    func data(from url: URL) async throws -> (Data, URLResponse)
+    func tail(from url: URL) -> AsyncThrowingStream<Data, Error>
+}
+
+public struct URLSessionLokiTransport: LokiHTTPTransport {
+    private let session: URLSession
+    public init(session: URLSession? = nil) {
+        if let session { self.session = session }
+        else {
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.timeoutIntervalForRequest = 8
+            configuration.waitsForConnectivity = false
+            self.session = URLSession(configuration: configuration)
+        }
+    }
+    public func data(from url: URL) async throws -> (Data, URLResponse) {
+        try await session.data(from: url)
+    }
+    public func tail(from url: URL) -> AsyncThrowingStream<Data, Error> {
+        AsyncThrowingStream { continuation in
+            let task = session.webSocketTask(with: url)
+            task.resume()
+            let reader = Task {
+                defer { task.cancel(with: .normalClosure, reason: nil) }
+                do {
+                    while !Task.isCancelled {
+                        let message = try await task.receive()
+                        switch message {
+                        case .data(let data): continuation.yield(data)
+                        case .string(let value): continuation.yield(Data(value.utf8))
+                        @unknown default: continue
+                        }
+                    }
+                    continuation.finish()
+                } catch { continuation.finish(throwing: error) }
+            }
+            continuation.onTermination = { _ in reader.cancel() }
+        }
+    }
+}
+
 public enum LokiFailure: Error, Equatable, Sendable {
     case unreachable(String)
     case queryRejected(String)
@@ -124,16 +168,16 @@ public struct LokiClient: Sendable {
     public static let defaultBaseURL = URL(string: "http://192.168.0.203:3100")!
 
     private let baseURL: URL
-    private let session: URLSession
+    private let transport: any LokiHTTPTransport
 
     public init(baseURL: URL = LokiClient.defaultBaseURL, session: URLSession? = nil) {
         self.baseURL = baseURL
-        self.session = session ?? {
-            let configuration = URLSessionConfiguration.ephemeral
-            configuration.timeoutIntervalForRequest = 8
-            configuration.waitsForConnectivity = false
-            return URLSession(configuration: configuration)
-        }()
+        self.transport = URLSessionLokiTransport(session: session)
+    }
+
+    public init(baseURL: URL = LokiClient.defaultBaseURL, transport: any LokiHTTPTransport) {
+        self.baseURL = baseURL
+        self.transport = transport
     }
 
     public func queryRange(
@@ -195,23 +239,10 @@ public struct LokiClient: Sendable {
         }
 
         return AsyncThrowingStream { continuation in
-            let task = session.webSocketTask(with: url)
-            task.resume()
-
-            Task {
-                defer { task.cancel(with: .normalClosure, reason: nil) }
+            let reader = Task {
                 do {
-                    while !Task.isCancelled {
-                        let message = try await task.receive()
-                        let data: Data
-                        switch message {
-                        case .data(let value):
-                            data = value
-                        case .string(let value):
-                            data = Data(value.utf8)
-                        @unknown default:
-                            continue
-                        }
+                    for try await data in self.transport.tail(from: url) {
+                        guard !Task.isCancelled else { return }
 
                         for entry in try Self.decodeTailEntries(from: data) {
                             continuation.yield(entry)
@@ -224,7 +255,7 @@ public struct LokiClient: Sendable {
             }
 
             continuation.onTermination = { _ in
-                task.cancel(with: .goingAway, reason: nil)
+                reader.cancel()
             }
         }
     }
@@ -302,7 +333,7 @@ public struct LokiClient: Sendable {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await session.data(from: url)
+            (data, response) = try await transport.data(from: url)
         } catch {
             throw .unreachable((error as NSError).localizedDescription)
         }

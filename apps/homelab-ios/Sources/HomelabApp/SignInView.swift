@@ -66,6 +66,10 @@ struct SignInView: View {
                     .disabled(!session.configuration.isConfigured)
                     .frame(minHeight: 52)
 
+                    Button("Explore demo") { session.startDemo() }
+                        .font(Typeface.body.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 48)
+
                     if !session.configuration.isConfigured {
                         Text("GitHub sign in is not configured for this build.")
                             .font(Typeface.footnote)

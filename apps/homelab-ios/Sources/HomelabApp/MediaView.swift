@@ -5,6 +5,7 @@ import SwiftUI
 @Observable @MainActor
 final class MediaStore {
     private let client: SeerrClient
+    let isDemo: Bool
     private let plex: PlexPINClient
     private(set) var isSignedIn = false
     private(set) var isLoading = false
@@ -17,7 +18,8 @@ final class MediaStore {
     private var loadingRequestTitles: Set<Int> = []
     private var hasRestored = false
 
-    init() {
+    init(isDemo: Bool = false) {
+        self.isDemo = isDemo
         let preferences = UserDefaults.standard
         let identifierKey = "plex.clientIdentifier"
         let clientIdentifier = preferences.string(forKey: identifierKey) ?? UUID().uuidString
@@ -28,7 +30,7 @@ final class MediaStore {
         #else
         let tokens = KeychainTokenStore(account: "seerr-session")
         #endif
-        client = SeerrClient(tokens: tokens)
+        client = isDemo ? SeerrClient(transport: DemoSeerrTransport(), tokens: InMemoryTokenStore(token: "demo")) : SeerrClient(tokens: tokens)
     }
 
     func restore() async {
@@ -123,6 +125,7 @@ final class MediaStore {
     }
 
     func submit(_ result: SeerrSearchResult, seasons: SeerrSeasonSelection? = nil) async -> Bool {
+        guard !isDemo else { return false }
         do {
             _ = try await client.request(result, seasons: seasons)
             await refreshRequests()
@@ -534,10 +537,10 @@ private struct MediaDetailView: View {
         } label: {
             Group {
                 if isRequesting { ProgressView().frame(maxWidth: .infinity, minHeight: 50) }
-                else { Text(result.hasRequest ? "Already requested" : "Request title").frame(maxWidth: .infinity, minHeight: 50) }
+                else { Text(media.isDemo ? "Requests unavailable in demo" : (result.hasRequest ? "Already requested" : "Request title")).frame(maxWidth: .infinity, minHeight: 50) }
             }
         }
         .buttonStyle(.borderedProminent)
-        .disabled(result.hasRequest || isRequesting || (result.mediaType == .tv && !allSeasons && selectedSeasons.isEmpty))
+        .disabled(media.isDemo || result.hasRequest || isRequesting || (result.mediaType == .tv && !allSeasons && selectedSeasons.isEmpty))
     }
 }
