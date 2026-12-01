@@ -10,11 +10,14 @@ import SwiftUI
 /// distance.
 struct ProfileView: View {
     @Environment(Session.self) private var session
+    @Environment(MediaStore.self) private var media
     @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
 
     @State private var isConfirmingSignOut = false
+    @State private var isSigningOutOfSeerr = false
+    @State private var seerrSignOutError: String?
     @AppStorage(AppAppearance.preferenceKey) private var appearanceRawValue = AppAppearance.system.rawValue
 
     private var state: AppState? { session.appState }
@@ -172,6 +175,30 @@ struct ProfileView: View {
     private var signOut: some View {
         VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
             SectionHeader("Session")
+            if media.isSignedIn && !session.isDemo {
+                Button(role: .destructive) {
+                    Task {
+                        isSigningOutOfSeerr = true
+                        seerrSignOutError = nil
+                        await media.signOut()
+                        if media.isSignedIn { seerrSignOutError = media.failure }
+                        isSigningOutOfSeerr = false
+                    }
+                } label: {
+                    HStack {
+                        Label("Sign out of Seerr", systemImage: "rectangle.portrait.and.arrow.right")
+                        Spacer()
+                        if isSigningOutOfSeerr { ProgressView() }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                }
+                .disabled(isSigningOutOfSeerr)
+                if let seerrSignOutError {
+                    Text(seerrSignOutError)
+                        .font(Typeface.footnote)
+                        .foregroundStyle(palette.negative)
+                }
+            }
             Button {
                 isConfirmingSignOut = true
             } label: {
