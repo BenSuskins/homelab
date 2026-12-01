@@ -20,6 +20,9 @@ public final class Session {
     }
 
     public private(set) var phase: Phase = .checking
+    public private(set) var isDemo = false
+    private var liveHealthMonitor: HealthMonitor?
+    private var liveLogMonitor: LogMonitor?
     /// Shown under the spinner on the device-code screen while a poll is
     /// failing. Not an error: the grant is still live and still being polled,
     /// and the screen says so rather than going quiet.
@@ -193,12 +196,33 @@ public final class Session {
         phase = .signedOut(message: message)
     }
 
+    public func startDemo() {
+        guard !isSignedIn else { return }
+        isDemo = true
+        liveHealthMonitor = healthMonitor
+        liveLogMonitor = logMonitor
+        healthMonitor = HealthMonitor(client: PrometheusClient(transport: DemoPrometheusTransport()))
+        logMonitor = LogMonitor(client: LokiClient(transport: DemoLokiTransport()))
+        let client = GitHubClient(transport: DemoGitHubTransport())
+        appState = AppState(client: client, cache: SnapshotCache(fileURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)), writeAuthorisation: AlwaysAuthorised())
+        phase = .signedIn
+    }
+
     public func signOut() async {
         pollingTask?.cancel()
         appState?.stop()
         appState = nil
         viewer = nil
-        try? await tokens.clear()
+        if isDemo {
+            logMonitor.stopTail()
+            if let liveHealthMonitor { healthMonitor = liveHealthMonitor }
+            if let liveLogMonitor { logMonitor = liveLogMonitor }
+            liveHealthMonitor = nil
+            liveLogMonitor = nil
+            isDemo = false
+        } else {
+            try? await tokens.clear()
+        }
         phase = .signedOut(message: nil)
     }
 

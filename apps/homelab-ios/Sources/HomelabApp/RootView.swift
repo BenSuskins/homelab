@@ -89,7 +89,7 @@ struct RootView: View {
             DeviceCodeView(grant: grant)
         case .signedIn:
             if let state = session.appState {
-                SignedInView(state: state)
+                SignedInView(state: state, isDemo: session.isDemo)
             } else {
                 LoadingScreen()
             }
@@ -111,7 +111,12 @@ private struct LoadingScreen: View {
 private struct SignedInView: View {
     let state: AppState
 
-    @State private var media = MediaStore()
+    @State private var media: MediaStore
+
+    init(state: AppState, isDemo: Bool) {
+        self.state = state
+        _media = State(initialValue: MediaStore(isDemo: isDemo))
+    }
     @Environment(Session.self) private var session
     @Environment(AppNavigation.self) private var navigation
     @Environment(\.scenePhase) private var scenePhase

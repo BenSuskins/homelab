@@ -64,8 +64,9 @@ struct HomeView: View {
         }
         .refreshable {
             state.invalidateHistory()
-            await state.refresh()
-            await health.refresh()
+            async let status: Void = state.refresh()
+            async let healthRefresh: Void = health.refresh()
+            _ = await (status, healthRefresh)
         }
         .task { await health.refresh() }
         .sheet(isPresented: $isShowingProfile) { ProfileView() }

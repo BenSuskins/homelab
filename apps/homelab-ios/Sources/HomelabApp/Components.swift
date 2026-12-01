@@ -368,13 +368,29 @@ struct RequestFailure: View {
     let message: String
     let retry: () async -> Void
 
+    @Environment(\.palette) private var palette
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label(message, systemImage: "exclamationmark.triangle")
-                .font(Typeface.caption)
-                .foregroundStyle(.red)
-            Button("Retry") { Task { await retry() } }
-                .frame(minHeight: 44)
+        Card {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "wifi.slash")
+                    .font(Typeface.body.weight(.semibold))
+                    .foregroundStyle(palette.warning)
+                    .frame(width: 24, height: 28)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(message)
+                        .font(Typeface.caption.weight(.semibold))
+                        .foregroundStyle(palette.textPrimary)
+                    Text("Check your connection and try again.")
+                        .font(Typeface.footnote)
+                        .foregroundStyle(palette.textSecondary)
+                    Button("Retry") { Task { await retry() } }
+                        .font(Typeface.caption.weight(.semibold))
+                        .foregroundStyle(palette.accent)
+                        .frame(minHeight: 40, alignment: .leading)
+                }
+                Spacer(minLength: 0)
+            }
         }
     }
 }
