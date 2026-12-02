@@ -5,6 +5,7 @@ struct DeploymentsView: View {
     @Environment(AppState.self) private var state
     @Environment(\.palette) private var palette
     @State private var isShowingProfile = false
+    @State private var isPullRefreshing = false
 
     var body: some View {
         ScrollView {
@@ -41,13 +42,25 @@ struct DeploymentsView: View {
         .toolbar(.hidden, for: .navigationBar)
         .screenBackground()
         .safeAreaInset(edge: .top, spacing: 0) {
-            ScreenHeader(title: "Deployments", profileAction: { isShowingProfile = true })
-                .padding(.horizontal, Metrics.gutter)
-                .padding(.top, 2)
-                .padding(.bottom, 8)
-                .background(palette.canvas)
+            VStack(spacing: 0) {
+                ScreenHeader(title: "Deployments", profileAction: { isShowingProfile = true })
+                    .padding(.horizontal, Metrics.gutter)
+                    .padding(.top, 2)
+                    .padding(.bottom, 8)
+                if isPullRefreshing {
+                    ProgressView("Refreshing deployments…")
+                        .font(Typeface.footnote)
+                        .foregroundStyle(palette.textSecondary)
+                        .tint(palette.textSecondary)
+                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .accessibilityElement(children: .combine)
+                }
+            }
+            .background(palette.canvas)
         }
         .refreshable {
+            isPullRefreshing = true
+            defer { isPullRefreshing = false }
             state.invalidateHistory()
             await state.refresh()
         }
