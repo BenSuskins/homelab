@@ -5,16 +5,19 @@ struct DeploymentsView: View {
     @Environment(AppState.self) private var state
     @Environment(\.palette) private var palette
     @State private var isShowingProfile = false
-    @State private var isPullRefreshing = false
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
                 VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
                     SectionHeader("Workflows") {
-                        Text("\(state.snapshot.runRows.count) available")
-                            .font(Typeface.footnote)
-                            .foregroundStyle(palette.textTertiary)
+                        if state.isRefreshing {
+                            ProgressView().controlSize(.mini).tint(palette.textTertiary)
+                        } else {
+                            Text("\(state.snapshot.runRows.count) available")
+                                .font(Typeface.footnote)
+                                .foregroundStyle(palette.textTertiary)
+                        }
                     }
                     Card(padding: 0) {
                         VStack(spacing: 0) {
@@ -42,25 +45,13 @@ struct DeploymentsView: View {
         .toolbar(.hidden, for: .navigationBar)
         .screenBackground()
         .safeAreaInset(edge: .top, spacing: 0) {
-            VStack(spacing: 0) {
-                ScreenHeader(title: "Deployments", profileAction: { isShowingProfile = true })
-                    .padding(.horizontal, Metrics.gutter)
-                    .padding(.top, 2)
-                    .padding(.bottom, 8)
-                if isPullRefreshing {
-                    ProgressView("Refreshing deployments…")
-                        .font(Typeface.footnote)
-                        .foregroundStyle(palette.textSecondary)
-                        .tint(palette.textSecondary)
-                        .frame(maxWidth: .infinity, minHeight: 36)
-                        .accessibilityElement(children: .combine)
-                }
-            }
-            .background(palette.canvas)
+            ScreenHeader(title: "Deployments", profileAction: { isShowingProfile = true })
+                .padding(.horizontal, Metrics.gutter)
+                .padding(.top, 2)
+                .padding(.bottom, 8)
+                .background(palette.canvas)
         }
         .refreshable {
-            isPullRefreshing = true
-            defer { isPullRefreshing = false }
             state.invalidateHistory()
             await state.refresh()
         }
