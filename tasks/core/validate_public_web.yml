@@ -34,8 +34,10 @@
     proxied_services: "{{ all_services | selectattr('proxied', 'defined') | selectattr('proxied') | list }}"
     public_route_hosts: "{{ proxied_services | selectattr('public', 'defined') | selectattr('public') | map(attribute='host') | unique | list }}"
     public_dns_hosts: >-
-      {{ [ 'suskins.co.uk', 'pubgolf.me' ]
-         + (public_web_dns['suskins.co.uk'].cnames | map('regex_replace', '$', '.suskins.co.uk') | list)
-         + (public_web_dns['pubgolf.me'].cnames | map('regex_replace', '$', '.pubgolf.me') | list) }}
+      {{ (['suskins.co.uk'] + (public_web_dns['suskins.co.uk'].cnames | map('regex_replace', '$', '.suskins.co.uk') | list)
+         if public_web_dns['suskins.co.uk'].dns_enabled | default(true) else [])
+         + (['pubgolf.me'] if public_web_dns['pubgolf.me'].dns_enabled | default(true) else [])
+         + (public_web_dns['pubgolf.me'].cnames | map('regex_replace', '$', '.pubgolf.me') | list
+            if public_web_dns['pubgolf.me'].dns_enabled | default(true) else []) }}
     non_route_hosts: "{{ public_web_dns['suskins.co.uk'].non_route_hosts + public_web_dns['pubgolf.me'].non_route_hosts }}"
 

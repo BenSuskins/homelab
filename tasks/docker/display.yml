@@ -17,7 +17,6 @@
     networks:
       - name: homelab
     ports:
-      # 8080 on this host already belongs to pubgolf-backend.
       - "8085:8080"
     env:
       # Shared bearer the e-ink Device presents on GET /frame. The Device
