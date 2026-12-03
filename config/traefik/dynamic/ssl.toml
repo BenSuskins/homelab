@@ -7,7 +7,7 @@
 
 [[tls.certificates]]
   certFile = "/etc/traefik/certs/pubgolfCert.pem"
-  keyFile = "/etc/traefik/certs/pubgolfKey.pem"  
+  keyFile = "/etc/traefik/certs/pubgolfKey.pem"
 
 [tls.stores]
   [tls.stores.default]
