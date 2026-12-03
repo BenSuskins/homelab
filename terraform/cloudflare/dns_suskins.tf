@@ -4,16 +4,13 @@ data "cloudflare_zone" "suskins" {
   }
 }
 
-# Root A record. Terraform owns the record's existence and metadata
-# (type, proxied, ttl); the cloudflare-ddns container owns the IP value.
-# The `content` below is a placeholder — change it to your current public
-# IP before the first apply if you want to avoid a brief outage window
-# while the ddns container catches up.
+# Keep the apex origin record for other service aliases. Its IP will stop
+# updating automatically when the Cloudflare DDNS container is removed.
 resource "cloudflare_dns_record" "suskins_root" {
   zone_id = data.cloudflare_zone.suskins.zone_id
   name    = "suskins.co.uk"
   type    = "A"
-  content = "192.0.2.1" # placeholder — updated out-of-band by cloudflare-ddns
+  content = "192.0.2.1"
   proxied = true
   ttl     = 1
 
@@ -24,7 +21,7 @@ resource "cloudflare_dns_record" "suskins_root" {
 
 # Proxied CNAMEs pointing at the apex. Add a subdomain by extending the set.
 resource "cloudflare_dns_record" "suskins_apex_cnames" {
-  for_each = toset(jsondecode(file("${path.module}/public-web.json"))["suskins.co.uk"].cnames)
+  for_each = toset(local.public_web["suskins.co.uk"].cnames)
 
   zone_id = data.cloudflare_zone.suskins.zone_id
   name    = each.value

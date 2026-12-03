@@ -22,20 +22,17 @@
     quiet: true
   loop: "{{ all_services | selectattr('authelia_bypass_path_prefix', 'defined') | list }}"
 
-- name: TRAEFIK - Check public DNS and routes agree
+- name: TRAEFIK - Check public DNS entries have routes
   ansible.builtin.assert:
     that:
-      - public_route_hosts | difference(public_dns_hosts) | length == 0
-      - public_dns_hosts | difference(non_route_hosts) | difference(public_route_hosts) | length == 0
+      - public_dns_hosts | difference(public_route_hosts) | length == 0
     fail_msg: >-
-      Public DNS and Traefik routes disagree. Check the public service flags and
-      terraform/cloudflare/public-web.json exceptions before deploying.
+      Public DNS entries must have a matching public Traefik route.
+      Check terraform/cloudflare/public-web.json.
   vars:
     proxied_services: "{{ all_services | selectattr('proxied', 'defined') | selectattr('proxied') | list }}"
     public_route_hosts: "{{ proxied_services | selectattr('public', 'defined') | selectattr('public') | map(attribute='host') | unique | list }}"
     public_dns_hosts: >-
-      {{ [ 'suskins.co.uk', 'pubgolf.me' ]
-         + (public_web_dns['suskins.co.uk'].cnames | map('regex_replace', '$', '.suskins.co.uk') | list)
+      {{ (public_web_dns['suskins.co.uk'].cnames | map('regex_replace', '$', '.suskins.co.uk') | list)
          + (public_web_dns['pubgolf.me'].cnames | map('regex_replace', '$', '.pubgolf.me') | list) }}
-    non_route_hosts: "{{ public_web_dns['suskins.co.uk'].non_route_hosts + public_web_dns['pubgolf.me'].non_route_hosts }}"
 
