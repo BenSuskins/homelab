@@ -43,7 +43,8 @@
       VPN_TYPE: "openvpn"
       OPENVPN_USER: "{{ OPENVPN_USER }}"
       OPENVPN_PASSWORD: "{{ OPENVPN_PASSWORD }}"
-      SERVER_REGIONS: "Netherlands"
+      SERVER_REGIONS: "Netherlands,Belgium,France"
+      SERVER_CITIES: "Amsterdam,Brussels,Paris"
       UPDATER_PERIOD: "24h"
 
 - name: GLUETUN - Define service entry
