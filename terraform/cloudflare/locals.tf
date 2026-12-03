@@ -1,6 +1,4 @@
 locals {
-  public_web = jsondecode(file("${path.module}/public-web.json"))
-
   # Single source of truth for every managed zone. Rulesets, zone settings and
   # other per-zone resources fan out over this map with for_each, so the two
   # zones can never drift apart.

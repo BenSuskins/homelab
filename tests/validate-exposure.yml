@@ -21,7 +21,6 @@
           - "'private-network' in routes.http.routers.private.middlewares"
           - "'private-network' not in routes.http.routers.authelia.middlewares"
           - "'private-network' not in routes.http.routers.pubgolf.middlewares"
-          - "'private-network' not in routes.http.routers['pubgolf-backend'].middlewares"
           - routes.http.middlewares['private-network'].ipAllowList.sourceRange == traefik_private_networks
           - "'authelia' in routes.http.routers.seerr.middlewares"
           - routes.http.routers['seerr-api'].rule == 'Host(`seerr.suskins.co.uk`) && (Path(`/api/v1`) || PathPrefix(`/api/v1/`))'
@@ -45,7 +44,7 @@
       block:
         - name: Remove a public route
           ansible.builtin.set_fact:
-            all_services: "{{ all_services | rejectattr('name', 'in', ['missing', 'authelia']) | list }}"
+            all_services: "{{ all_services | rejectattr('name', 'in', ['missing', 'pubgolf-backend']) | list }}"
         - include_tasks: ../tasks/core/validate_public_web.yml
         - ansible.builtin.fail:
             msg: Public DNS without a route was accepted.

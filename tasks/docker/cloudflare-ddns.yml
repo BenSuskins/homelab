@@ -19,7 +19,7 @@
     env:
       PROXIED: "true"
       CLOUDFLARE_API_TOKEN: "{{ CLOUDFLARE_API_TOKEN }}"
-      DOMAINS: "{{ domain }}"
+      DOMAINS: "{{ domain }},pubgolf.me"
       IP6_PROVIDER: "none"
 
 - name: CLOUDFLARE-DDNS - Define service entry
