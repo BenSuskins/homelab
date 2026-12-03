@@ -26,8 +26,8 @@ locals {
   ]
 }
 
-# Custom WAF ruleset with zone-specific country and host rules. Cloudflare Free
-# plan allows up to 5 custom rules per zone.
+# Custom WAF ruleset, identical across zones apart from the allowed-country
+# list. Cloudflare Free plan allows up to 5 custom rules per zone.
 resource "cloudflare_ruleset" "waf" {
   for_each = local.zones
 
@@ -61,12 +61,6 @@ resource "cloudflare_ruleset" "waf" {
       expression  = "((cf.threat_score gt 10) or (ip.src.country eq \"T1\")) and not cf.client.bot"
       action      = "managed_challenge"
       enabled     = true
-    },
-    {
-      description = "Block the retired suskins.co.uk website"
-      expression  = "(http.host eq \"suskins.co.uk\" or http.host eq \"www.suskins.co.uk\")"
-      action      = "block"
-      enabled     = each.key == "suskins"
     },
   ]
 }

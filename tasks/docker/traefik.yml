@@ -48,7 +48,7 @@
   ansible.builtin.include_tasks:
     file: "../tasks/core/aggregate_services.yml"
 
-- name: TRAEFIK - Validate public DNS and routes
+- name: TRAEFIK - Validate service exposure
   ansible.builtin.include_tasks:
     file: "../tasks/core/validate_public_web.yml"
 

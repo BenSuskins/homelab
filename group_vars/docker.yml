@@ -32,5 +32,4 @@ containers:
   - trek
   # Infrastructure
   - adguard
-  - cloudflare-ddns
   - tailscale

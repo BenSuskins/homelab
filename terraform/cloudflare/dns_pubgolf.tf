@@ -6,7 +6,7 @@ data "cloudflare_zone" "pubgolf" {
 
 # Proxied CNAMEs pointing at the apex. Add a subdomain by extending the set.
 resource "cloudflare_dns_record" "pubgolf_apex_cnames" {
-  for_each = toset(local.public_web["pubgolf.me"].dns_enabled ? local.public_web["pubgolf.me"].cnames : [])
+  for_each = toset(local.public_web["pubgolf.me"].cnames)
 
   zone_id = data.cloudflare_zone.pubgolf.zone_id
   name    = each.value

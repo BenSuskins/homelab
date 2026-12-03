@@ -7,8 +7,9 @@
 A control node runs the playbooks against four host groups (`mediaserver`,
 `docker`, `gateway`, `monitor`). Each container is defined by a unified
 service entry that drives Traefik (routing), Gatus (health), Prometheus
-(metrics), Homepage (dashboard), and Cloudflare (DNS). Service definitions
-are aggregated across hosts and rendered into config templates.
+(metrics), and Homepage (dashboard). Service definitions are aggregated across
+hosts and rendered into config templates. Cloudflare website DNS is managed
+separately with Terraform.
 
 ## Diagram
 
@@ -69,7 +70,6 @@ The `docker_services` list is aggregated across all hosts (via
 - Traefik routing (`config/traefik/dynamic/http.yml.j2`)
 - Gatus monitoring (`config/gatus/config.yaml.j2`)
 - Prometheus scrape config (`config/prometheus/config.yml.j2`)
-- Cloudflare DNS via Terraform
 
 ### Required fields
 
@@ -158,7 +158,6 @@ _Generated from live inventory on 2026-06-20T20:52:52Z. Source of truth is `grou
 |---------|------|------|------------|-----|---------|
 | adguard-home | 192.168.0.202 | 80 | [192.168.0.202:80](http://192.168.0.202:80) | [adguard-home.suskins.co.uk](https://adguard-home.suskins.co.uk) | false |
 | alloy | 192.168.0.202 | — | — | — | false |
-| cloudflare-ddns | 192.168.0.202 | — | — | — | false |
 | family-hub | 192.168.0.202 | 8081 | [192.168.0.202:8081](http://192.168.0.202:8081) | [hub.suskins.co.uk](https://hub.suskins.co.uk) | false |
 | home | 192.168.0.202 | 3000 | [192.168.0.202:3000](http://192.168.0.202:3000) | [home.suskins.co.uk](https://home.suskins.co.uk) | false |
 | pubgolf | 192.168.0.202 | 3003 | [192.168.0.202:3003](http://192.168.0.202:3003) | [pubgolf.me](https://pubgolf.me) | false |

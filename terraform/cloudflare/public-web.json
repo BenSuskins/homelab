@@ -1,14 +1,8 @@
 {
   "suskins.co.uk": {
-    "dns_enabled": true,
-    "website_enabled": false,
-    "cnames": ["authelia"],
-    "non_route_hosts": ["suskins.co.uk"]
+    "cnames": []
   },
   "pubgolf.me": {
-    "dns_enabled": false,
-    "website_enabled": false,
-    "cnames": [],
-    "non_route_hosts": []
+    "cnames": []
   }
 }
