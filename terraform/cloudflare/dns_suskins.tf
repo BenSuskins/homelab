@@ -4,8 +4,8 @@ data "cloudflare_zone" "suskins" {
   }
 }
 
-# Keep the apex origin record for the Authelia alias. Its IP will stop updating
-# automatically when the Cloudflare DDNS container is removed.
+# Keep the apex origin record for other service aliases. Its IP will stop
+# updating automatically when the Cloudflare DDNS container is removed.
 resource "cloudflare_dns_record" "suskins_root" {
   zone_id = data.cloudflare_zone.suskins.zone_id
   name    = "suskins.co.uk"
@@ -21,7 +21,7 @@ resource "cloudflare_dns_record" "suskins_root" {
 
 # Proxied CNAMEs pointing at the apex. Add a subdomain by extending the set.
 resource "cloudflare_dns_record" "suskins_apex_cnames" {
-  for_each = toset(concat(["authelia"], local.public_web["suskins.co.uk"].cnames))
+  for_each = toset(local.public_web["suskins.co.uk"].cnames)
 
   zone_id = data.cloudflare_zone.suskins.zone_id
   name    = each.value
