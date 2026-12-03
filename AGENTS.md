@@ -47,6 +47,8 @@ From `apps/homelab-menubar/`, `make test` runs both package test suites. Other s
 
 ## Verification and safety
 
+Never merge a pull request. Leave it open for the user to merge.
+
 For Ansible, Terraform, and other infrastructure changes, verify with the relevant syntax, validation, or plan command before applying anything. Do not expose vault values, tokens, or other secrets in output.
 
 For Swift changes, use the package or Xcode command for the affected target. Do not claim that a build or workflow proves installed-device behavior. Do not trigger deployment or production infrastructure changes unless requested.
