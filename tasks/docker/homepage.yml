@@ -55,12 +55,12 @@
     source: pull
     force_source: true
   vars:
-    image: ghcr.io/gethomepage/homepage:v2.9.0
+    image: ghcr.io/gethomepage/homepage:v2.9.1
 
 - name: HOMEPAGE - Create container
   community.docker.docker_container:
     name: homepage
-    image: ghcr.io/gethomepage/homepage:v2.9.0
+    image: ghcr.io/gethomepage/homepage:v2.9.1
     restart_policy: always
     state: started
     pull: false

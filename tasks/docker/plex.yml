@@ -16,12 +16,12 @@
     source: pull
     force_source: true
   vars:
-    image: ghcr.io/linuxserver/plex:1.43.5
+    image: ghcr.io/linuxserver/plex:1.43.6
 
 - name: PLEX - Create container
   community.docker.docker_container:
     name: plex
-    image: ghcr.io/linuxserver/plex:1.43.5
+    image: ghcr.io/linuxserver/plex:1.43.6
     restart_policy: always
     state: started
     pull: false
