@@ -1,10 +1,14 @@
 {
   "suskins.co.uk": {
-    "cnames": ["authelia", "www"],
-    "non_route_hosts": ["suskins.co.uk", "www.suskins.co.uk"]
+    "dns_enabled": true,
+    "website_enabled": false,
+    "cnames": ["authelia"],
+    "non_route_hosts": ["suskins.co.uk"]
   },
   "pubgolf.me": {
-    "cnames": ["www", "api"],
-    "non_route_hosts": ["www.pubgolf.me"]
+    "dns_enabled": false,
+    "website_enabled": false,
+    "cnames": [],
+    "non_route_hosts": []
   }
 }
