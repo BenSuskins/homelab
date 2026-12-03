@@ -42,7 +42,7 @@
           - "'private-network' in private_routes.http.routers.private.middlewares"
           - "'private-network' in private_routes.http.routers.authelia.middlewares"
           - "'private-network' in private_routes.http.routers.pubgolf.middlewares"
-          - "'private-network' in private_routes.http.routers.pubgolf-backend.middlewares"
+          - "'private-network' in private_routes.http.routers['pubgolf-backend'].middlewares"
     - name: Verify public route without DNS is rejected
       block:
         - name: Declare an unexpected public route
