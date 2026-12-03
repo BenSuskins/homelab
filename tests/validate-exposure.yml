@@ -4,6 +4,7 @@
   vars:
     traefik_private_networks: [192.168.0.0/24]
     cloudflare_ips: [173.245.48.0/20]
+    public_services_enabled: true
     all_services:
       - {name: private, host: hub.suskins.co.uk, ip: 192.168.0.202, port: 8081, scheme: http, secured: false, proxied: true}
       - {name: authelia, host: authelia.suskins.co.uk, ip: 192.168.0.204, port: 9091, scheme: http, secured: false, proxied: true, public: true}
@@ -29,6 +30,19 @@
           - "'authelia' not in routes.http.routers['seerr-api'].middlewares"
           - "'ratelimit' in routes.http.routers['seerr-api'].middlewares"
           - "'security-headers' in routes.http.routers['seerr-api'].middlewares"
+    - name: Disable public services for the default policy check
+      ansible.builtin.set_fact:
+        public_services_enabled: false
+    - name: Render routes with public services disabled
+      ansible.builtin.set_fact:
+        private_routes: "{{ lookup('ansible.builtin.template', '../config/traefik/dynamic/http.yml.j2') | from_yaml }}"
+    - name: Verify the default policy protects every route
+      ansible.builtin.assert:
+        that:
+          - "'private-network' in private_routes.http.routers.private.middlewares"
+          - "'private-network' in private_routes.http.routers.authelia.middlewares"
+          - "'private-network' in private_routes.http.routers.pubgolf.middlewares"
+          - "'private-network' in private_routes.http.routers.pubgolf-backend.middlewares"
     - name: Verify public route without DNS is rejected
       block:
         - name: Declare an unexpected public route

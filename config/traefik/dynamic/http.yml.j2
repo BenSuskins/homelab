@@ -16,7 +16,7 @@ http:
       entryPoints:
         - websecure
       middlewares:
-{% if not (svc.public | default(false)) %}
+{% if not (public_services_enabled | default(false)) or not (svc.public | default(false)) %}
         - private-network
 {% endif %}
 {% if svc.secured %}

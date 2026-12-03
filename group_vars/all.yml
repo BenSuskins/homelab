@@ -8,6 +8,8 @@ timezone: Europe/London
 traefik_private_networks:
   - "192.168.0.0/24"
 
+public_services_enabled: false
+
 cloudflare_ips:
   - "173.245.48.0/20"
   - "103.21.244.0/22"
