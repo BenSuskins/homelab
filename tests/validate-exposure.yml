@@ -7,8 +7,8 @@
     all_services:
       - {name: private, host: hub.suskins.co.uk, ip: 192.168.0.202, port: 8081, scheme: http, secured: false, proxied: true}
       - {name: authelia, host: authelia.suskins.co.uk, ip: 192.168.0.204, port: 9091, scheme: http, secured: false, proxied: true, public: true}
-      - {name: pubgolf, host: pubgolf.me, ip: 192.168.0.202, port: 3003, scheme: http, secured: false, proxied: true}
-      - {name: pubgolf-backend, host: api.pubgolf.me, ip: 192.168.0.202, port: 8080, scheme: http, secured: false, proxied: true}
+      - {name: pubgolf, host: pubgolf.me, ip: 192.168.0.202, port: 3003, scheme: http, secured: false, proxied: true, public: true}
+      - {name: pubgolf-backend, host: api.pubgolf.me, ip: 192.168.0.202, port: 8080, scheme: http, secured: false, proxied: true, public: true}
       - {name: seerr, host: seerr.suskins.co.uk, ip: 192.168.0.201, port: 5055, scheme: http, secured: true, proxied: true, authelia_bypass_path_prefix: /api/v1}
   tasks:
     - include_tasks: ../tasks/core/validate_public_web.yml
@@ -20,8 +20,8 @@
         that:
           - "'private-network' in routes.http.routers.private.middlewares"
           - "'private-network' not in routes.http.routers.authelia.middlewares"
-          - "'private-network' in routes.http.routers.pubgolf.middlewares"
-          - "'private-network' in routes.http.routers.pubgolf-backend.middlewares"
+          - "'private-network' not in routes.http.routers.pubgolf.middlewares"
+          - "'private-network' not in routes.http.routers['pubgolf-backend'].middlewares"
           - routes.http.middlewares['private-network'].ipAllowList.sourceRange == traefik_private_networks
           - "'authelia' in routes.http.routers.seerr.middlewares"
           - routes.http.routers['seerr-api'].rule == 'Host(`seerr.suskins.co.uk`) && (Path(`/api/v1`) || PathPrefix(`/api/v1/`))'

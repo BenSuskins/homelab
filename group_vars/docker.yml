@@ -23,6 +23,8 @@ containers:
   - display
   - family-hub
   - family-hub-web
+  - pubgolf-backend
+  - pubgolf-frontend
   - races-server
   # - house
   - wedding-db

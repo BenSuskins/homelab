@@ -25,7 +25,7 @@
 - name: TRAEFIK - Check public DNS and routes agree
   ansible.builtin.assert:
     that:
-      - public_route_hosts | difference(public_dns_hosts) | length == 0
+      - public_route_hosts | difference(public_dns_hosts) | difference(unpublished_route_hosts) | length == 0
       - public_dns_hosts | difference(non_route_hosts) | difference(public_route_hosts) | length == 0
     fail_msg: >-
       Public DNS and Traefik routes disagree. Check the public service flags and
@@ -40,4 +40,7 @@
          + (public_web_dns['pubgolf.me'].cnames | map('regex_replace', '$', '.pubgolf.me') | list
             if public_web_dns['pubgolf.me'].dns_enabled | default(true) else []) }}
     non_route_hosts: "{{ public_web_dns['suskins.co.uk'].non_route_hosts + public_web_dns['pubgolf.me'].non_route_hosts }}"
+    unpublished_route_hosts: >-
+      {{ public_route_hosts | select('search', '(^|[.])pubgolf[.]me$') | list
+         if not public_web_dns['pubgolf.me'].dns_enabled | default(true) else [] }}
 
