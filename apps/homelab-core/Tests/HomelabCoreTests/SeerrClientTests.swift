@@ -383,6 +383,23 @@ struct SeerrManagementTests {
         #expect(await tokens.token() == "session")
     }
 
+    @Test("checks a Media Services connection over HTTP")
+    func checksHTTPMediaServiceConnection() async throws {
+        let transport = SeerrStubTransport(responses: [
+            .init(statusCode: 200, headers: [:], data: Data(#"{"appName":"Sonarr"}"#.utf8)),
+        ])
+        let client = try ArrClient(
+            kind: .sonarr, url: "http://192.168.1.10:8989/sonarr", apiKey: "fixture", transport: transport
+        )
+
+        try await client.checkConnection()
+
+        let requests = await transport.requests
+        let request = try #require(requests.first)
+        #expect(request.url?.absoluteString == "http://192.168.1.10:8989/sonarr/api/v3/system/status")
+        #expect(request.value(forHTTPHeaderField: "X-Api-Key") == "fixture")
+    }
+
     @Test("preserves Sonarr fields and searches the newly monitored season")
     func saveSonarrSeasons() async throws {
         let fixture = Data(#"{"id":5,"tvdbId":23,"qualityProfileId":3,"path":"/tv/Example","seasons":[{"seasonNumber":1,"monitored":true},{"seasonNumber":2,"monitored":false}]}"#.utf8)
@@ -407,7 +424,8 @@ struct SeerrManagementTests {
         #expect(sent.compactMap { $0.url?.path } == [
             "/sonarr/api/v3/series/5", "/sonarr/api/v3/series/5", "/sonarr/api/v3/command", "/sonarr/api/v3/command",
         ])
-        let body = try #require(JSONSerialization.jsonObject(with: try #require(sent[1].httpBody)) as? [String: Any])
+        let payload = try #require(sent[1].httpBody)
+        let body = try #require(JSONSerialization.jsonObject(with: payload) as? [String: Any])
         #expect(body["path"] as? String == "/tv/Example")
         let seasons = try #require(body["seasons"] as? [[String: Any]])
         #expect(seasons.map { $0["monitored"] as? Bool } == [false, true])

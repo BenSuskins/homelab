@@ -373,11 +373,16 @@ private struct MediaServiceConnectionView: View {
 
     var body: some View {
         Form {
-            TextField("HTTPS URL", text: $url)
+            TextField("HTTP or HTTPS URL", text: $url)
                 .textContentType(.URL)
                 .keyboardType(.URL)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
+            if url.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("http://") {
+                Text("HTTP sends the API key without encryption.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
             SecureField(saved == nil ? "API key" : "Replace API key", text: $key)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()

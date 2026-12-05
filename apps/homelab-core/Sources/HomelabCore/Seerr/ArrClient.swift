@@ -9,7 +9,7 @@ public enum ArrFailure: LocalizedError, Sendable {
 
     public var errorDescription: String? {
         switch self {
-        case .invalidConnection: "Enter an HTTPS service URL and API key."
+        case .invalidConnection: "Enter an HTTP or HTTPS service URL and API key."
         case .titleUnavailable: "This title is not available on the configured service yet."
         case .invalidResponse: "The media service returned an unexpected response."
         case .changed: "The title settings have changed. Reload and try again."
@@ -55,7 +55,8 @@ public struct ArrClient: Sendable {
     private let transport: any SeerrHTTPTransport
 
     public init(kind: Kind, url: String, apiKey: String, transport: (any SeerrHTTPTransport)? = nil) throws {
-        guard let components = URLComponents(string: url), components.scheme?.lowercased() == "https",
+        guard let components = URLComponents(string: url),
+              let scheme = components.scheme?.lowercased(), scheme == "http" || scheme == "https",
               let host = components.host, !host.isEmpty, components.user == nil, components.password == nil,
               components.query == nil, components.fragment == nil, let baseURL = components.url,
               !apiKey.isEmpty, apiKey.rangeOfCharacter(from: .newlines) == nil else {
