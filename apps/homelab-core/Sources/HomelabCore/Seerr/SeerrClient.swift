@@ -158,6 +158,17 @@ public struct SeerrSeason: Decodable, Identifiable, Sendable, Equatable {
     public var id: Int { seasonNumber }
 }
 
+public struct SeerrCastMember: Decodable, Sendable, Equatable {
+    public let name: String
+    public let character: String?
+    public let profilePath: String?
+}
+
+public struct SeerrDiscoveryPage: Decodable, Sendable {
+    public let results: [SeerrSearchResult]
+    public let totalPages: Int?
+}
+
 public struct SeerrMediaDetails: Decodable, Sendable, Equatable {
     public let id: Int
     public let title: String
@@ -166,7 +177,19 @@ public struct SeerrMediaDetails: Decodable, Sendable, Equatable {
     public let releaseDate: String?
     public let seasons: [SeerrSeason]?
 
-    enum CodingKeys: String, CodingKey { case id, title, name, overview, posterPath, releaseDate, firstAirDate, seasons }
+    public let backdropPath: String?
+    public let runtime: Int?
+    public let episodeRunTime: [Int]
+    public let genres: [String]
+    public let cast: [SeerrCastMember]
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, name, overview, posterPath, releaseDate, firstAirDate, seasons
+        case backdropPath, runtime, episodeRunTime, genres, credits
+    }
+
+    private struct Genre: Decodable { let name: String }
+    private struct Credits: Decodable { let cast: [SeerrCastMember]? }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -178,6 +201,11 @@ public struct SeerrMediaDetails: Decodable, Sendable, Equatable {
         releaseDate = try container.decodeIfPresent(String.self, forKey: .releaseDate)
             ?? container.decodeIfPresent(String.self, forKey: .firstAirDate)
         seasons = try container.decodeIfPresent([SeerrSeason].self, forKey: .seasons)
+        backdropPath = try container.decodeIfPresent(String.self, forKey: .backdropPath)
+        runtime = try container.decodeIfPresent(Int.self, forKey: .runtime)
+        episodeRunTime = try container.decodeIfPresent([Int].self, forKey: .episodeRunTime) ?? []
+        genres = try container.decodeIfPresent([Genre].self, forKey: .genres)?.map(\.name) ?? []
+        cast = try container.decodeIfPresent(Credits.self, forKey: .credits)?.cast ?? []
     }
 }
 
@@ -249,6 +277,10 @@ public struct SeerrClient: Sendable {
     }
 
     public func popular(_ mediaType: SeerrMediaType) async throws(SeerrFailure) -> [SeerrSearchResult] {
+        try await popularPage(mediaType, page: 1).results
+    }
+
+    public func popularPage(_ mediaType: SeerrMediaType, page: Int) async throws(SeerrFailure) -> SeerrDiscoveryPage {
         let path: String
         switch mediaType {
         case .movie: path = "discover/movies"
@@ -256,10 +288,10 @@ public struct SeerrClient: Sendable {
         case .person: throw .malformedResponse("People are not supported in discovery")
         }
 
-        let data = try await get(path)
+        let data = try await get(path, query: [URLQueryItem(name: "page", value: String(page))])
         let decoder = JSONDecoder()
         decoder.userInfo[SeerrSearchResult.discoveryMediaType] = mediaType
-        do { return try decoder.decode(SearchPayload.self, from: data).results }
+        do { return try decoder.decode(SeerrDiscoveryPage.self, from: data) }
         catch { throw .malformedResponse(String(describing: error)) }
     }
 

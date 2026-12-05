@@ -146,6 +146,14 @@ final class MediaStore {
         }
     }
 
+    func popularMovies(page: Int) async throws(SeerrFailure) -> SeerrDiscoveryPage {
+        do { return try await client.popularPage(.movie, page: page) }
+        catch {
+            if error == .signedOut { handle(error) }
+            throw error
+        }
+    }
+
     func refreshSuggestions(onlyMissing: Bool = false) async {
         async let movies: Void = refreshSuggestions(for: .movie, onlyMissing: onlyMissing)
         async let shows: Void = refreshSuggestions(for: .tv, onlyMissing: onlyMissing)
@@ -394,7 +402,16 @@ struct MediaView: View {
 
     private func discoverySection(_ title: String, type: SeerrMediaType) -> some View {
         VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
-            SectionHeader(title)
+            SectionHeader(title) {
+                if type == .movie, media.suggestions[.movie]?.isEmpty == false {
+                    NavigationLink(value: MediaDestination.popularMovies) {
+                        Text("See All")
+                            .font(Typeface.caption.weight(.semibold))
+                            .frame(minWidth: 44, minHeight: 44)
+                    }
+                    .accessibilityLabel("See all popular movies")
+                }
+            }
             if let failure = media.discoveryFailures[type] {
                 RequestFailure(message: failure) { await media.refreshSuggestions(for: type) }
             }
@@ -408,15 +425,8 @@ struct MediaView: View {
                         LazyHStack(alignment: .top, spacing: 12) {
                             ForEach(titles) { result in
                                 Button { selection = result } label: {
-                                    VStack(alignment: .leading, spacing: 8) {
-                                        MediaPoster(path: result.posterPath, width: 112, height: 168)
-                                        Text(result.title)
-                                            .font(Typeface.caption.weight(.semibold))
-                                            .foregroundStyle(palette.textPrimary)
-                                            .multilineTextAlignment(.leading)
-                                            .fixedSize(horizontal: false, vertical: true)
-                                    }
-                                    .frame(width: 112, alignment: .leading)
+                                    MediaPosterTile(result: result)
+                                        .frame(width: 112)
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -428,6 +438,116 @@ struct MediaView: View {
                 ProgressView("Loading suggestions…")
             }
         }
+    }
+}
+
+struct PopularMoviesView: View {
+    @Environment(MediaStore.self) private var media
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.palette) private var palette
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    @State private var movies: [SeerrSearchResult]?
+    @State private var nextPage = 1
+    @State private var lastPage: Int?
+    @State private var failedPage: Int?
+    @State private var failure: String?
+    @State private var isLoading = false
+    @State private var selection: SeerrSearchResult?
+
+    private var columns: [GridItem] {
+        textSize.isAccessibilitySize
+            ? [GridItem(.flexible())]
+            : [GridItem(.adaptive(minimum: 100, maximum: 170), spacing: 12)]
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
+                if !media.isSignedIn {
+                    EmptyState(title: "Seerr is disconnected", message: "Return to Media to sign in with Plex.")
+                } else {
+                    let titles = movies ?? media.suggestions[.movie] ?? []
+                    if !titles.isEmpty {
+                        LazyVGrid(columns: columns, alignment: .leading, spacing: 20) {
+                            ForEach(titles) { movie in
+                                Button { selection = movie } label: {
+                                    MediaPosterTile(result: movie)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    } else if movies != nil, failure == nil {
+                        EmptyState(title: "No popular movies", message: "Pull down to refresh Seerr.")
+                    }
+
+                    if let failure, let failedPage {
+                        RequestFailure(message: failure) { await load(page: failedPage) }
+                    } else if isLoading {
+                        ProgressView("Loading movies…")
+                    } else if let lastPage, nextPage <= lastPage {
+                        Button("Load more movies") { Task { await load(page: nextPage) } }
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                }
+            }
+            .padding(.horizontal, Metrics.gutter)
+            .padding(.bottom, 28)
+        }
+        .screenBackground()
+        .toolbar(.hidden, for: .navigationBar)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            ScreenHeader(title: "Popular movies", backTitle: "Media", onBack: { dismiss() })
+                .padding(.horizontal, Metrics.gutter)
+                .padding(.bottom, 8)
+                .background(palette.canvas)
+        }
+        .task { if movies == nil { await load(page: 1) } }
+        .refreshable { await load(page: 1) }
+        .sheet(item: $selection) { movie in
+            NavigationStack { MediaDetailView(result: movie, media: media) }
+                .presentationDetents([.large])
+        }
+    }
+
+    private func load(page: Int) async {
+        guard media.isSignedIn, !isLoading else { return }
+        isLoading = true
+        failure = nil
+        failedPage = nil
+        defer { isLoading = false }
+        do {
+            let response = try await media.popularMovies(page: page)
+            guard !Task.isCancelled, media.isSignedIn else { return }
+            var updated = page == 1 ? [] : (movies ?? [])
+            var seen = Set(updated.map(\.id))
+            updated.append(contentsOf: response.results.filter { seen.insert($0.id).inserted })
+            movies = updated
+            nextPage = page + 1
+            lastPage = response.results.isEmpty ? page : (response.totalPages ?? (page == 1 ? nil : lastPage))
+        } catch {
+            guard !Task.isCancelled, media.isSignedIn else { return }
+            failure = error.displayMessage
+            failedPage = page
+        }
+    }
+}
+
+private struct MediaPosterTile: View {
+    @Environment(\.palette) private var palette
+    let result: SeerrSearchResult
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            MediaArtwork(path: result.posterPath, aspectRatio: 2.0 / 3)
+            Text(result.title)
+                .font(Typeface.caption.weight(.semibold))
+                .foregroundStyle(palette.textPrimary)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
     }
 }
 
@@ -533,30 +653,45 @@ private struct SearchResultCard: View {
 }
 
 private struct MediaPoster: View {
-    @Environment(\.palette) private var palette
     let path: String?
     let width: CGFloat
     let height: CGFloat
 
     var body: some View {
-        Group {
-            if let path, path.hasPrefix("/"),
-               let url = URL(string: "https://image.tmdb.org/t/p/w342\(path)") {
-                AsyncImage(url: url) { image in
-                    image.resizable().scaledToFill()
-                } placeholder: {
-                    posterPlaceholder
+        MediaArtwork(path: path, aspectRatio: width / height)
+            .frame(width: width, height: height)
+    }
+}
+
+private struct MediaArtwork: View {
+    @Environment(\.palette) private var palette
+    let path: String?
+    let aspectRatio: CGFloat
+    var size = "w342"
+    var placeholderSymbol = "film"
+
+    var body: some View {
+        Rectangle()
+            .fill(palette.surfaceRaised)
+            .aspectRatio(aspectRatio, contentMode: .fit)
+            .overlay {
+                if let path, path.hasPrefix("/"), !path.contains(".."),
+                   let url = URL(string: "https://image.tmdb.org/t/p/\(size)\(path)") {
+                    AsyncImage(url: url) { image in
+                        image.resizable().scaledToFill()
+                    } placeholder: {
+                        placeholder
+                    }
+                } else {
+                    placeholder
                 }
-            } else { posterPlaceholder }
-        }
-        .frame(width: width, height: height)
-        .clipShape(RoundedRectangle(cornerRadius: Metrics.innerCorner))
-        .accessibilityHidden(true)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: Metrics.innerCorner))
+            .accessibilityHidden(true)
     }
 
-    private var posterPlaceholder: some View {
-        Rectangle().fill(palette.surfaceRaised)
-            .overlay(Image(systemName: "film").foregroundStyle(palette.textTertiary))
+    private var placeholder: some View {
+        Image(systemName: placeholderSymbol).foregroundStyle(palette.textTertiary)
     }
 }
 
@@ -630,14 +765,20 @@ private struct MediaDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
                 hero
-                if result.mediaType == .tv, let seasons = details?.seasons {
-                    seasonPicker(seasons)
+                if let overview = details?.overview ?? result.overview, !overview.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        SectionHeader("Overview")
+                        Text(overview).font(Typeface.body).foregroundStyle(palette.textSecondary)
+                    }
                 }
-                if let overview = details?.overview, !overview.isEmpty {
-                    Text(overview).font(Typeface.body).foregroundStyle(palette.textSecondary)
+                if result.mediaType == .tv, let seasons = details?.seasons, !seasons.isEmpty {
+                    seasonPicker(seasons)
                 }
                 if let message { Text(message).font(Typeface.caption).foregroundStyle(palette.negative) }
                 requestButton
+                if let cast = details?.cast, !cast.isEmpty {
+                    castSection(cast)
+                }
             }
             .padding(Metrics.gutter)
         }
@@ -657,10 +798,87 @@ private struct MediaDetailView: View {
     }
 
     private var hero: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(result.title).font(Typeface.title).foregroundStyle(palette.textPrimary)
-            Text(result.mediaType == .movie ? "Movie" : "TV series")
-                .font(Typeface.caption).foregroundStyle(palette.textSecondary)
+        VStack(alignment: .leading, spacing: 14) {
+            if let backdrop = details?.backdropPath {
+                MediaArtwork(path: backdrop, aspectRatio: 16.0 / 9, size: "w780")
+                titleBlock
+            } else if let poster = details?.posterPath ?? result.posterPath {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .center, spacing: 16) {
+                        MediaPoster(path: poster, width: 96, height: 144)
+                        titleBlock
+                    }
+                    VStack(alignment: .leading, spacing: 14) {
+                        MediaPoster(path: poster, width: 96, height: 144)
+                        titleBlock
+                    }
+                }
+            } else {
+                titleBlock
+            }
+        }
+    }
+
+    private var titleBlock: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(details?.title ?? result.title)
+                .font(.largeTitle.bold())
+                .foregroundStyle(palette.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+            Text(summaryLine)
+                .font(Typeface.caption)
+                .foregroundStyle(palette.textSecondary)
+            if let genres = details?.genres, !genres.isEmpty {
+                Text(genres.joined(separator: " · "))
+                    .font(Typeface.caption)
+                    .foregroundStyle(palette.textSecondary)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var summaryLine: String {
+        var fields = [result.mediaType == .movie ? "Movie" : "TV series"]
+        if let date = details?.releaseDate ?? result.releaseDate,
+           date.count >= 4, let year = Int(date.prefix(4)), year > 0 {
+            fields.append(String(year))
+        }
+        if result.mediaType == .movie, let runtime = details?.runtime, runtime > 0 {
+            let hours = runtime / 60
+            let minutes = runtime % 60
+            let duration = [hours > 0 ? "\(hours) hr" : nil, minutes > 0 ? "\(minutes) min" : nil]
+                .compactMap { $0 }
+                .joined(separator: " ")
+            fields.append(duration)
+        } else if result.mediaType == .tv, let runtime = details?.episodeRunTime.first(where: { $0 > 0 }) {
+            fields.append("\(runtime) min per episode")
+        }
+        return fields.joined(separator: " · ")
+    }
+
+    private func castSection(_ cast: [SeerrCastMember]) -> some View {
+        VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
+            SectionHeader("Cast")
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: 14) {
+                    ForEach(Array(cast.enumerated()), id: \.offset) { _, member in
+                        VStack(alignment: .leading, spacing: 6) {
+                            MediaArtwork(path: member.profilePath, aspectRatio: 1, size: "w185", placeholderSymbol: "person")
+                                .frame(width: 64, height: 64)
+                            Text(member.name)
+                                .font(Typeface.caption.weight(.semibold))
+                                .foregroundStyle(palette.textPrimary)
+                            if let character = member.character, !character.isEmpty {
+                                Text(character)
+                                    .font(Typeface.footnote)
+                                    .foregroundStyle(palette.textSecondary)
+                            }
+                        }
+                        .frame(width: 112, alignment: .leading)
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+            }
         }
     }
 
