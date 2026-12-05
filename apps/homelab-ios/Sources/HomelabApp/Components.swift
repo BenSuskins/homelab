@@ -10,7 +10,6 @@ struct ScreenHeader: View {
     var profileAction: (() -> Void)? = nil
 
     @Environment(\.palette) private var palette
-    @ScaledMetric(relativeTo: .largeTitle) private var titleSize: CGFloat = 27
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
@@ -23,16 +22,10 @@ struct ScreenHeader: View {
                             .frame(minHeight: 28, alignment: .leading)
                     }
                     .buttonStyle(.plain)
-                } else {
-                    Text("HOMELAB")
-                        .font(.system(size: 9, weight: .bold))
-                        .tracking(1.4)
-                        .foregroundStyle(palette.textTertiary)
                 }
 
                 Text(title)
-                    .font(.system(size: titleSize, weight: .semibold))
-                    .tracking(-0.45)
+                    .font(.largeTitle.weight(.bold))
                     .foregroundStyle(palette.textPrimary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
@@ -68,10 +61,6 @@ struct Card<Content: View>: View {
                 RoundedRectangle(cornerRadius: Metrics.corner, style: .continuous)
                     .fill(palette.surface)
             )
-            .overlay {
-                RoundedRectangle(cornerRadius: Metrics.corner, style: .continuous)
-                    .strokeBorder(palette.border, lineWidth: Metrics.hairline)
-            }
     }
 }
 
@@ -90,7 +79,8 @@ struct SectionHeader<Trailing: View>: View {
         HStack(alignment: .firstTextBaseline) {
             Text(title)
                 .font(Typeface.sectionLabel)
-                .foregroundStyle(palette.textTertiary)
+                .foregroundStyle(palette.textPrimary)
+                .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
             trailing
         }

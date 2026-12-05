@@ -68,6 +68,17 @@ public struct DemoSeerrTransport: SeerrHTTPTransport {
         let json: String
         if path.hasSuffix("auth/me") { json = "{\"id\":1}" }
         else if path.hasSuffix("request") { json = "{\"results\":[{\"id\":1,\"status\":2,\"media\":{\"tmdbId\":1,\"mediaType\":\"movie\",\"title\":\"Example film\",\"status\":3}}]}" }
+        else if path.hasSuffix("discover/movies") {
+            json = #"{"results":[{"id":1,"title":"Example film","releaseDate":"2025-04-12"},{"id":2,"title":"Night Train","releaseDate":"2024-08-19"}]}"#
+        } else if path.hasSuffix("discover/tv") {
+            json = #"{"results":[{"id":3,"name":"Example series","firstAirDate":"2025-06-01"},{"id":4,"name":"Field Notes","firstAirDate":"2026-02-05"}]}"#
+        } else if path.hasSuffix("movie/2") {
+            json = #"{"id":2,"title":"Night Train","overview":"A sample film."}"#
+        } else if path.hasSuffix("tv/3") {
+            json = #"{"id":3,"name":"Example series","overview":"A sample series.","seasons":[{"seasonNumber":1}]}"#
+        } else if path.hasSuffix("tv/4") {
+            json = #"{"id":4,"name":"Field Notes","overview":"A sample series.","seasons":[{"seasonNumber":1}]}"#
+        }
         else if path.hasSuffix("search") { json = "{\"results\":[{\"id\":1,\"mediaType\":\"movie\",\"title\":\"Example film\",\"overview\":\"A sample title.\"}]}" }
         else { json = "{\"id\":1,\"title\":\"Example film\",\"overview\":\"A sample title.\"}" }
         return SeerrHTTPResponse(statusCode: 200, headers: [:], data: Data(json.utf8))
