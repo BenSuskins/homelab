@@ -59,9 +59,14 @@ public struct PlexLibraryClient: Sendable {
             return collections
         }
         guard servers.isEmpty || !arrivals.isEmpty else { throw Failure.unavailable }
-        return Array(arrivals.flatMap { $0 }.sorted {
-            $0.item.addedAt == $1.item.addedAt ? $0.id < $1.id : $0.item.addedAt > $1.item.addedAt
-        }.prefix(24))
+        let combined: [PlexArrival] = arrivals.flatMap { $0 }
+        let sorted = combined.sorted { first, second in
+            if first.item.addedAt == second.item.addedAt {
+                return first.id < second.id
+            }
+            return first.item.addedAt > second.item.addedAt
+        }
+        return Array(sorted.prefix(24))
     }
 
     public func artwork(for arrival: PlexArrival) async throws -> Data? {
