@@ -18,19 +18,21 @@
         - name: SETUP - Include base tasks
           ansible.builtin.include_tasks:
             file: "../tasks/core/base.yml"
-          register: base_results
       rescue:
         - name: SETUP - Report base setup failure
           ansible.builtin.fail:
             msg: "Base setup failed"
       tags: [packages]
 
+    - name: SETUP - Install Rex server
+      ansible.builtin.import_tasks: ../tasks/core/rex.yml
+      tags: [rex]
+
     - name: SETUP - Install docker
       block:
         - name: SETUP - Include docker tasks
           ansible.builtin.include_tasks:
             file: "../tasks/core/docker.yml"
-          register: docker_results
       rescue:
         - name: SETUP - Report docker setup failure
           ansible.builtin.fail:
@@ -49,18 +51,15 @@
             msg: "Shell setup failed"
       tags: [shell]
 
-    - name: SETUP - Set reboot_required if included tasks changed
-      ansible.builtin.set_fact:
-        reboot_required: true
-      when: >
-        (base_results is defined and (base_results.changed | default(false))) or
-        (base_results is defined and base_results.results is defined and (base_results.results | selectattr('changed', 'defined') | selectattr('changed') | list | length) > 0) or
-        (docker_results is defined and (docker_results.changed | default(false))) or
-        (docker_results is defined and docker_results.results is defined and (docker_results.results | selectattr('changed', 'defined') | selectattr('changed') | list | length) > 0)
+    - name: SETUP - Check if the OS requires a reboot
+      ansible.builtin.stat:
+        path: /var/run/reboot-required
+      register: reboot_required_file
       tags: [reboot]
 
     - name: SETUP - Reboot server
       ansible.builtin.reboot:
         msg: "Rebooting server after setup"
-      when: reboot_required | default(false)
+      when: reboot_required_file.stat.exists
+      throttle: 1
       tags: [reboot]

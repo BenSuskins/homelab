@@ -1,0 +1,65 @@
+---
+- name: REX - Check for the Superlogical APT source
+  ansible.builtin.stat:
+    path: /etc/apt/sources.list.d/rex.sources
+  register: rex_apt_source
+
+- name: REX - Check for the packaged personal server socket
+  ansible.builtin.stat:
+    path: /usr/lib/systemd/user/rex.socket
+  register: rex_socket_unit
+
+# The vendor installer configures the signed APT source and gives Superlogical's
+# Rex precedence over the unrelated Debian rex package.
+- name: REX - Bootstrap the stable package
+  when:
+    - not ansible_check_mode
+    - not rex_apt_source.stat.exists or not rex_socket_unit.stat.exists
+  block:
+    - name: REX - Download the official installer
+      ansible.builtin.get_url:
+        url: https://pkgs.superlogical.com/rex/install.sh
+        dest: /var/cache/superlogical-rex-install.sh
+        mode: "0600"
+        owner: root
+        group: root
+
+    - name: REX - Install Superlogical Rex
+      ansible.builtin.command:
+        argv: [/bin/sh, /var/cache/superlogical-rex-install.sh, --channel, stable]
+      environment:
+        DEBIAN_FRONTEND: noninteractive
+      changed_when: true
+
+- name: REX - Reconcile the personal server
+  when: not ansible_check_mode or rex_socket_unit.stat.exists
+  block:
+    - name: REX - Get the SSH user's UID
+      ansible.builtin.command: id -u
+      become: false
+      register: rex_user_uid
+      check_mode: false
+      changed_when: false
+
+    - name: REX - Keep the SSH user's systemd manager available after logout
+      ansible.builtin.command:
+        argv: [loginctl, enable-linger, "{{ ansible_user }}"]
+        creates: "/var/lib/systemd/linger/{{ ansible_user }}"
+
+    - name: REX - Wait for the SSH user's systemd bus
+      ansible.builtin.wait_for:
+        path: "/run/user/{{ rex_user_uid.stdout }}/bus"
+        timeout: 15
+      when: not ansible_check_mode
+
+    - name: REX - Enable and start the personal server socket
+      ansible.builtin.systemd_service:
+        name: rex.socket
+        scope: user
+        enabled: true
+        state: started
+      become: false
+      environment:
+        XDG_RUNTIME_DIR: "/run/user/{{ rex_user_uid.stdout }}"
+        DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/{{ rex_user_uid.stdout }}/bus"
+      when: not ansible_check_mode
