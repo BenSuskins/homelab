@@ -269,6 +269,7 @@ struct HostDetailView: View {
     @Environment(Session.self) private var session
     @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var textSize
     @State private var isShowingProfile = false
 
     private var monitor: HealthMonitor { session.healthMonitor }
@@ -279,34 +280,23 @@ struct HostDetailView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
                 if let host {
-                    Card {
-                        HStack(spacing: 9) {
-                            StatusDot(colour: palette.color(for: host.severity), size: 8)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(host.isReporting ? "Host healthy" : "No readings available")
-                                    .font(Typeface.caption.weight(.semibold))
-                                    .foregroundStyle(palette.color(for: host.severity))
-                                Text(host.isReporting ? "Reporting now" : "Waiting for host metrics")
-                                    .font(Typeface.footnote)
-                                    .foregroundStyle(palette.textSecondary)
-                            }
-                        }
-                    }
+                    hostStatus(host)
                     VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
                         SectionHeader("Resource history") {
                             Text("\(monitor.window.label) · current")
                                 .font(Typeface.footnote)
                                 .foregroundStyle(palette.textTertiary)
                         }
-                        Card(padding: 12) {
-                            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
-                                ForEach(MetricKind.allCases) { kind in
-                                    ResourceMetricTile(
-                                        kind: kind,
-                                        value: host.reading(kind),
-                                        points: monitor.history.series(kind, host: hostName)?.points ?? []
-                                    )
-                                }
+                        LazyVGrid(
+                            columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: textSize.isAccessibilitySize ? 1 : 2),
+                            spacing: 12
+                        ) {
+                            ForEach(MetricKind.allCases) { kind in
+                                ResourceMetricTile(
+                                    kind: kind,
+                                    value: host.reading(kind),
+                                    points: monitor.history.series(kind, host: hostName)?.points ?? []
+                                )
                             }
                         }
                     }
@@ -318,28 +308,11 @@ struct HostDetailView: View {
                     EmptyState(title: "Host unavailable", message: "No current health data is available for \(hostName).")
                 }
                 NavigationLink(value: HealthDestination.logs(hostName)) {
-                    Card(padding: 0) {
-                        HStack(spacing: 10) {
-                            Image(systemName: "doc.text.magnifyingglass")
-                                .foregroundStyle(palette.accent)
-                                .frame(width: 20)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("View this host’s logs")
-                                    .font(Typeface.caption.weight(.semibold))
-                                    .foregroundStyle(palette.textPrimary)
-                                Text("Search recent events for \(hostName)")
-                                    .font(Typeface.footnote)
-                                    .foregroundStyle(palette.textSecondary)
-                            }
-                            Spacer(minLength: 0)
-                            Image(systemName: "chevron.right")
-                                .font(Typeface.footnote.weight(.semibold))
-                                .foregroundStyle(palette.textTertiary)
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 12)
-                        .frame(minHeight: 52)
-                    }
+                    DashboardLinkLabel(
+                        title: "View this host’s logs",
+                        detail: "Search recent events for \(hostName)",
+                        symbol: "doc.text.magnifyingglass"
+                    )
                 }.buttonStyle(.plain)
             }
             .padding(.horizontal, Metrics.gutter)
@@ -364,6 +337,25 @@ struct HostDetailView: View {
         .refreshable { await monitor.refresh() }
         .sheet(isPresented: $isShowingProfile) { ProfileView() }
     }
+
+    private func hostStatus(_ host: HostHealth) -> some View {
+        let tint = host.isReporting ? palette.color(for: host.severity) : palette.textTertiary
+        return Card(padding: 16) {
+            HStack(spacing: 12) {
+                DashboardIcon(symbol: "server.rack", tint: tint)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(host.isReporting ? (host.severity == .nominal ? "Host healthy" : "Needs attention") : "No readings available")
+                        .font(Typeface.headline)
+                        .foregroundStyle(palette.textPrimary)
+                    Text(host.isReporting ? "Reporting now" : "Waiting for host metrics")
+                        .font(Typeface.caption)
+                        .foregroundStyle(palette.textSecondary)
+                }
+            }
+            .frame(minHeight: 44)
+        }
+    }
+
 }
 
 private struct ResourceMetricTile: View {
@@ -374,25 +366,25 @@ private struct ResourceMetricTile: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(value.map(kind.format) ?? "—")
-                .font(Typeface.metric(18))
-                .foregroundStyle(value.map { palette.color(for: kind.severity(for: $0)) } ?? palette.textTertiary)
-            Text(kind.title)
-                .font(Typeface.footnote)
-                .foregroundStyle(palette.textSecondary)
-            if points.count > 1 {
-                Sparkline(points: points, tint: palette.accent, height: 24)
-            } else {
-                Text("No history for this range")
-                    .font(Typeface.footnote)
-                    .foregroundStyle(palette.textTertiary)
-                    .lineLimit(1)
+        Card(padding: 16) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(kind.title)
+                    .font(Typeface.headline)
+                    .foregroundStyle(palette.textPrimary)
+                Text(value.map(kind.format) ?? "—")
+                    .font(.title2.weight(.bold).monospacedDigit())
+                    .foregroundStyle(value.map { palette.color(for: kind.severity(for: $0)) } ?? palette.textTertiary)
+                if points.count > 1 {
+                    Sparkline(points: points, tint: palette.accent, height: 30)
+                        .accessibilityLabel("\(kind.title) trend")
+                } else {
+                    Text("No history for this range")
+                        .font(Typeface.footnote)
+                        .foregroundStyle(palette.textSecondary)
+                }
             }
+            .frame(minHeight: 96, alignment: .topLeading)
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.surfaceRaised, in: RoundedRectangle(cornerRadius: Metrics.innerCorner, style: .continuous))
     }
 }
 
@@ -404,27 +396,27 @@ private struct ServiceGroupCard: View {
 
     @Environment(\.palette) private var palette
 
-    private let columns = [GridItem(.adaptive(minimum: 240), spacing: 6)]
+    private let columns = [GridItem(.adaptive(minimum: 240), spacing: 12)]
 
     var body: some View {
         Card {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Text(host)
-                        .font(Typeface.body)
+                        .font(Typeface.headline)
                         .foregroundStyle(palette.textPrimary)
                     Spacer()
                     let down = services.filter { !$0.isUp }.count
                     Pill(
-                        text: down == 0 ? "all up" : "\(down) down",
-                        tint: down == 0 ? palette.positive : palette.negative
+                        text: services.isEmpty ? "No readings" : (down == 0 ? "All up" : "\(down) down"),
+                        tint: services.isEmpty ? palette.textSecondary : (down == 0 ? palette.positive : palette.negative)
                     )
                 }
 
-                LazyVGrid(columns: columns, alignment: .leading, spacing: 6) {
+                LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
                     ForEach(services) { service in
                         HStack(spacing: 6) {
-                            StatusDot(colour: palette.color(isUp: service.isUp), size: 6)
+                            StatusDot(colour: palette.color(isUp: service.isUp), size: 8)
                             Text(service.name)
                                 .font(Typeface.caption)
                                 .foregroundStyle(

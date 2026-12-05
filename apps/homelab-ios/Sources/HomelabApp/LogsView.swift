@@ -73,7 +73,7 @@ struct LogsView: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             ScreenHeader(
                 title: "Logs",
-                backTitle: "Health",
+                backTitle: hostFilter ?? "Health",
                 onBack: { dismiss() },
                 profileAction: embedded ? nil : { isShowingProfile = true }
             )
@@ -126,22 +126,32 @@ struct LogsView: View {
     }
 
     private var liveStatus: some View {
-        Card(padding: 0) {
-            HStack(spacing: 9) {
-                StatusDot(colour: monitor.isTailing ? palette.positive : palette.textTertiary, size: 7, isPulsing: monitor.isTailing)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(monitor.isTailing ? "Live log stream" : "Log stream paused")
-                        .font(Typeface.caption.weight(.semibold))
-                        .foregroundStyle(palette.textPrimary)
-                    Text("\(monitor.snapshot.containers.count) containers · latest activity first")
-                        .font(Typeface.footnote)
-                        .foregroundStyle(palette.textSecondary)
+        Card(padding: 16) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    streamLabel
+                    Spacer(minLength: 0)
+                    tailToggle
                 }
-                Spacer(minLength: 0)
+                VStack(alignment: .leading, spacing: 8) {
+                    streamLabel
+                    tailToggle
+                }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .frame(minHeight: 50)
+        }
+    }
+
+    private var streamLabel: some View {
+        HStack(spacing: 12) {
+            DashboardIcon(symbol: "waveform", tint: monitor.isTailing ? palette.positive : palette.textSecondary)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(monitor.isTailing ? "Live log stream" : "Log stream paused")
+                    .font(Typeface.headline)
+                    .foregroundStyle(palette.textPrimary)
+                Text("\(monitor.snapshot.containers.count) containers · latest activity first")
+                    .font(Typeface.footnote)
+                    .foregroundStyle(palette.textSecondary)
+            }
         }
     }
 
@@ -157,10 +167,10 @@ struct LogsView: View {
             .autocorrectionDisabled()
             .submitLabel(.search)
         }
-        .font(Typeface.caption)
-        .padding(.horizontal, 13)
-        .frame(minHeight: 46)
-        .background(palette.surfaceRaised, in: RoundedRectangle(cornerRadius: Metrics.innerCorner, style: .continuous))
+        .font(Typeface.body)
+        .padding(.horizontal, 16)
+        .frame(minHeight: 48)
+        .background(palette.surfaceRaised, in: Capsule())
     }
 
     // MARK: Controls
@@ -189,43 +199,33 @@ struct LogsView: View {
                 }
             }
 
-            HStack(spacing: 8) {
-                rangePicker
-
-                Spacer(minLength: 4)
-
-                tailToggle
-            }
+            ScrollView(.horizontal) { rangePicker }
+                .scrollIndicators(.hidden)
         }
     }
 
     private var rangePicker: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 2) {
             ForEach(LogRange.allCases) { range in
                 let isSelected = LogRange.matching(monitor.range) == range
-
                 Button {
-                        monitor.range = range.seconds
-                        reload()
+                    monitor.range = range.seconds
+                    reload()
                 } label: {
                     Text(range.label)
-                        .font(Typeface.caption.weight(.medium))
-                        .foregroundStyle(isSelected ? palette.textPrimary : palette.textSecondary)
+                        .font(Typeface.caption.weight(.semibold))
+                        .foregroundStyle(isSelected ? palette.accent : palette.textSecondary)
+                        .padding(.horizontal, 4)
                         .frame(minWidth: 44, minHeight: 44)
-                        .background {
-                            Capsule()
-                                .fill(isSelected ? palette.surfaceRaised : .clear)
-                        }
-                        .overlay {
-                            Capsule()
-                                .strokeBorder(palette.border, lineWidth: Metrics.hairline)
-                        }
+                        .background(isSelected ? palette.accentMuted : .clear, in: Capsule())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(range.accessibilityLabel)
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
+        .padding(4)
+        .background(palette.surface, in: Capsule())
     }
 
     /// The level filter. Counts rather than bare names, because the useful
@@ -274,8 +274,8 @@ struct LogsView: View {
                     size: 6,
                     isPulsing: monitor.isTailing
                 )
-                Text(monitor.isTailing ? "Live" : "Paused")
-                    .font(Typeface.footnote)
+                Text(monitor.isTailing ? "Pause" : "Resume")
+                    .font(Typeface.footnote.weight(.semibold))
                     .foregroundStyle(
                         monitor.isTailing ? palette.textPrimary : palette.textSecondary
                     )
@@ -344,6 +344,7 @@ struct LogsView: View {
                             Rectangle()
                                 .fill(palette.border)
                                 .frame(height: Metrics.hairline)
+                                .padding(.horizontal, 16)
                         }
                         Button { inspected = item.element } label: {
                             LogRow(entry: item.element)
@@ -378,67 +379,58 @@ private struct LogRow: View {
     private var tint: Color { palette.color(for: record.level) }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            Rectangle()
-                .fill(record.level.isNotable ? tint : Color.clear)
-                .frame(width: 2)
-
-            VStack(alignment: .leading, spacing: 3) {
-                header
-                message
+        HStack(alignment: .top, spacing: 10) {
+            VStack(alignment: .leading, spacing: 7) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        level
+                        source
+                        Spacer(minLength: 0)
+                        age
+                    }
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack(spacing: 8) {
+                            level
+                            age
+                        }
+                        source
+                    }
+                }
+                Text(record.message)
+                    .font(.system(.subheadline, design: record.isStructured ? .default : .monospaced))
+                    .foregroundStyle(palette.textPrimary)
+                    .lineLimit(3)
+                    .multilineTextAlignment(.leading)
             }
-            .padding(.vertical, 9)
-            .padding(.trailing, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             Image(systemName: "chevron.right")
-                .font(Typeface.footnote)
+                .font(Typeface.footnote.weight(.semibold))
                 .foregroundStyle(palette.textTertiary)
-                .padding(.top, 9)
-                .padding(.trailing, 10)
+                .accessibilityHidden(true)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .frame(minHeight: 60)
         .contentShape(Rectangle())
-        .background(record.level == .error ? palette.negative.opacity(0.05) : Color.clear)
     }
 
-    private var header: some View {
-        HStack(spacing: 6) {
-            Text(record.level.label.uppercased())
-                .font(.system(.caption2, weight: .semibold))
-                .foregroundStyle(tint)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 3)
-                .background(Capsule().fill(tint.opacity(0.12)))
-
-            if let host = entry.host {
-                Text(host)
-                    .font(Typeface.footnote.weight(.medium))
-                    .foregroundStyle(palette.textPrimary)
-                    .lineLimit(1)
-            }
-
-            if let container = entry.container {
-                Text(container)
-                    .font(Typeface.footnote)
-                    .foregroundStyle(palette.textSecondary)
-                    .lineLimit(1)
-            }
-
-            Spacer(minLength: 0)
-
-            Text(RelativeTime.ago(entry.writtenAt))
-                .font(Typeface.footnote)
-                .foregroundStyle(palette.textTertiary)
-        }
+    private var level: some View {
+        Pill(text: record.level.label, tint: tint)
     }
 
-    private var message: some View {
-        Text(record.message)
-            .font(.system(.caption2, design: record.isStructured ? .default : .monospaced))
-            .foregroundStyle(palette.textPrimary)
-            .lineLimit(1)
-            .multilineTextAlignment(.leading)
+    private var source: some View {
+        Text([entry.host, entry.container].compactMap { $0 }.joined(separator: " · "))
+            .font(Typeface.footnote.weight(.medium))
+            .foregroundStyle(palette.textSecondary)
     }
+
+    private var age: some View {
+        Text(RelativeTime.ago(entry.writtenAt))
+            .font(Typeface.footnote)
+            .foregroundStyle(palette.textTertiary)
+    }
+
 }
 
 /// One level and how many lines of it there are.
@@ -505,7 +497,7 @@ private struct FilterMenu: View {
         } label: {
             HStack(spacing: 5) {
                 Text(selection ?? emptyTitle)
-                    .font(Typeface.caption)
+                    .font(Typeface.caption.weight(.semibold))
                     .foregroundStyle(palette.textPrimary)
                     .lineLimit(1)
                 Spacer(minLength: 0)
@@ -513,17 +505,10 @@ private struct FilterMenu: View {
                     .font(.system(size: 8, weight: .bold))
                     .foregroundStyle(palette.textTertiary)
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 14)
             .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .background(
-                RoundedRectangle(cornerRadius: Metrics.innerCorner, style: .continuous)
-                    .fill(palette.surface)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: Metrics.innerCorner, style: .continuous)
-                    .strokeBorder(palette.border, lineWidth: Metrics.hairline)
-            )
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .background(palette.surface, in: RoundedRectangle(cornerRadius: Metrics.corner))
         }
         .accessibilityLabel(label)
         .accessibilityValue(selection ?? emptyTitle)

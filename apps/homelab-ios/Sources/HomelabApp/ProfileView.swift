@@ -36,8 +36,9 @@ struct ProfileView: View {
                 .padding(.bottom, 28)
             }
             .scrollIndicators(.hidden)
-            .navigationTitle("Profile & App Settings")
-            .navigationBarTitleDisplayMode(.inline)
+            .screenBackground()
+            .navigationTitle("Profile")
+            .navigationBarTitleDisplayMode(.large)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") { dismiss() }
@@ -46,19 +47,18 @@ struct ProfileView: View {
                 }
             }
         }
-        .presentationBackground(.regularMaterial)
     }
 
     // MARK: Sections
 
     private var account: some View {
-        Card {
-            HStack(spacing: 12) {
+        Card(padding: 16) {
+            HStack(spacing: 14) {
                 avatar
 
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 5) {
                     Text(session.isDemo ? "Demo mode" : (session.viewer?.displayName ?? "Signed in"))
-                        .font(Typeface.headline)
+                        .font(.title2.weight(.bold))
                         .foregroundStyle(palette.textPrimary)
                     Text(session.isDemo ? "Sample data" : (session.viewer.map { "@\($0.login)" } ?? "GitHub device flow"))
                         .font(Typeface.caption)
@@ -79,8 +79,7 @@ struct ProfileView: View {
     private var avatar: some View {
         ZStack {
             Circle()
-                .fill(palette.surfaceRaised)
-                .overlay(Circle().strokeBorder(palette.border, lineWidth: Metrics.hairline))
+                .fill(palette.accentMuted)
 
             if let url = session.viewer?.avatarURL {
                 AsyncImage(url: url) { image in
@@ -97,16 +96,17 @@ struct ProfileView: View {
                     .foregroundStyle(palette.textSecondary)
             }
         }
-        .frame(width: 46, height: 46)
+        .frame(width: 58, height: 58)
+        .accessibilityHidden(true)
     }
 
     private var repository: some View {
         VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
-            SectionHeader("Target")
-            Card {
-                VStack(spacing: 10) {
+            SectionHeader("Repository")
+            Card(padding: 16) {
+                VStack(spacing: 12) {
                     DetailRow(
-                        label: "Repository",
+                        label: "Name",
                         value: state?.repository.slug ?? RepositoryReference.homelab.slug
                     )
                     Divider().overlay(palette.border)
@@ -125,10 +125,13 @@ struct ProfileView: View {
     }
 
     private var appearance: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Appearance")
-                .font(Typeface.caption.weight(.semibold))
-                .foregroundStyle(palette.textPrimary)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                DashboardIcon(symbol: "circle.lefthalf.filled", tint: palette.accent)
+                Text("Appearance")
+                    .font(Typeface.headline)
+                    .foregroundStyle(palette.textPrimary)
+            }
             Picker("Appearance", selection: $appearanceRawValue) {
                 ForEach(AppAppearance.allCases) { option in
                     Text(option.label).tag(option.rawValue)
@@ -146,8 +149,8 @@ struct ProfileView: View {
     private var appSettings: some View {
         VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
             SectionHeader("App settings")
-            Card {
-                VStack(alignment: .leading, spacing: 10) {
+            Card(padding: 16) {
+                VStack(alignment: .leading, spacing: 14) {
                     appearance
                     Divider().overlay(palette.border)
                     Note(
@@ -155,12 +158,14 @@ struct ProfileView: View {
                         title: "Writes are behind Face ID",
                         detail: "Run and Merge can deploy. Cancel stops a workflow. Reads are not gated."
                     )
+                    Divider().overlay(palette.border).padding(.leading, 42)
                     Note(
                         symbol: "network",
                         title: "Health and logs need the tailnet",
                         detail: "Prometheus and Loki are reachable over Tailscale only. "
                             + "Runs and pull requests work from anywhere."
                     )
+                    Divider().overlay(palette.border).padding(.leading, 42)
                     Note(
                         symbol: "clock.arrow.circlepath",
                         title: "Widgets refresh when iOS allows",
@@ -185,13 +190,9 @@ struct ProfileView: View {
                         isSigningOutOfSeerr = false
                     }
                 } label: {
-                    HStack {
-                        Label("Sign out of Seerr", systemImage: "rectangle.portrait.and.arrow.right")
-                        Spacer()
-                        if isSigningOutOfSeerr { ProgressView() }
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    signOutLabel("Sign out of Seerr", busy: isSigningOutOfSeerr)
                 }
+                .buttonStyle(.plain)
                 .disabled(isSigningOutOfSeerr)
                 if let seerrSignOutError {
                     Text(seerrSignOutError)
@@ -202,24 +203,7 @@ struct ProfileView: View {
             Button {
                 isConfirmingSignOut = true
             } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "rectangle.portrait.and.arrow.right")
-                        .font(.system(size: 12, weight: .medium))
-                    Text(session.isDemo ? "Exit demo" : "Sign out")
-                        .font(Typeface.body)
-                    Spacer(minLength: 0)
-                }
-                .foregroundStyle(palette.negative)
-                .padding(Metrics.cardPadding)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(
-                    RoundedRectangle(cornerRadius: Metrics.corner, style: .continuous)
-                        .fill(palette.negative.opacity(0.08))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: Metrics.corner, style: .continuous)
-                        .strokeBorder(palette.negative.opacity(0.25), lineWidth: Metrics.hairline)
-                )
+                signOutLabel(session.isDemo ? "Exit demo" : "Sign out of GitHub")
             }
             .buttonStyle(.plain)
             .confirmationDialog(
@@ -239,6 +223,21 @@ struct ProfileView: View {
             }
         }
     }
+
+    private func signOutLabel(_ title: String, busy: Bool = false) -> some View {
+        Card(padding: 16) {
+            HStack(spacing: 12) {
+                DashboardIcon(symbol: "rectangle.portrait.and.arrow.right", tint: palette.negative)
+                Text(title)
+                    .font(Typeface.headline)
+                    .foregroundStyle(palette.negative)
+                Spacer(minLength: 0)
+                if busy { ProgressView() }
+            }
+            .frame(minHeight: 44)
+        }
+    }
+
 }
 
 private struct DetailRow: View {
@@ -250,14 +249,14 @@ private struct DetailRow: View {
     var body: some View {
         ViewThatFits(in: .horizontal) {
             HStack {
-                Text(label).font(Typeface.caption).foregroundStyle(palette.textSecondary)
+                Text(label).font(Typeface.caption.weight(.semibold)).foregroundStyle(palette.textPrimary)
                 Spacer(minLength: 12)
-                Text(value).font(Typeface.body.monospacedDigit()).foregroundStyle(palette.textPrimary)
+                Text(value).font(Typeface.body.monospacedDigit()).foregroundStyle(palette.textSecondary)
                     .lineLimit(1).truncationMode(.middle)
             }
             VStack(alignment: .leading, spacing: 4) {
-                Text(label).font(Typeface.caption).foregroundStyle(palette.textSecondary)
-                Text(value).font(Typeface.body.monospacedDigit()).foregroundStyle(palette.textPrimary)
+                Text(label).font(Typeface.caption.weight(.semibold)).foregroundStyle(palette.textPrimary)
+                Text(value).font(Typeface.body.monospacedDigit()).foregroundStyle(palette.textSecondary)
                     .textSelection(.enabled)
             }
         }
@@ -273,14 +272,11 @@ private struct Note: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: symbol)
-                .font(.system(size: 12))
-                .foregroundStyle(palette.textTertiary)
-                .frame(width: 18)
+            DashboardIcon(symbol: symbol, tint: palette.accent)
 
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(title)
-                    .font(Typeface.caption)
+                    .font(Typeface.headline)
                     .foregroundStyle(palette.textPrimary)
                 Text(detail)
                     .font(Typeface.footnote)
