@@ -78,8 +78,34 @@ struct HealthSnapshotTests {
         ])
 
         #expect(snapshot.downCount == 1)
+        #expect(snapshot.serviceCountLabel == "2/3")
         #expect(snapshot.servicesByHost.map(\.host) == ["Media", "Monitoring"])
         #expect(snapshot.servicesByHost[0].services.map(\.name) == ["plex", "sonarr"])
+    }
+
+    @Test("an empty service query stays distinct from a failing endpoint")
+    @MainActor
+    func emptyServiceQuery() async {
+        let stub = StubURLProtocol.stub(body: """
+        {"status":"success","data":{"resultType":"vector","result":[
+          {"metric":{"__name__":"up","job":"gatus","name":"target-label"},"value":[1720000000,"0"]}
+        ]}}
+        """)
+        let monitor = HealthMonitor(client: PrometheusClient(baseURL: stub.url, session: stub.session))
+        await monitor.refresh()
+
+        #expect(monitor.failure == nil)
+        #expect(monitor.snapshot.services.isEmpty)
+        #expect(monitor.snapshot.serviceCountLabel == "—")
+        #expect(monitor.snapshot.serviceReadIssue == .scrapeFailed)
+    }
+
+    @Test("reports missing targets separately from a successful scrape without service results")
+    func diagnosesEmptyServiceResults() {
+        #expect(HealthMonitor.serviceReadIssue(from: []) == .targetMissing)
+        let scrape = PrometheusSample(labels: ["__name__": "up", "job": "gatus"], value: 1)
+        #expect(HealthMonitor.serviceReadIssue(from: [scrape]) == .noEndpointReadings)
+        #expect(HealthQuery.serviceReadings == #"gatus_results_endpoint_success or up{job="gatus"}"#)
     }
 
     @Test("combines three separate queries into one row per host")

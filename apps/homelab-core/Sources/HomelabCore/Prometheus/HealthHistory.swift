@@ -25,6 +25,7 @@ public enum HealthQuery {
     /// Gatus exports one series per endpoint. Keep this metric aligned with the
     /// `gatus-endpoint-down` alert rule.
     public static let serviceSuccess = "gatus_results_endpoint_success"
+    static let serviceReadings = #"\#(serviceSuccess) or up{job="gatus"}"#
 
     /// How many endpoints were failing at each moment — the one line that says
     /// whether this is a blip or a bad afternoon.

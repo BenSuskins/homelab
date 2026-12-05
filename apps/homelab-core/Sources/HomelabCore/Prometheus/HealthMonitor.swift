@@ -6,10 +6,8 @@ import Observation
 /// independent failure domains. Folding them together would let an unreachable
 /// Prometheus put an error banner over a perfectly healthy runs list.
 ///
-/// Everything on the screen comes from range queries rather than instant ones,
-/// with the tiles reading the last point of the same line the chart draws. That
-/// is one fetch instead of two and it makes a tile disagreeing with the chart
-/// beside it impossible rather than merely unlikely.
+/// Host tiles read the last point of the same range query as their charts.
+/// Current service checks and scrape status come from an instant query.
 @MainActor
 @Observable
 public final class HealthMonitor {
@@ -69,7 +67,8 @@ public final class HealthMonitor {
         while true {
             let window = self.window
             do {
-                let services = try await fetchServices()
+                let samples = try await client.instantQuery(HealthQuery.serviceReadings)
+                let services = Self.services(from: samples)
                 let history = try await fetchHistory(window: window)
                 guard window == self.window else { continue }
 
@@ -77,7 +76,8 @@ public final class HealthMonitor {
                 snapshot = HealthSnapshot(
                     services: services,
                     hosts: history.currentHosts,
-                    lastRefreshedAt: Date()
+                    lastRefreshedAt: Date(),
+                    serviceReadIssue: services.isEmpty ? Self.serviceReadIssue(from: samples) : nil
                 )
                 cache?.save(snapshot)
                 failure = nil
@@ -89,11 +89,11 @@ public final class HealthMonitor {
         }
     }
 
-    /// Gatus exports one series per endpoint. Read the same metric as the
-    /// `gatus-endpoint-down` alert rule.
-    private func fetchServices() async throws(PrometheusFailure) -> [ServiceHealth] {
-        let samples = try await client.instantQuery(HealthQuery.serviceSuccess)
-        return Self.services(from: samples)
+    nonisolated static func serviceReadIssue(from samples: [PrometheusSample]) -> ServiceReadIssue {
+        let targets = samples.filter { $0["__name__"] == "up" }
+        if targets.isEmpty { return .targetMissing }
+        if targets.contains(where: { $0.value == 1 }) { return .noEndpointReadings }
+        return .scrapeFailed
     }
 
     /// Sequential rather than `async let`: six concurrent queries against a
@@ -137,7 +137,8 @@ public final class HealthMonitor {
     /// is `@MainActor` for its observable state, not for this.
     nonisolated static func services(from samples: [PrometheusSample]) -> [ServiceHealth] {
         samples.compactMap { sample -> ServiceHealth? in
-            guard let name = sample["name"] else { return nil }
+            guard sample["__name__"] != "up", let name = sample["name"],
+                  sample.value == 0 || sample.value == 1 else { return nil }
             return ServiceHealth(
                 name: name,
                 // Gatus's `group` is the Service Entry's friendly_name, which

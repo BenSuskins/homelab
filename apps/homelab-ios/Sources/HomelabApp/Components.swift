@@ -72,6 +72,7 @@ struct DashboardTile: View {
     let symbol: String
     let tint: Color
     var detail: String? = nil
+    var trend: [MetricPoint]? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
@@ -93,6 +94,17 @@ struct DashboardTile: View {
                     .font(Typeface.caption)
                     .foregroundStyle(palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+            if let trend {
+                if trend.count > 1 {
+                    Sparkline(points: trend, tint: tint, height: 30)
+                        .accessibilityLabel("\(title) trend")
+                } else {
+                    Text("No history for this range")
+                        .font(Typeface.footnote)
+                        .foregroundStyle(palette.textSecondary)
+                        .frame(minHeight: 30, alignment: .topLeading)
+                }
             }
         }
         .padding(14)

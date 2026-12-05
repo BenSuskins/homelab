@@ -68,25 +68,43 @@ public struct HostHealth: Sendable, Equatable, Identifiable, Codable {
     }
 }
 
+public enum ServiceReadIssue: String, Codable, Sendable {
+    case scrapeFailed
+    case targetMissing
+    case noEndpointReadings
+
+    public var message: String {
+        switch self {
+        case .scrapeFailed: "Prometheus could not scrape Gatus."
+        case .targetMissing: "Prometheus reports no Gatus scrape target."
+        case .noEndpointReadings: "Gatus has no endpoint readings."
+        }
+    }
+}
+
 /// Everything the health screen renders, in the same shape as `StatusSnapshot`:
 /// an immutable value produced by a pure function, so the view holds no logic.
 public struct HealthSnapshot: Sendable, Equatable, Codable {
     public var services: [ServiceHealth]
+    public var serviceReadIssue: ServiceReadIssue?
     public var hosts: [HostHealth]
     public var lastRefreshedAt: Date?
 
     public init(
         services: [ServiceHealth] = [],
         hosts: [HostHealth] = [],
-        lastRefreshedAt: Date? = nil
+        lastRefreshedAt: Date? = nil,
+        serviceReadIssue: ServiceReadIssue? = nil
     ) {
         self.services = services
+        self.serviceReadIssue = serviceReadIssue
         self.hosts = hosts
         self.lastRefreshedAt = lastRefreshedAt
     }
 
     public var downCount: Int { services.filter { !$0.isUp }.count }
     public var upCount: Int { services.filter(\.isUp).count }
+    public var serviceCountLabel: String { services.isEmpty ? "—" : "\(upCount)/\(services.count)" }
     public var isEmpty: Bool { services.isEmpty && hosts.isEmpty }
 
     /// The share of endpoints currently passing, as a fraction. Nil rather than

@@ -75,8 +75,8 @@ struct HomeView: View {
                 symbol: "server.rack", tint: palette.accent
             ) { navigation.openHealth() }
             summaryTile(
-                "Services", value: "\(health.snapshot.upCount)/\(health.snapshot.services.count)",
-                detail: health.snapshot.services.isEmpty ? "No readings" : (health.snapshot.downCount == 0 ? "All up" : "\(health.snapshot.downCount) need attention"),
+                "Services", value: health.snapshot.serviceCountLabel,
+                detail: health.snapshot.services.isEmpty ? "Unavailable" : (health.snapshot.downCount == 0 ? "All up" : "\(health.snapshot.downCount) need attention"),
                 symbol: "square.stack.3d.up", tint: palette.inProgress
             ) { navigation.openHealth() }
             summaryTile(
@@ -134,13 +134,14 @@ struct HomeView: View {
         if !health.snapshot.strainedHosts.isEmpty { return "\(health.snapshot.strainedHosts.count) hosts need attention" }
         if state.snapshot.runRows.contains(where: { $0.status == .failed }) { return "A workflow needs attention" }
         if health.snapshot.isEmpty { return health.isRefreshing ? "Loading homelab…" : "Health status unavailable" }
+        if health.snapshot.services.isEmpty { return "Hosts healthy · services unavailable" }
         return "All systems healthy"
     }
 
     private var overviewTint: Color {
         if !health.snapshot.downServices.isEmpty { return palette.negative }
         if !health.snapshot.strainedHosts.isEmpty { return palette.warning }
-        return health.snapshot.isEmpty ? palette.textTertiary : palette.positive
+        return health.snapshot.services.isEmpty ? palette.textTertiary : palette.positive
     }
 
     private enum Attention {
