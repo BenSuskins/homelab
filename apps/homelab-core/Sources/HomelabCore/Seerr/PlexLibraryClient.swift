@@ -44,7 +44,7 @@ public struct PlexLibraryClient: Sendable {
     }
 
     public func recent(using token: String) async throws -> [PlexArrival] {
-        let url = URL(string: "https://plex.tv/api/v2/resources?includeHttps=1&includeRelay=1")!
+        let url = URL(string: "https://clients.plex.tv/api/v2/resources?includeHttps=1&includeRelay=1&includeIPv6=1")!
         let data = try await fetch(url, token: token)
         let resources = try JSONDecoder().decode([Resource].self, from: data)
         let servers = resources.filter { $0.provides.split(separator: ",").contains("server") }
@@ -117,6 +117,7 @@ public struct PlexLibraryClient: Sendable {
         var request = URLRequest(url: url)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue(token, forHTTPHeaderField: "X-Plex-Token")
+        request.setValue(PlexPINClient.product, forHTTPHeaderField: "X-Plex-Product")
         request.setValue(clientIdentifier, forHTTPHeaderField: "X-Plex-Client-Identifier")
         if let limit {
             request.setValue("0", forHTTPHeaderField: "X-Plex-Container-Start")
