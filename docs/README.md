@@ -93,7 +93,11 @@ Verify: visit the Homepage dashboard hostname configured in `group_vars/all.yml`
 Setup and the regular update playbook install Nix, build the locked
 `ai-dev` toolchain, and activate it for the `ai` user. The profile supplies
 Git, GitHub CLI, Go, Bun, Codex, Claude Code, and build tools. Ansible also
-creates `~/workspace` for the `ai` user.
+creates `~/workspace` and activates Bash, Zsh, Git, Neovim, and agent settings
+from the dotfiles revision pinned in `group_vars/ai.yml`. The first Home
+Manager activation backs up conflicting regular files with a
+`.before-home-manager` suffix. To deploy new dotfiles settings, update the
+pinned revision to a commit that contains `homeConfigurations.ai`.
 
 To update the toolchain, run `nix flake update nixpkgs-ai` from the homelab
 checkout, verify `nix build .#ai-dev` on x86-64 Linux, and commit the updated

@@ -6,6 +6,7 @@
       - nix-bin
       - nix-setup-systemd
       - openssh-client
+      - zsh
     state: present
     update_cache: true
     cache_valid_time: 3600
@@ -104,7 +105,40 @@
           when: dev_nix_build.stdout != dev_active_profile.stdout
           changed_when: true
 
-    - name: DEV - Configure the SSH user's shell and repositories
+    - name: DEV - Activate the pinned Home Manager configuration
+      become: false
+      when: not ansible_check_mode
+      environment:
+        NIX_REMOTE: daemon
+        HOME_MANAGER_BACKUP_EXT: before-home-manager
+      block:
+        - name: DEV - Build the Home Manager activation package
+          ansible.builtin.command:
+            argv:
+              - /usr/bin/nix
+              - --extra-experimental-features
+              - nix-command flakes
+              - build
+              - --no-update-lock-file
+              - --no-link
+              - --print-out-paths
+              - "github:BenSuskins/dotfiles/{{ ai_dotfiles_revision }}#homeConfigurations.ai.activationPackage"
+          register: dev_home_manager_build
+          changed_when: false
+
+        - name: DEV - Apply the Home Manager generation
+          ansible.builtin.command:
+            argv: ["{{ dev_home_manager_build.stdout }}/activate"]
+          register: dev_home_manager_activation
+          changed_when: "'Creating new profile generation' in dev_home_manager_activation.stdout"
+
+    - name: DEV - Set Zsh as the AI user's login shell
+      ansible.builtin.user:
+        name: "{{ ansible_user }}"
+        shell: /usr/bin/zsh
+      when: not ansible_check_mode
+
+    - name: DEV - Configure the SSH user's workspace and GitHub access
       become: false
       environment:
         PATH: "{{ dev_profile }}/bin:/usr/local/bin:/usr/bin:/bin"
@@ -155,22 +189,6 @@
                 IdentitiesOnly yes
                 StrictHostKeyChecking yes
               Host *
-
-        - name: DEV - Add the Nix profile to the Bash and Zsh startup paths
-          ansible.builtin.blockinfile:
-            path: "{{ dev_home }}/{{ item }}"
-            create: true
-            mode: "0644"
-            marker: "# {mark} ANSIBLE MANAGED DEVELOPMENT PATH"
-            block: |
-              case ":$PATH:" in
-                *":$HOME/.local/state/nix/profiles/ai-dev/bin:"*) ;;
-                *) export PATH="$HOME/.local/state/nix/profiles/ai-dev/bin:$PATH" ;;
-              esac
-          loop:
-            - .profile
-            - .bashrc
-            - .zshenv
 
         - name: DEV - Discover and clone GitHub repositories
           when: not ansible_check_mode

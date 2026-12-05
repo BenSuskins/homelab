@@ -4,14 +4,18 @@
     path: /etc/apt/keyrings
     state: directory
     mode: "0755"
-  when: ansible_facts['distribution'] in ["Ubuntu", "Debian"]
+  when:
+    - ansible_facts['distribution'] in ["Ubuntu", "Debian"]
+    - "'ai' not in group_names"
 
 - name: SHELL - Download eza GPG key
   ansible.builtin.get_url:
     url: https://raw.githubusercontent.com/eza-community/eza/main/deb.asc
     dest: /etc/apt/keyrings/gierens.asc
     mode: "0644"
-  when: ansible_facts['distribution'] in ["Ubuntu", "Debian"]
+  when:
+    - ansible_facts['distribution'] in ["Ubuntu", "Debian"]
+    - "'ai' not in group_names"
 
 - name: SHELL - Add eza repository for apt
   ansible.builtin.apt_repository:
@@ -19,12 +23,15 @@
       deb [signed-by=/etc/apt/keyrings/gierens.asc]
       http://deb.gierens.de stable main
     state: present
-  when: ansible_facts['distribution'] in ["Ubuntu", "Debian"]
+  when:
+    - ansible_facts['distribution'] in ["Ubuntu", "Debian"]
+    - "'ai' not in group_names"
 
 - name: SHELL - Install eza
   ansible.builtin.package:
     name: eza
     state: present
+  when: "'ai' not in group_names"
 
 - name: SHELL - Install ncurses-bin (provides tic)
   ansible.builtin.package:
@@ -56,6 +63,7 @@
       curl -sS https://starship.rs/install.sh | sh -s -- -y -b /usr/local/bin
     creates: /usr/local/bin/starship
     executable: /bin/bash
+  when: "'ai' not in group_names"
 
 - name: SHELL - Install zoxide
   ansible.builtin.shell:
@@ -64,11 +72,13 @@
       curl -sSfL https://raw.githubusercontent.com/ajeetdsouza/zoxide/main/install.sh | sh -s -- --bin-dir /usr/local/bin
     creates: /usr/local/bin/zoxide
     executable: /bin/bash
+  when: "'ai' not in group_names"
 
 - name: SHELL - Set zsh as login shell
   ansible.builtin.user:
     name: "{{ username }}"
     shell: /usr/bin/zsh
+  when: "'ai' not in group_names"
 
 - name: SHELL - Template .zshrc
   ansible.builtin.template:
@@ -77,6 +87,7 @@
     owner: "{{ username }}"
     group: "{{ username }}"
     mode: "0644"
+  when: "'ai' not in group_names"
 
 - name: SHELL - Create config directory
   ansible.builtin.file:
@@ -93,3 +104,4 @@
     owner: "{{ username }}"
     group: "{{ username }}"
     mode: "0644"
+  when: "'ai' not in group_names"

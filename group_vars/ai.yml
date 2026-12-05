@@ -1,5 +1,6 @@
 ---
 base_dir: /home/ai/server-ai
+ai_dotfiles_revision: 62a384c175f7a6f1c763b63730efce303aa1a8ce
 
 containers:
   # MCP
