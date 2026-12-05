@@ -26,6 +26,12 @@ final class MediaStore {
     private(set) var hasLoadedRequests = false
     private(set) var requestsFailure: String?
     private(set) var requests: [SeerrRequest] = []
+    private(set) var viewer: SeerrClient.Viewer?
+    private(set) var allRequests = false
+    private(set) var hasMoreRequests = false
+    private var requestOffset = 0
+    private var requestLoad: UUID?
+    private var lastSearch = ""
     private var requestDetails: [String: SeerrMediaDetails] = [:]
     private var sessionID = UUID()
     private(set) var pinGrant: PlexPINGrant?
@@ -98,6 +104,7 @@ final class MediaStore {
 
     func search(_ query: String) async {
         let searchQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        lastSearch = searchQuery
         guard isSignedIn, !searchQuery.isEmpty else {
             isLoading = false
             results = []
@@ -108,9 +115,10 @@ final class MediaStore {
         searchFailure = nil
         do {
             let matches = try await client.search(searchQuery)
-            if !Task.isCancelled, isSignedIn { results = matches }
+            guard !Task.isCancelled, isSignedIn, lastSearch == searchQuery else { return }
+            results = matches
         } catch {
-            guard !Task.isCancelled, isSignedIn else { return }
+            guard !Task.isCancelled, isSignedIn, lastSearch == searchQuery else { return }
             results = []
             if (error as? SeerrFailure) == .signedOut {
                 handle(error)
@@ -187,6 +195,50 @@ final class MediaStore {
         }
     }
 
+    func managementViewer() async throws -> SeerrClient.Viewer {
+        let current = try await client.viewer()
+        viewer = current
+        return current
+    }
+
+    func services(for type: SeerrMediaType) async throws -> [SeerrClient.Service] {
+        try await client.services(for: type)
+    }
+
+    func request(id: Int) async throws -> SeerrRequest {
+        try await client.request(id: id)
+    }
+
+    func updateRequest(_ request: SeerrRequest, profileID: Int?, seasons: [Int]?) async throws -> SeerrRequest {
+        let updated = try await client.updateRequest(request, profileID: profileID, seasons: seasons)
+        await refreshAfterMutation()
+        return updated
+    }
+
+    func deleteRequest(id: Int) async throws {
+        try await client.deleteRequest(id: id)
+        await refreshAfterMutation()
+    }
+
+    func clearRecord(id: Int) async throws {
+        try await client.clearMediaRecord(id: id)
+        await refreshAfterMutation()
+    }
+
+    func removeFiles(id: Int, is4k: Bool) async throws {
+        try await client.removeMediaFiles(id: id, is4k: is4k)
+        await refreshAfterMutation()
+        await refreshArrivals()
+    }
+
+    func refreshAfterMutation() async {
+        requestDetails = [:]
+        async let requests: Void = refreshRequests(replaceInFlight: true)
+        async let discovery: Void = refreshSuggestions()
+        if !lastSearch.isEmpty { await search(lastSearch) }
+        _ = await (requests, discovery)
+    }
+
     func popularMovies(page: Int) async throws(SeerrFailure) -> SeerrDiscoveryPage {
         do { return try await client.popularPage(.movie, page: page) }
         catch {
@@ -217,20 +269,36 @@ final class MediaStore {
         }
     }
 
-    func refreshRequests() async {
-        guard isSignedIn, !isLoadingRequests else { return }
+    func refreshRequests(all: Bool? = nil, append: Bool = false, replaceInFlight: Bool = false) async {
+        guard isSignedIn, replaceInFlight || !isLoadingRequests else { return }
+        let load = UUID()
+        requestLoad = load
+        let session = sessionID
+        let scope = all ?? allRequests
+        let offset = append ? requestOffset : 0
         isLoadingRequests = true
-        defer { isLoadingRequests = false }
+        defer {
+            if requestLoad == load {
+                requestLoad = nil
+                isLoadingRequests = false
+            }
+        }
         requestsFailure = nil
         do {
-            let updatedRequests = try await client.requests()
-            guard isSignedIn, !Task.isCancelled else { return }
-            requests = updatedRequests
+            let current = try await client.viewer()
+            let page = try await client.requestPage(viewer: current, all: scope, offset: offset)
+            guard isSignedIn, session == sessionID, requestLoad == load, !Task.isCancelled else { return }
+            viewer = current
+            allRequests = scope
+            let existing = append ? Set(requests.map(\.id)) : []
+            requests = (append ? requests : []) + page.results.filter { !existing.contains($0.id) }
+            requestOffset = offset + page.results.count
+            hasMoreRequests = !page.results.isEmpty && requestOffset < (page.pageInfo?.results ?? requestOffset)
             hasLoadedRequests = true
         } catch {
-            guard isSignedIn, !Task.isCancelled else { return }
-            if error == .signedOut { handle(error) }
-            else { requestsFailure = error.displayMessage }
+            guard isSignedIn, session == sessionID, requestLoad == load, !Task.isCancelled else { return }
+            if (error as? SeerrFailure) == .signedOut { handle(error) }
+            else { requestsFailure = mediaManagementMessage(error) }
         }
     }
 
@@ -260,6 +328,13 @@ final class MediaStore {
         hasLoadedRequests = false
         searchFailure = nil
         requests = []
+        viewer = nil
+        allRequests = false
+        hasMoreRequests = false
+        requestOffset = 0
+        requestLoad = nil
+        isLoadingRequests = false
+        lastSearch = ""
         results = []
         requestDetails = [:]
         sessionID = UUID()
@@ -745,6 +820,17 @@ struct MediaRequestsView: View {
                 if !media.isSignedIn {
                     EmptyState(title: "Seerr is disconnected", message: "Return to Media to sign in with Plex.")
                 } else {
+                    if media.viewer?.canManageRequests == true {
+                        Picker("Requests", selection: Binding(
+                            get: { media.allRequests },
+                            set: { all in Task { await media.refreshRequests(all: all) } }
+                        )) {
+                            Text("Yours").tag(false)
+                            Text("All").tag(true)
+                        }
+                        .pickerStyle(.segmented)
+                        .disabled(media.isLoadingRequests)
+                    }
                     if let failure = media.requestsFailure {
                         RequestFailure(message: failure) { await media.refreshRequests() }
                     }
@@ -766,6 +852,10 @@ struct MediaRequestsView: View {
                                 .task(id: request.id) { _ = await media.details(for: request) }
                             }
                         }
+                        if media.hasMoreRequests {
+                            Button("Load more requests") { Task { await media.refreshRequests(append: true) } }
+                                .disabled(media.isLoadingRequests)
+                        }
                     }
                 }
             }
@@ -776,7 +866,7 @@ struct MediaRequestsView: View {
         .toolbar(.hidden, for: .navigationBar)
         .safeAreaInset(edge: .top, spacing: 0) {
             HStack(spacing: 12) {
-                ScreenHeader(title: "Your requests", backTitle: "Media", onBack: { dismiss() })
+                ScreenHeader(title: media.allRequests ? "All requests" : "Your requests", backTitle: "Media", onBack: { dismiss() })
                 if media.isSignedIn {
                     Button {
                         Task { await media.refreshRequests() }
@@ -807,7 +897,7 @@ private struct RequestDetailDestination: View {
     let request: SeerrRequest
 
     var body: some View {
-        if let id = request.media?.tmdbId, let type = request.media?.mediaType,
+        if let id = request.media?.tmdbId, let type = request.media?.mediaType ?? request.type,
            type == .movie || type == .tv {
             let details = media.cachedDetails(for: request)
             MediaDetailView(
@@ -962,7 +1052,8 @@ private struct RequestStatusRow: View {
 
     @ViewBuilder private var badges: some View {
         Pill(text: requestStatus(request.status), tint: requestTint(request.status))
-        Pill(text: availability(request.media?.status), tint: availabilityTint(request.media?.status))
+        let status = request.media?.status(is4k: request.is4k == true)
+        Pill(text: availability(status), tint: availabilityTint(status))
     }
 
     private func requestStatus(_ status: Int) -> String {
@@ -1003,6 +1094,8 @@ private struct MediaDetailView: View {
     @State private var allSeasons = true
     @State private var isRequesting = false
     @State private var message: String?
+    @State private var showsManagement = false
+    @State private var requestWasRemoved = false
 
     let result: SeerrSearchResult
     let media: MediaStore
@@ -1013,6 +1106,9 @@ private struct MediaDetailView: View {
             VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
                 hero
                 if let request { RequestStatusRow(request: request) }
+                if !media.isDemo, request != nil || details?.mediaInfo?.id != nil {
+                    Button("Manage title") { showsManagement = true }
+                }
                 if let overview = details?.overview ?? result.overview, !overview.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         SectionHeader("Overview")
@@ -1032,17 +1128,32 @@ private struct MediaDetailView: View {
         }
         .navigationTitle(result.title)
         .navigationBarTitleDisplayMode(.inline)
-        .screenBackground()
-        .task(id: result.id) {
-            do { details = try await media.details(for: result) }
-            catch let failure as SeerrFailure { message = failure.displayMessage }
-            catch { message = "Could not load title details." }
+        .sheet(isPresented: $showsManagement, onDismiss: {
+            if requestWasRemoved && request != nil {
+                dismiss()
+            } else {
+                Task { await loadDetails() }
+            }
+        }) {
+            NavigationStack {
+                MediaManagementView(result: result, initialRequest: request, media: media) {
+                    requestWasRemoved = true
+                }
+            }
         }
+        .screenBackground()
+        .task(id: result.id) { await loadDetails() }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Done") { dismiss() }.frame(minHeight: 44)
             }
         }
+    }
+
+    private func loadDetails() async {
+        do { details = try await media.details(for: result) }
+        catch let failure as SeerrFailure { message = failure.displayMessage }
+        catch { message = "Could not load title details." }
     }
 
     private var hero: some View {
@@ -1151,6 +1262,11 @@ private struct MediaDetailView: View {
         }
     }
 
+    private var hasRequest: Bool {
+        guard let details else { return result.hasRequest }
+        return !(details.mediaInfo?.requests ?? []).isEmpty
+    }
+
     private var requestButton: some View {
         Button {
             Task {
@@ -1169,10 +1285,393 @@ private struct MediaDetailView: View {
         } label: {
             Group {
                 if isRequesting { ProgressView().frame(maxWidth: .infinity, minHeight: 50) }
-                else { Text(media.isDemo ? "Requests unavailable in demo" : (result.hasRequest ? "Already requested" : "Request title")).frame(maxWidth: .infinity, minHeight: 50) }
+                else { Text(media.isDemo ? "Requests unavailable in demo" : (hasRequest ? "Already requested" : "Request title")).frame(maxWidth: .infinity, minHeight: 50) }
             }
         }
         .buttonStyle(.borderedProminent)
-        .disabled(media.isDemo || result.hasRequest || isRequesting || (result.mediaType == .tv && !allSeasons && selectedSeasons.isEmpty))
+        .disabled(media.isDemo || hasRequest || isRequesting || (result.mediaType == .tv && !allSeasons && selectedSeasons.isEmpty))
     }
+}
+
+private struct MediaManagementView: View {
+    @Environment(\.dismiss) private var dismiss
+    let result: SeerrSearchResult
+    let initialRequest: SeerrRequest?
+    let media: MediaStore
+    let onRequestRemoved: () -> Void
+
+    @State private var viewer: SeerrClient.Viewer?
+    @State private var details: SeerrMediaDetails?
+    @State private var request: SeerrRequest?
+    @State private var operation: Removal?
+    @State private var busy = false
+    @State private var message: String?
+
+    private enum Removal {
+        case request(Int)
+        case record(Int)
+        case files(Int, Bool)
+
+        var label: String {
+            switch self {
+            case .request: "Delete Request"
+            case .record: "Clear Seerr Record"
+            case .files: "Remove Title and Files"
+            }
+        }
+
+        func explanation(title: String, isTV: Bool) -> String {
+            switch self {
+            case .request: "Delete the selected request for \(title) from Seerr."
+            case .record: "Clear the Seerr record for \(title) and its associated requests."
+            case .files(_, let is4k):
+                "Remove \(title) (\(is4k ? "4K" : "standard")) and \(isTV ? "all its season files from Sonarr" : "its files from Radarr")."
+            }
+        }
+    }
+
+    private var record: SeerrRequest.RequestMedia? { details?.mediaInfo }
+    private var isTV: Bool { result.mediaType == .tv }
+
+    var body: some View {
+        Form {
+            if let message { Text(message).foregroundStyle(.secondary) }
+            if let viewer {
+                if let request {
+                    Section("Request") {
+                        RequestStatusRow(request: request)
+                        if request.status == 1, canEdit(request, viewer: viewer) {
+                            NavigationLink("Edit Request") {
+                                MediaEditView(result: result, requestID: request.id, is4k: request.is4k == true, media: media)
+                            }
+                        }
+                        if viewer.canManageRequests || request.status == 1 && request.requestedBy?.id == viewer.id {
+                            Button("Delete Request", role: .destructive) { operation = .request(request.id) }
+                        }
+                    }
+                }
+                if initialRequest == nil, let summaries = record?.requests, !summaries.isEmpty {
+                    Section("Requests") {
+                        ForEach(summaries.compactMap(\.id), id: \.self) { id in
+                            if id != request?.id {
+                                Button("Request #\(id)") { Task { await load(requestID: id) } }
+                            }
+                        }
+                    }
+                }
+                if viewer.canManageRequests, let record, let id = record.id {
+                    ForEach([false, true], id: \.self) { is4k in
+                        if canManageCopy(record, is4k: is4k) {
+                            Section(is4k ? "4K copy" : "Standard copy") {
+                                NavigationLink(isTV ? "Edit Quality and Seasons" : "Edit Quality") {
+                                    MediaEditView(
+                                        result: result, requestID: approvedRequestID(is4k: is4k),
+                                        is4k: is4k, media: media
+                                    )
+                                }
+                                if isLinked(record, is4k: is4k) {
+                                    Button("Remove Title and Files", role: .destructive) { operation = .files(id, is4k) }
+                                }
+                            }
+                        }
+                    }
+                    if record.status != SeerrMediaAvailability.blocklisted.rawValue {
+                        Section("Seerr record") {
+                            Button("Clear Seerr Record", role: .destructive) { operation = .record(id) }
+                        }
+                    }
+                }
+            }
+            if busy { ProgressView() }
+        }
+        .disabled(busy)
+        .navigationTitle(details?.title ?? result.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() }.disabled(busy) } }
+        .task { await load(requestID: initialRequest?.id) }
+        .interactiveDismissDisabled(busy)
+        .confirmationDialog(operation?.label ?? "", isPresented: Binding(
+            get: { operation != nil },
+            set: { if !$0 { operation = nil } }
+        ), titleVisibility: .visible, presenting: operation) { action in
+            Button(action.label, role: .destructive) { Task { await remove(action) } }
+        } message: { action in
+            Text(action.explanation(title: details?.title ?? result.title, isTV: isTV))
+        }
+    }
+
+    private func canEdit(_ request: SeerrRequest, viewer: SeerrClient.Viewer) -> Bool {
+        viewer.canManageRequests || request.requestedBy?.id == viewer.id && (isTV || viewer.canRequestAdvanced)
+    }
+
+    private func approvedRequestID(is4k: Bool) -> Int? {
+        guard let request, (request.is4k == true) == is4k, [2, 5].contains(request.status) else { return nil }
+        return request.id
+    }
+
+    private func canManageCopy(_ record: SeerrRequest.RequestMedia, is4k: Bool) -> Bool {
+        guard record.status(is4k: is4k) != SeerrMediaAvailability.deleted.rawValue else { return false }
+        return isLinked(record, is4k: is4k) || approvedRequestID(is4k: is4k) != nil
+    }
+
+    private func isLinked(_ record: SeerrRequest.RequestMedia, is4k: Bool) -> Bool {
+        let status = record.status(is4k: is4k)
+        return record.externalID(is4k: is4k) != nil || [3, 4, 5].contains(status ?? 0)
+    }
+
+    private func load(requestID: Int?) async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        message = nil
+        do {
+            viewer = try await media.managementViewer()
+            details = try await media.details(for: result)
+            if let requestID { request = try await media.request(id: requestID) }
+        } catch {
+            message = mediaManagementMessage(error)
+        }
+    }
+
+    private func remove(_ action: Removal) async {
+        guard !busy else { return }
+        busy = true
+        message = nil
+        do {
+            switch action {
+            case .request(let id): try await media.deleteRequest(id: id)
+            case .record(let id): try await media.clearRecord(id: id)
+            case .files(let id, let is4k):
+                let fresh = try await media.details(for: result)
+                guard let copy = fresh.mediaInfo, copy.id == id,
+                      copy.status(is4k: is4k) != SeerrMediaAvailability.deleted.rawValue,
+                      isLinked(copy, is4k: is4k)
+                else { throw ArrFailure.titleUnavailable }
+                if copy.serverID(is4k: is4k) == 0 {
+                    // Seerr 3.5.2 treats server ID zero as absent on the file deletion route.
+                    let services = try await media.services(for: result.mediaType)
+                    guard services.contains(where: { $0.id == 0 && $0.is4k == is4k && $0.isDefault }) else {
+                        throw MediaManagementFailure.ambiguousFileRemoval
+                    }
+                }
+                try await media.removeFiles(id: id, is4k: is4k)
+                busy = false
+                await load(requestID: request?.id)
+                return
+            }
+            onRequestRemoved()
+            dismiss()
+        } catch {
+            message = mediaManagementMessage(error)
+        }
+        busy = false
+    }
+}
+
+private struct MediaEditView: View {
+    @Environment(\.dismiss) private var dismiss
+    let result: SeerrSearchResult
+    let requestID: Int?
+    let is4k: Bool
+    let media: MediaStore
+
+    @State private var editor: Editor?
+    @State private var profiles: [SeerrClient.QualityProfile] = []
+    @State private var profileID: Int?
+    @State private var defaultProfileID: Int?
+    @State private var seasons: [Int] = []
+    @State private var selected: Set<Int> = []
+    @State private var unsentSearches: [ArrClient.Search] = []
+    @State private var busy = false
+    @State private var message: String?
+
+    private enum Editor {
+        case pending(SeerrRequest)
+        case library(ArrClient, ArrClient.Title)
+    }
+
+    private var isTV: Bool { result.mediaType == .tv }
+    private var pending: Bool {
+        if case .pending = editor { return true }
+        return false
+    }
+    private var canSave: Bool {
+        editor != nil && !busy && (!pending || !isTV || !selected.isEmpty)
+            && (pending || profileID != nil)
+    }
+
+    var body: some View {
+        Form {
+            if let message { Text(message).foregroundStyle(.secondary) }
+            if !unsentSearches.isEmpty {
+                Button("Retry search") { Task { await save(retrySearch: true) } }.disabled(busy)
+            } else if editor != nil {
+                if !profiles.isEmpty {
+                    Picker("Quality profile", selection: $profileID) {
+                        if pending {
+                            Text(defaultProfileLabel).tag(Int?.none)
+                        }
+                        if let profileID, !profiles.contains(where: { $0.id == profileID }) {
+                            Text("Current profile").tag(Optional(profileID))
+                        }
+                        ForEach(profiles) { profile in
+                            Text(profile.name).tag(Optional(profile.id))
+                        }
+                    }
+                }
+                if isTV {
+                    Section(pending ? "Requested seasons" : "Monitored seasons") {
+                        ForEach(seasons, id: \.self) { number in
+                            Toggle(number == 0 ? "Specials" : "Season \(number)", isOn: Binding(
+                                get: { selected.contains(number) },
+                                set: { enabled in
+                                    if enabled { selected.insert(number) } else { selected.remove(number) }
+                                }
+                            ))
+                        }
+                    }
+                }
+                Button("Save") { Task { await save() } }.disabled(!canSave)
+            } else if !busy {
+                Button("Reload") { Task { await load() } }
+            }
+            if busy { ProgressView() }
+        }
+        .disabled(busy)
+        .navigationTitle(is4k ? "Edit 4K Copy" : "Edit Title")
+        .navigationBarBackButtonHidden(busy)
+        .interactiveDismissDisabled(busy)
+        .task { await load() }
+    }
+
+    private var defaultProfileLabel: String {
+        guard let name = profiles.first(where: { $0.id == defaultProfileID })?.name else { return "Service default" }
+        return "Service default (\(name))"
+    }
+
+    private func load() async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        message = nil
+        editor = nil
+        profiles = []
+        do {
+            let details = try await media.details(for: result)
+            let viewer = try await media.managementViewer()
+            let current = if let requestID { try await media.request(id: requestID) } else { nil as SeerrRequest? }
+            let quality = current.map { $0.is4k == true } ?? is4k
+            if let current, current.status == 1 {
+                if viewer.canRequestAdvanced {
+                    let servers = try await media.services(for: result.mediaType)
+                    let service = try server(in: servers, explicitID: current.serverId, is4k: quality)
+                    profiles = try await media.profiles(for: result.mediaType, serverID: service.id)
+                    defaultProfileID = service.activeProfileId
+                }
+                profileID = current.profileId
+                let requested = Set((current.seasons ?? []).map(\.seasonNumber))
+                let regular = (details.seasons ?? []).map(\.seasonNumber).filter { $0 > 0 }
+                seasons = requested.union(regular).sorted()
+                selected = requested
+                editor = .pending(current)
+                return
+            }
+            guard viewer.canManageRequests else { throw MediaManagementFailure.permission }
+            guard let record = details.mediaInfo else { throw ArrFailure.titleUnavailable }
+            let servers = try await media.services(for: result.mediaType)
+            let service = try server(in: servers, explicitID: record.serverID(is4k: quality) ?? current?.serverId, is4k: quality)
+            let kind: ArrClient.Kind = isTV ? .sonarr : .radarr
+            guard let connection = await MediaServiceConnection.load(kind: kind, serverID: service.id) else {
+                throw MediaManagementFailure.missingConnection(kind.name, service.name)
+            }
+            let client = try connection.client(kind: kind)
+            guard let catalogID = isTV ? (record.tvdbId ?? details.tvdbId) : Optional(result.id), catalogID > 0 else {
+                throw ArrFailure.titleUnavailable
+            }
+            let title = try await client.title(externalID: record.externalID(is4k: quality), catalogID: catalogID)
+            profiles = try await client.profiles()
+            profileID = title.qualityProfileId
+            seasons = (title.seasons ?? []).map(\.seasonNumber).sorted()
+            selected = title.monitoredSeasons
+            editor = .library(client, title)
+        } catch {
+            message = mediaManagementMessage(error)
+        }
+    }
+
+    private func server(in services: [SeerrClient.Service], explicitID: Int?, is4k: Bool) throws -> SeerrClient.Service {
+        let matching = services.filter { $0.is4k == is4k }
+        let service: SeerrClient.Service?
+        if let explicitID, explicitID >= 0 {
+            service = matching.first { $0.id == explicitID }
+        } else {
+            service = matching.first { $0.isDefault }
+        }
+        guard let service else { throw MediaManagementFailure.missingService }
+        return service
+    }
+
+    private func editorAfterPartialSave(_ updated: SeerrRequest) {
+        editor = .pending(updated)
+        selected = Set((updated.seasons ?? []).map(\.seasonNumber))
+        message = "Seerr saved the request. Some selected seasons were already covered by another request or available."
+    }
+
+    private func save(retrySearch: Bool = false) async {
+        guard !busy, let editor else { return }
+        busy = true
+        message = nil
+        defer { busy = false }
+        do {
+            switch editor {
+            case .pending(let request):
+                let updated = try await media.updateRequest(request, profileID: profileID, seasons: isTV ? selected.sorted() : nil)
+                let savedSeasons = Set((updated.seasons ?? []).map(\.seasonNumber))
+                if isTV, savedSeasons != selected {
+                    editorAfterPartialSave(updated)
+                    return
+                }
+            case .library(let client, let title):
+                if !retrySearch, let profileID {
+                    unsentSearches = try await client.save(title, profileID: profileID, monitored: selected)
+                }
+                while let search = unsentSearches.first {
+                    try await client.search(search)
+                    unsentSearches.removeFirst()
+                }
+                await media.refreshAfterMutation()
+            }
+            dismiss()
+        } catch ArrFailure.changed {
+            busy = false
+            await load()
+            if self.editor != nil { message = "The title changed. Review the latest settings before saving." }
+        } catch SeerrFailure.rejected(status: 409, message: _) {
+            busy = false
+            await load()
+            if self.editor != nil { message = "Seerr approved this request. Review the current library settings before saving." }
+        } catch {
+            message = unsentSearches.isEmpty ? mediaManagementMessage(error) : "Settings saved. A download search could not be started."
+        }
+    }
+}
+
+enum MediaManagementFailure: LocalizedError {
+    case permission
+    case missingService
+    case missingConnection(String, String)
+    case ambiguousFileRemoval
+
+    var errorDescription: String? {
+        switch self {
+        case .permission: "Your Seerr account cannot manage this title."
+        case .missingService: "Seerr did not identify a service for this copy."
+        case .ambiguousFileRemoval: "Seerr cannot target the configured server for this copy. Check Seerr’s default server settings."
+        case .missingConnection(let kind, let server): "Connect \(kind) (\(server)) in Profile to edit this title."
+        }
+    }
+}
+
+private func mediaManagementMessage(_ error: Error) -> String {
+    (error as? SeerrFailure)?.displayMessage ?? error.localizedDescription
 }
