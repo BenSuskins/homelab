@@ -1,0 +1,237 @@
+---
+- name: DEV - Install Nix and the host prerequisites
+  ansible.builtin.apt:
+    name:
+      - ca-certificates
+      - nix-bin
+      - nix-setup-systemd
+      - openssh-client
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: DEV - Configure the Nix build and user environment
+  vars:
+    dev_flake_dir: /opt/homelab/ai-dev
+    dev_home: "/home/{{ ansible_user }}"
+    dev_profile_dir: "{{ dev_home }}/.local/state/nix/profiles"
+    dev_profile: "{{ dev_profile_dir }}/ai-dev"
+  block:
+    - name: DEV - Enable the Nix daemon socket
+      ansible.builtin.systemd_service:
+        name: nix-daemon.socket
+        enabled: true
+        state: started
+      when: not ansible_check_mode
+
+    - name: DEV - Create the Nix flake directory
+      ansible.builtin.file:
+        path: "{{ dev_flake_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: DEV - Stage the committed flake and lockfile
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../{{ item }}"
+        dest: "{{ dev_flake_dir }}/{{ item }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - flake.nix
+        - flake.lock
+      when: not ansible_check_mode
+
+    - name: DEV - Install the pinned Nix profile as the SSH user
+      become: false
+      when: not ansible_check_mode
+      environment:
+        NIX_REMOTE: daemon
+      block:
+        - name: DEV - Create the profile directory
+          ansible.builtin.file:
+            path: "{{ dev_profile_dir }}"
+            state: directory
+            mode: "0755"
+
+        - name: DEV - Build the locked toolchain
+          ansible.builtin.command:
+            argv:
+              - /usr/bin/nix
+              - --extra-experimental-features
+              - nix-command flakes
+              - build
+              - --no-update-lock-file
+              - --no-link
+              - --print-out-paths
+              - "path:{{ dev_flake_dir }}#ai-dev"
+          register: dev_nix_build
+          changed_when: false
+
+        - name: DEV - Verify the candidate toolchain
+          ansible.builtin.command:
+            argv:
+              - "{{ dev_nix_build.stdout }}/bin/{{ item[0] }}"
+              - "{{ item[1] }}"
+          environment:
+            PATH: "{{ dev_nix_build.stdout }}/bin:/usr/local/bin:/usr/bin:/bin"
+          loop:
+            - [git, --version]
+            - [gh, --version]
+            - [go, version]
+            - [bun, --version]
+            - [codex, --version]
+            - [claude, --version]
+          changed_when: false
+
+        - name: DEV - Read the active profile store path
+          ansible.builtin.command:
+            argv: [readlink, -e, "{{ dev_profile }}"]
+          register: dev_active_profile
+          changed_when: false
+          failed_when: dev_active_profile.rc not in [0, 1]
+
+        - name: DEV - Activate the verified Nix profile
+          ansible.builtin.command:
+            argv:
+              - /usr/bin/nix-env
+              - --profile
+              - "{{ dev_profile }}"
+              - --set
+              - "{{ dev_nix_build.stdout }}"
+          when: dev_nix_build.stdout != dev_active_profile.stdout
+          changed_when: true
+
+    - name: DEV - Configure the SSH user's shell and repositories
+      become: false
+      environment:
+        PATH: "{{ dev_profile }}/bin:/usr/local/bin:/usr/bin:/bin"
+      block:
+        - name: DEV - Create the workspace
+          ansible.builtin.file:
+            path: "{{ dev_home }}/workspace"
+            state: directory
+            mode: "0700"
+
+        - name: DEV - Create the SSH directory
+          ansible.builtin.file:
+            path: "{{ dev_home }}/.ssh"
+            state: directory
+            mode: "0700"
+
+        - name: DEV - Generate the GitHub SSH key
+          ansible.builtin.command:
+            argv:
+              - ssh-keygen
+              - -t
+              - ed25519
+              - -N
+              - ""
+              - -C
+              - "{{ ansible_user }}@homelab-github"
+              - -f
+              - "{{ dev_home }}/.ssh/id_ed25519_github"
+            creates: "{{ dev_home }}/.ssh/id_ed25519_github"
+
+        - name: DEV - Trust GitHub's published Ed25519 host key
+          ansible.builtin.known_hosts:
+            path: "{{ dev_home }}/.ssh/known_hosts"
+            name: github.com
+            key: "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
+          when: not ansible_check_mode
+
+        - name: DEV - Configure the GitHub SSH identity
+          ansible.builtin.blockinfile:
+            path: "{{ dev_home }}/.ssh/config"
+            create: true
+            mode: "0600"
+            insertbefore: BOF
+            marker: "# {mark} ANSIBLE MANAGED GITHUB SSH"
+            block: |
+              Host github.com
+                IdentityFile ~/.ssh/id_ed25519_github
+                IdentitiesOnly yes
+                StrictHostKeyChecking yes
+              Host *
+
+        - name: DEV - Add the Nix profile to the Bash and Zsh startup paths
+          ansible.builtin.blockinfile:
+            path: "{{ dev_home }}/{{ item }}"
+            create: true
+            mode: "0644"
+            marker: "# {mark} ANSIBLE MANAGED DEVELOPMENT PATH"
+            block: |
+              case ":$PATH:" in
+                *":$HOME/.local/state/nix/profiles/ai-dev/bin:"*) ;;
+                *) export PATH="$HOME/.local/state/nix/profiles/ai-dev/bin:$PATH" ;;
+              esac
+          loop:
+            - .profile
+            - .bashrc
+            - .zshenv
+
+        - name: DEV - Discover and clone GitHub repositories
+          when: not ansible_check_mode
+          environment:
+            GH_PROMPT_DISABLED: "1"
+            GIT_TERMINAL_PROMPT: "0"
+          block:
+            - name: DEV - Check for a GitHub login
+              ansible.builtin.command:
+                argv: [gh, auth, status, --hostname, github.com]
+              register: dev_github_auth
+              changed_when: false
+              failed_when: dev_github_auth.rc not in [0, 1]
+              no_log: true
+
+            - name: DEV - Report when repository cloning needs GitHub authentication
+              ansible.builtin.debug:
+                msg: "Run gh auth login as {{ ansible_user }} on this host, then rerun the development task to clone repositories."
+              when: dev_github_auth.rc == 1
+
+            - name: DEV - Clone repositories owned by the authenticated GitHub account
+              when: dev_github_auth.rc == 0
+              block:
+                - name: DEV - Check GitHub SSH authentication
+                  ansible.builtin.command:
+                    argv: [ssh, -o, BatchMode=yes, -o, ConnectTimeout=10, -T, git@github.com]
+                  register: dev_github_ssh
+                  changed_when: false
+                  failed_when: dev_github_ssh.rc not in [1, 255]
+
+                - name: DEV - Report when GitHub SSH needs setup
+                  ansible.builtin.debug:
+                    msg: >-
+                      Add {{ dev_home }}/.ssh/id_ed25519_github.pub to your GitHub account,
+                      verify ssh -T git@github.com as {{ ansible_user }}, and rerun the development task.
+                      SSH reported: {{ dev_github_ssh.stderr }}
+                  when: "'successfully authenticated' not in dev_github_ssh.stderr"
+
+                - name: DEV - List owned GitHub repositories
+                  ansible.builtin.command:
+                    argv:
+                      - gh
+                      - api
+                      - --hostname
+                      - github.com
+                      - --paginate
+                      - "/user/repos?affiliation=owner&per_page=100"
+                      - --jq
+                      - ".[].full_name"
+                  register: dev_github_repos
+                  changed_when: false
+                  when: "'successfully authenticated' in dev_github_ssh.stderr"
+
+                - name: DEV - Clone missing GitHub repositories into the workspace
+                  ansible.builtin.command:
+                    argv:
+                      - git
+                      - clone
+                      - "git@github.com:{{ item }}.git"
+                      - "{{ dev_home }}/workspace/{{ item | basename }}"
+                    creates: "{{ dev_home }}/workspace/{{ item | basename }}"
+                  environment:
+                    GIT_SSH_COMMAND: "ssh -o BatchMode=yes -o ConnectTimeout=10"
+                  loop: "{{ dev_github_repos.stdout_lines | default([]) }}"
