@@ -11,6 +11,12 @@ final class MediaStore {
     private(set) var isLoading = false
     private(set) var results: [SeerrSearchResult] = []
     private(set) var searchFailure: String?
+    private(set) var suggestions: [SeerrMediaType: [SeerrSearchResult]] = [:]
+    private(set) var discoveryFailures: [SeerrMediaType: String] = [:]
+    private var loadingSuggestions: Set<SeerrMediaType> = []
+    private(set) var isLoadingRequests = false
+    private(set) var hasLoadedRequests = false
+    private(set) var requestsFailure: String?
     private(set) var requests: [SeerrRequest] = []
     private(set) var requestTitles: [Int: String] = [:]
     private(set) var pinGrant: PlexPINGrant?
@@ -77,14 +83,18 @@ final class MediaStore {
     func search(_ query: String) async {
         let searchQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard isSignedIn, !searchQuery.isEmpty else {
+            isLoading = false
             results = []
             searchFailure = nil
             return
         }
         isLoading = true
         searchFailure = nil
-        do { results = try await client.search(searchQuery) }
-        catch {
+        do {
+            let matches = try await client.search(searchQuery)
+            if !Task.isCancelled, isSignedIn { results = matches }
+        } catch {
+            guard !Task.isCancelled, isSignedIn else { return }
             results = []
             if (error as? SeerrFailure) == .signedOut {
                 handle(error)
@@ -93,7 +103,7 @@ final class MediaStore {
                 searchFailure = seerrFailure?.displayMessage ?? error.localizedDescription
             }
         }
-        isLoading = false
+        if !Task.isCancelled { isLoading = false }
     }
 
     func details(for result: SeerrSearchResult) async throws -> SeerrMediaDetails {
@@ -136,11 +146,42 @@ final class MediaStore {
         }
     }
 
+    func refreshSuggestions(onlyMissing: Bool = false) async {
+        async let movies: Void = refreshSuggestions(for: .movie, onlyMissing: onlyMissing)
+        async let shows: Void = refreshSuggestions(for: .tv, onlyMissing: onlyMissing)
+        _ = await (movies, shows)
+    }
+
+    func refreshSuggestions(for type: SeerrMediaType, onlyMissing: Bool = false) async {
+        if onlyMissing, suggestions[type] != nil { return }
+        guard isSignedIn, loadingSuggestions.insert(type).inserted else { return }
+        defer { loadingSuggestions.remove(type) }
+        discoveryFailures[type] = nil
+        do {
+            let titles = try await client.popular(type)
+            guard isSignedIn, !Task.isCancelled else { return }
+            suggestions[type] = titles
+        } catch {
+            guard isSignedIn, !Task.isCancelled else { return }
+            if error == .signedOut { handle(error) }
+            else { discoveryFailures[type] = error.displayMessage }
+        }
+    }
+
     func refreshRequests() async {
-        guard isSignedIn else { return }
-        do { requests = try await client.requests() }
-        catch {
-            handle(error)
+        guard isSignedIn, !isLoadingRequests else { return }
+        isLoadingRequests = true
+        defer { isLoadingRequests = false }
+        requestsFailure = nil
+        do {
+            let updatedRequests = try await client.requests()
+            guard isSignedIn, !Task.isCancelled else { return }
+            requests = updatedRequests
+            hasLoadedRequests = true
+        } catch {
+            guard isSignedIn, !Task.isCancelled else { return }
+            if error == .signedOut { handle(error) }
+            else { requestsFailure = error.displayMessage }
         }
     }
 
@@ -148,11 +189,7 @@ final class MediaStore {
         failure = nil
         do {
             try await client.signOut()
-            isSignedIn = false
-            requests = []
-            results = []
-            requestTitles = [:]
-            searchFailure = nil
+            clearSessionContent()
         } catch {
             handle(error)
         }
@@ -161,8 +198,17 @@ final class MediaStore {
     private func handle(_ error: Error) {
         let seerrFailure = error as? SeerrFailure
         failure = seerrFailure?.displayMessage ?? error.localizedDescription
-        guard seerrFailure == .signedOut else { return }
+        if seerrFailure == .signedOut { clearSessionContent() }
+    }
+
+    private func clearSessionContent() {
         isSignedIn = false
+        isLoading = false
+        suggestions = [:]
+        discoveryFailures = [:]
+        requestsFailure = nil
+        hasLoadedRequests = false
+        searchFailure = nil
         requests = []
         results = []
         requestTitles = [:]
@@ -182,19 +228,15 @@ struct MediaView: View {
             LazyVStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
                 if media.isSignedIn {
                     searchField
-                    searchSection
-                    if let failure = media.searchFailure {
-                        RequestFailure(message: failure) {
-                            await media.search(query)
-                        }
+                    if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        requestsLink
+                        discoverySection("Popular movies", type: .movie)
+                        discoverySection("Popular TV shows", type: .tv)
+                    } else if let failure = media.searchFailure {
+                        RequestFailure(message: failure) { await media.search(query) }
+                    } else {
+                        searchSection
                     }
-                    if let failure = media.failure {
-                        RequestFailure(message: failure) {
-                            if query.isEmpty { await media.refreshRequests() }
-                            else { await media.search(query) }
-                        }
-                    }
-                    requestsSection
                 } else {
                     signInCard
                 }
@@ -216,7 +258,7 @@ struct MediaView: View {
             .padding(.bottom, 8)
             .background(palette.canvas)
         }
-        .task(id: query) {
+        .task(id: SearchTask(query: query, isSignedIn: media.isSignedIn)) {
             guard media.isSignedIn else { return }
             do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
             await media.search(query)
@@ -231,7 +273,16 @@ struct MediaView: View {
                 }
             }
         }
-        .refreshable { await media.refreshRequests() }
+        .task(id: media.isSignedIn) {
+            await media.refreshSuggestions(onlyMissing: true)
+        }
+        .refreshable {
+            if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                await media.refreshSuggestions()
+            } else {
+                await media.search(query)
+            }
+        }
         .sheet(isPresented: $isShowingProfile) { ProfileView() }
         .sheet(item: $selection) { result in
             NavigationStack {
@@ -239,6 +290,11 @@ struct MediaView: View {
             }
             .presentationDetents([.large])
         }
+    }
+
+    private struct SearchTask: Equatable {
+        let query: String
+        let isSignedIn: Bool
     }
 
     private var signInCard: some View {
@@ -312,31 +368,129 @@ struct MediaView: View {
         .accessibilityElement(children: .contain)
     }
 
-    private var requestsSection: some View {
-        VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
-            SectionHeader("Your requests") {
-                Button {
-                    Task { await media.refreshRequests() }
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .frame(width: 44, height: 44)
+    private var requestsLink: some View {
+        NavigationLink(value: MediaDestination.requests) {
+            Card {
+                HStack(spacing: 12) {
+                    Image(systemName: "list.bullet")
+                        .font(Typeface.headline)
+                        .foregroundStyle(palette.accent)
+                        .frame(width: 36, height: 36)
+                        .background(palette.accentMuted, in: Circle())
+                    Text("Your requests")
+                        .font(Typeface.headline)
+                        .foregroundStyle(palette.textPrimary)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(Typeface.footnote.weight(.semibold))
+                        .foregroundStyle(palette.textTertiary)
                 }
-                .accessibilityLabel("Refresh requests")
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
-            if media.requests.isEmpty {
-                EmptyState(title: "No requests yet", message: "Titles you request will appear here.")
-            } else {
-                Card(padding: 0) {
-                    VStack(spacing: 0) {
-                        ForEach(Array(media.requests.enumerated()), id: \.element.id) { index, request in
-                            if index > 0 { Divider().overlay(palette.border) }
-                            RequestCard(request: request, resolvedTitle: media.requestTitles[request.id])
-                                .task(id: request.id) { await media.resolveTitle(for: request) }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func discoverySection(_ title: String, type: SeerrMediaType) -> some View {
+        VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
+            SectionHeader(title)
+            if let failure = media.discoveryFailures[type] {
+                RequestFailure(message: failure) { await media.refreshSuggestions(for: type) }
+            }
+            if let titles = media.suggestions[type] {
+                if titles.isEmpty {
+                    Text("No suggestions available.")
+                        .font(Typeface.caption)
+                        .foregroundStyle(palette.textSecondary)
+                } else {
+                    ScrollView(.horizontal) {
+                        LazyHStack(alignment: .top, spacing: 12) {
+                            ForEach(titles) { result in
+                                Button { selection = result } label: {
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        MediaPoster(path: result.posterPath, width: 112, height: 168)
+                                        Text(result.title)
+                                            .font(Typeface.caption.weight(.semibold))
+                                            .foregroundStyle(palette.textPrimary)
+                                            .multilineTextAlignment(.leading)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
+                                    .frame(width: 112, alignment: .leading)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    .scrollIndicators(.hidden)
+                }
+            } else if media.discoveryFailures[type] == nil {
+                ProgressView("Loading suggestions…")
+            }
+        }
+    }
+}
+
+struct MediaRequestsView: View {
+    @Environment(MediaStore.self) private var media
+    @Environment(\.palette) private var palette
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: Metrics.cardSpacing) {
+                if !media.isSignedIn {
+                    EmptyState(title: "Seerr is disconnected", message: "Return to Media to sign in with Plex.")
+                } else {
+                    if let failure = media.requestsFailure {
+                        RequestFailure(message: failure) { await media.refreshRequests() }
+                    }
+                    if media.requests.isEmpty {
+                        if media.requestsFailure == nil {
+                            if media.hasLoadedRequests {
+                                EmptyState(title: "No requests yet", message: "Titles you request will appear here.")
+                            } else {
+                                ProgressView("Loading requests…")
+                            }
+                        }
+                    } else {
+                        Card(padding: 0) {
+                            LazyVStack(spacing: 0) {
+                                ForEach(Array(media.requests.enumerated()), id: \.element.id) { index, request in
+                                    if index > 0 { Divider().overlay(palette.border).padding(.horizontal, 16) }
+                                    RequestCard(request: request, resolvedTitle: media.requestTitles[request.id])
+                                        .task(id: request.id) { await media.resolveTitle(for: request) }
+                                }
+                            }
                         }
                     }
                 }
             }
+            .padding(.horizontal, Metrics.gutter)
+            .padding(.bottom, 28)
         }
+        .screenBackground()
+        .toolbar(.hidden, for: .navigationBar)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            HStack(spacing: 12) {
+                ScreenHeader(title: "Your requests", backTitle: "Media", onBack: { dismiss() })
+                if media.isSignedIn {
+                    Button {
+                        Task { await media.refreshRequests() }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("Refresh requests")
+                    .disabled(media.isLoadingRequests)
+                }
+            }
+            .padding(.horizontal, Metrics.gutter)
+            .padding(.bottom, 8)
+            .background(palette.canvas)
+        }
+        .task { await media.refreshRequests() }
+        .refreshable { await media.refreshRequests() }
     }
 }
 
@@ -347,7 +501,7 @@ private struct SearchResultCard: View {
     var body: some View {
         Card {
             HStack(alignment: .top, spacing: 12) {
-                poster
+                MediaPoster(path: result.posterPath, width: 56, height: 84)
                 VStack(alignment: .leading, spacing: 6) {
                     Text(result.title)
                         .font(Typeface.body.weight(.semibold))
@@ -376,10 +530,18 @@ private struct SearchResultCard: View {
         }
     }
 
-    private var poster: some View {
+}
+
+private struct MediaPoster: View {
+    @Environment(\.palette) private var palette
+    let path: String?
+    let width: CGFloat
+    let height: CGFloat
+
+    var body: some View {
         Group {
-            if let path = result.posterPath,
-               let url = URL(string: "https://image.tmdb.org/t/p/w185\(path)") {
+            if let path, path.hasPrefix("/"),
+               let url = URL(string: "https://image.tmdb.org/t/p/w342\(path)") {
                 AsyncImage(url: url) { image in
                     image.resizable().scaledToFill()
                 } placeholder: {
@@ -387,8 +549,9 @@ private struct SearchResultCard: View {
                 }
             } else { posterPlaceholder }
         }
-        .frame(width: 56, height: 84)
-        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .frame(width: width, height: height)
+        .clipShape(RoundedRectangle(cornerRadius: Metrics.innerCorner))
+        .accessibilityHidden(true)
     }
 
     private var posterPlaceholder: some View {
@@ -529,8 +692,12 @@ private struct MediaDetailView: View {
                 let seasons: SeerrSeasonSelection? = result.mediaType == .tv
                     ? (allSeasons ? .all : .selected(selectedSeasons.sorted()))
                     : nil
-                if await media.submit(result, seasons: seasons) { dismiss() }
-                else { message = media.failure ?? "The request could not be sent. Try again." }
+                if await media.submit(result, seasons: seasons) {
+                    dismiss()
+                    await media.refreshSuggestions(for: result.mediaType)
+                } else {
+                    message = media.failure ?? "The request could not be sent. Try again."
+                }
                 isRequesting = false
             }
         } label: {

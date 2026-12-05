@@ -116,13 +116,16 @@ public struct SeerrSearchResult: Decodable, Identifiable, Sendable, Equatable {
         case id, mediaType, title, name, overview, posterPath, releaseDate, firstAirDate, mediaInfo
     }
 
+    fileprivate static let discoveryMediaType = CodingUserInfoKey(rawValue: "seerr.discoveryMediaType")!
+
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(Int.self, forKey: .id)
-        guard let type = SeerrMediaType(rawValue: try container.decode(String.self, forKey: .mediaType)) else {
-            throw DecodingError.dataCorruptedError(forKey: .mediaType, in: container, debugDescription: "Unknown media type")
+        if let discoveryType = decoder.userInfo[Self.discoveryMediaType] as? SeerrMediaType {
+            mediaType = discoveryType
+        } else {
+            mediaType = try container.decode(SeerrMediaType.self, forKey: .mediaType)
         }
-        mediaType = type
         title = try container.decodeIfPresent(String.self, forKey: .title)
             ?? container.decodeIfPresent(String.self, forKey: .name)
             ?? "Unknown title"
@@ -243,6 +246,21 @@ public struct SeerrClient: Sendable {
             let payload = try JSONDecoder().decode(SearchPayload.self, from: data)
             return payload.results.filter { $0.mediaType == .movie || $0.mediaType == .tv }
         } catch { throw .malformedResponse(String(describing: error)) }
+    }
+
+    public func popular(_ mediaType: SeerrMediaType) async throws(SeerrFailure) -> [SeerrSearchResult] {
+        let path: String
+        switch mediaType {
+        case .movie: path = "discover/movies"
+        case .tv: path = "discover/tv"
+        case .person: throw .malformedResponse("People are not supported in discovery")
+        }
+
+        let data = try await get(path)
+        let decoder = JSONDecoder()
+        decoder.userInfo[SeerrSearchResult.discoveryMediaType] = mediaType
+        do { return try decoder.decode(SearchPayload.self, from: data).results }
+        catch { throw .malformedResponse(String(describing: error)) }
     }
 
     public func details(for result: SeerrSearchResult) async throws(SeerrFailure) -> SeerrMediaDetails {

@@ -152,7 +152,7 @@ If the user cancels authentication, submit nothing.
 Keep Mac actions direct. Do not add a Mac authentication requirement through this design change.
 
 Show the target and consequence on the existing workflow card or pull request detail.
-Use direct labels such as “Run Update”, “Cancel Update run”, and “Squash merge #128”.
+Use “Run” on every workflow row and include the workflow name in its accessibility label. Keep specific labels for cancellation and squash merge actions.
 Keep the selected pull request number attached to the merge action.
 Say that the merge starts the deployment workflow. Do not describe cancellation as a deployment.
 Do not imply that a biometric prompt exists when the device cannot evaluate the current authentication policy.

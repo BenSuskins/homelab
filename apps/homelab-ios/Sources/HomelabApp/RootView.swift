@@ -11,14 +11,24 @@ enum HealthDestination: Hashable {
     case logs(String?)
 }
 
+enum MediaDestination: Hashable {
+    case requests
+}
+
 @Observable @MainActor
 final class AppNavigation {
     var selectedTab: AppTab = .home
     var healthPath: [HealthDestination] = []
+    var mediaPath: [MediaDestination] = []
 
     func openHealth(_ destination: HealthDestination? = nil) {
         healthPath = destination.map { [$0] } ?? []
         selectedTab = .health
+    }
+
+    func openMediaRequests() {
+        mediaPath = [.requests]
+        selectedTab = .media
     }
 
     func openDeployments() {
@@ -147,7 +157,12 @@ private struct SignedInView: View {
                 }
             }
             Tab("Media", systemImage: "play.rectangle.on.rectangle", value: .media) {
-                NavigationStack { MediaView() }
+                NavigationStack(path: $navigation.mediaPath) {
+                    MediaView()
+                        .navigationDestination(for: MediaDestination.self) { _ in
+                            MediaRequestsView()
+                        }
+                }
             }
         }
         .toolbarBackground(

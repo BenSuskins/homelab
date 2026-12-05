@@ -218,7 +218,10 @@ struct HomeView: View {
 
     private var mediaPreview: some View {
         section("Media requests") {
-            Button { navigation.selectedTab = .media } label: {
+            Button {
+                if media.isSignedIn { navigation.openMediaRequests() }
+                else { navigation.selectedTab = .media }
+            } label: {
                 Card(padding: 0) {
                     HStack(spacing: 10) {
                         Image(systemName: "play.rectangle.on.rectangle")
@@ -331,7 +334,7 @@ struct WorkflowCard: View {
             Button {
                 Task { await state.trigger(row.workflow) }
             } label: {
-                Label(row.workflow == .update ? "Run Update" : "Run", systemImage: "play.fill")
+                Label("Run", systemImage: "play.fill")
                     .font(Typeface.footnote.weight(.semibold))
                     .labelStyle(.titleAndIcon)
                     .foregroundStyle(palette.accent)

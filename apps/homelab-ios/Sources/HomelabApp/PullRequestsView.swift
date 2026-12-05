@@ -111,12 +111,9 @@ struct PullRequestsView: View {
                     tint: palette.positive
                 )
             } else {
-                Card(padding: 0) {
-                    VStack(spacing: 0) {
-                        ForEach(Array(state.snapshot.pullRequests.enumerated()), id: \.element.id) { index, pullRequest in
-                            if index > 0 { Divider().overlay(palette.border) }
-                            PullRequestCard(pullRequest: pullRequest)
-                        }
+                VStack(spacing: Metrics.cardSpacing) {
+                    ForEach(state.snapshot.pullRequests) { pullRequest in
+                        PullRequestCard(pullRequest: pullRequest)
                     }
                 }
             }
@@ -134,48 +131,61 @@ private struct PullRequestCard: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        HStack(alignment: .center, spacing: 9) {
-            Image(systemName: symbol)
-                .font(Typeface.caption)
-                .foregroundStyle(tint)
-                .frame(width: 16)
-
-            NavigationLink {
-                PullRequestDetailScreen(pullRequest: pullRequest)
-            } label: {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(pullRequest.title)
-                        .font(Typeface.caption.weight(.medium))
-                        .foregroundStyle(palette.textPrimary)
-                        .multilineTextAlignment(.leading)
-                        .lineLimit(2)
-
-                    HStack(spacing: 5) {
-                        Text("#\(pullRequest.number)").monospacedDigit()
-                        Text(pullRequest.authorLogin).lineLimit(1)
-                        Text("·")
-                        Text(RelativeTime.ago(pullRequest.createdAt))
+        Card(padding: 16) {
+            VStack(alignment: .leading, spacing: 8) {
+                NavigationLink {
+                    PullRequestDetailScreen(pullRequest: pullRequest)
+                } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Image(systemName: symbol)
+                            .foregroundStyle(tint)
+                            .accessibilityHidden(true)
+                        Text(pullRequest.title)
+                            .font(Typeface.headline)
+                            .foregroundStyle(palette.textPrimary)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Image(systemName: "chevron.right")
+                            .font(Typeface.footnote.weight(.semibold))
+                            .foregroundStyle(palette.textTertiary)
+                            .accessibilityHidden(true)
                     }
-                    .font(Typeface.footnote)
-                    .foregroundStyle(palette.textTertiary)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
-                .frame(minHeight: 44, alignment: .leading)
-            }
-            .buttonStyle(.plain)
+                .buttonStyle(.plain)
 
-            Spacer(minLength: 4)
-
-            if state.isBusy(pullRequest: pullRequest.number) {
-                ProgressView().controlSize(.small).tint(palette.textSecondary)
-            } else if pullRequest.canMerge {
-                mergeButton
-            } else {
-                Pill(text: readinessLabel, tint: tint)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        metadata
+                        Spacer(minLength: 0)
+                        action
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        metadata
+                        action
+                    }
+                }
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .frame(minHeight: 64)
+    }
+
+    private var metadata: some View {
+        Text("#\(pullRequest.number) · \(pullRequest.authorLogin) · \(RelativeTime.ago(pullRequest.createdAt))")
+            .font(Typeface.footnote)
+            .foregroundStyle(palette.textSecondary)
+    }
+
+    @ViewBuilder
+    private var action: some View {
+        if state.isBusy(pullRequest: pullRequest.number) {
+            ProgressView().controlSize(.small).tint(palette.textSecondary)
+        } else if pullRequest.canMerge {
+            mergeButton
+        } else {
+            Pill(text: readinessLabel, tint: tint)
+        }
     }
 
     /// A button rather than a swipe action. The swipe was invisible — nothing

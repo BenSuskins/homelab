@@ -28,6 +28,32 @@ struct SeerrClientTests {
         #expect(URLComponents(url: requests[1].url!, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "query" })?.value == "Arrival & Dune")
     }
 
+    @Test("discovers popular movies and TV and uses the endpoint's type when the result omits it")
+    func discoversPopularTitles() async throws {
+        let transport = SeerrStubTransport(responses: [
+            .init(statusCode: 200, headers: [:], data: Data(#"{"results":[{"id":41,"title":"Arrival","posterPath":"/arrival.jpg","mediaInfo":{"requests":[{"status":2}]}}]}"#.utf8)),
+            .init(statusCode: 200, headers: [:], data: Data(#"{"results":[{"id":42,"name":"Severance","firstAirDate":"2022-02-18"}]}"#.utf8)),
+        ])
+        let client = SeerrClient(
+            baseURL: URL(string: "https://seerr.test")!,
+            transport: transport,
+            tokens: InMemoryTokenStore(token: "session")
+        )
+
+        let movies = try await client.popular(.movie)
+        let shows = try await client.popular(.tv)
+
+        #expect(movies.first?.mediaType == .movie)
+        #expect(movies.first?.posterPath == "/arrival.jpg")
+        #expect(movies.first?.hasRequest == true)
+        #expect(shows.first?.mediaType == .tv)
+        #expect(shows.first?.title == "Severance")
+        #expect(shows.first?.releaseDate == "2022-02-18")
+        let sent = await transport.requests
+        #expect(sent.map { $0.url?.path } == ["/api/v1/discover/movies", "/api/v1/discover/tv"])
+        #expect(sent.allSatisfy { $0.value(forHTTPHeaderField: "Cookie") == "connect.sid=session" })
+    }
+
     @Test("TV requests send the chosen seasons or all")
     func requestSelectedTVSeasons() async throws {
         let transport = SeerrStubTransport(responses: [
