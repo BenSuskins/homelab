@@ -1,12 +1,20 @@
 import HomelabCore
 import Observation
 import SwiftUI
+import UIKit
 
 @Observable @MainActor
 final class MediaStore {
     private let client: SeerrClient
     let isDemo: Bool
     private let plex: PlexPINClient
+    private let plexLibrary: PlexLibraryClient
+    private let plexTokens: any TokenStoring
+    private var plexToken: String?
+    private var arrivalLoad: UUID?
+    private(set) var arrivals: [PlexArrival]?
+    private(set) var arrivalsFailed = false
+    var hasPlexAccess: Bool { plexToken != nil }
     private(set) var isSignedIn = false
     private(set) var isLoading = false
     private(set) var results: [SeerrSearchResult] = []
@@ -18,10 +26,10 @@ final class MediaStore {
     private(set) var hasLoadedRequests = false
     private(set) var requestsFailure: String?
     private(set) var requests: [SeerrRequest] = []
-    private(set) var requestTitles: [Int: String] = [:]
+    private var requestDetails: [String: SeerrMediaDetails] = [:]
+    private var sessionID = UUID()
     private(set) var pinGrant: PlexPINGrant?
     private(set) var failure: String?
-    private var loadingRequestTitles: Set<Int> = []
     private var hasRestored = false
 
     init(isDemo: Bool = false) {
@@ -31,9 +39,12 @@ final class MediaStore {
         let clientIdentifier = preferences.string(forKey: identifierKey) ?? UUID().uuidString
         preferences.set(clientIdentifier, forKey: identifierKey)
         plex = PlexPINClient(clientIdentifier: clientIdentifier)
+        plexLibrary = PlexLibraryClient(clientIdentifier: clientIdentifier)
         #if targetEnvironment(simulator)
+        plexTokens = InMemoryTokenStore()
         let tokens = InMemoryTokenStore()
         #else
+        plexTokens = KeychainTokenStore(account: "plex-library")
         let tokens = KeychainTokenStore(account: "seerr-session")
         #endif
         client = isDemo ? SeerrClient(transport: DemoSeerrTransport(), tokens: InMemoryTokenStore(token: "demo")) : SeerrClient(tokens: tokens)
@@ -43,6 +54,9 @@ final class MediaStore {
         guard !hasRestored else { return }
         hasRestored = true
         isSignedIn = await client.hasSession()
+        if isSignedIn, !isDemo {
+            plexToken = await plexTokens.token()
+        }
         if isSignedIn { await refreshRequests() }
     }
 
@@ -62,6 +76,8 @@ final class MediaStore {
         do {
             try await client.login(plexToken: token)
             pinGrant = nil
+            try? await plexTokens.save(token)
+            plexToken = token
             isSignedIn = true
             await refreshRequests()
         } catch {
@@ -114,24 +130,49 @@ final class MediaStore {
         }
     }
 
-    func resolveTitle(for request: SeerrRequest) async {
-        guard requestTitles[request.id] == nil,
-              !loadingRequestTitles.contains(request.id),
-              let media = request.media,
-              media.title == nil,
-              media.name == nil,
-              let mediaType = media.mediaType,
-              let mediaId = media.tmdbId,
-              mediaType == .movie || mediaType == .tv else { return }
-
-        loadingRequestTitles.insert(request.id)
-        defer { loadingRequestTitles.remove(request.id) }
+    func refreshArrivals(onlyMissing: Bool = false) async {
+        guard let plexToken, isSignedIn, arrivalLoad == nil,
+              !onlyMissing || arrivals == nil else { return }
+        let load = UUID()
+        arrivalLoad = load
+        arrivalsFailed = false
+        defer { if arrivalLoad == load { arrivalLoad = nil } }
         do {
-            let details = try await client.details(for: mediaType, id: mediaId)
-            requestTitles[request.id] = details.title
+            let items = try await plexLibrary.recent(using: plexToken)
+            guard arrivalLoad == load, !Task.isCancelled else { return }
+            arrivals = items
         } catch {
-            handle(error)
+            guard arrivalLoad == load, !Task.isCancelled else { return }
+            arrivalsFailed = true
         }
+    }
+
+    func artwork(for arrival: PlexArrival) async -> UIImage? {
+        guard isSignedIn, let data = try? await plexLibrary.artwork(for: arrival),
+              isSignedIn, !Task.isCancelled else { return nil }
+        return UIImage(data: data)
+    }
+
+    func details(for request: SeerrRequest) async -> SeerrMediaDetails? {
+        guard let media = request.media, let type = media.mediaType,
+              let id = media.tmdbId, type == .movie || type == .tv else { return nil }
+        let key = "\(type.rawValue)-\(id)"
+        if let cached = requestDetails[key] { return cached }
+        let session = sessionID
+        do {
+            let value = try await client.details(for: type, id: id)
+            guard isSignedIn, session == sessionID, !Task.isCancelled else { return nil }
+            requestDetails[key] = value
+            return value
+        } catch {
+            return nil
+        }
+    }
+
+    func cachedDetails(for request: SeerrRequest) -> SeerrMediaDetails? {
+        guard let media = request.media, let type = media.mediaType,
+              let id = media.tmdbId else { return nil }
+        return requestDetails["\(type.rawValue)-\(id)"]
     }
 
     func submit(_ result: SeerrSearchResult, seasons: SeerrSeasonSelection? = nil) async -> Bool {
@@ -198,6 +239,7 @@ final class MediaStore {
         do {
             try await client.signOut()
             clearSessionContent()
+            try? await plexTokens.clear()
         } catch {
             handle(error)
         }
@@ -219,7 +261,12 @@ final class MediaStore {
         searchFailure = nil
         requests = []
         results = []
-        requestTitles = [:]
+        requestDetails = [:]
+        sessionID = UUID()
+        plexToken = nil
+        arrivals = nil
+        arrivalsFailed = false
+        arrivalLoad = nil
     }
 }
 
@@ -230,6 +277,7 @@ struct MediaView: View {
     @State private var query = ""
     @State private var selection: SeerrSearchResult?
     @State private var isShowingProfile = false
+    @State private var arrivalSelection: PlexArrival?
 
     var body: some View {
         ScrollView {
@@ -237,9 +285,10 @@ struct MediaView: View {
                 if media.isSignedIn {
                     searchField
                     if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        requestsLink
+                        if media.hasPlexAccess { arrivalsSection }
                         discoverySection("Popular movies", type: .movie)
                         discoverySection("Popular TV shows", type: .tv)
+                        requestsLink
                     } else if let failure = media.searchFailure {
                         RequestFailure(message: failure) { await media.search(query) }
                     } else {
@@ -284,12 +333,19 @@ struct MediaView: View {
         .task(id: media.isSignedIn) {
             await media.refreshSuggestions(onlyMissing: true)
         }
+        .task(id: media.hasPlexAccess) { await media.refreshArrivals(onlyMissing: true) }
         .refreshable {
             if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                async let arrivals: Void = media.refreshArrivals()
                 await media.refreshSuggestions()
+                await arrivals
             } else {
                 await media.search(query)
             }
+        }
+        .sheet(item: $arrivalSelection) { arrival in
+            NavigationStack { PlexArrivalDetails(arrival: arrival) }
+                .presentationDetents([.large])
         }
         .sheet(isPresented: $isShowingProfile) { ProfileView() }
         .sheet(item: $selection) { result in
@@ -400,6 +456,42 @@ struct MediaView: View {
         .buttonStyle(.plain)
     }
 
+    private var arrivalsSection: some View {
+        VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
+            SectionHeader("What’s New")
+            if media.arrivalsFailed {
+                RequestFailure(message: "Could not load recent additions from Plex.") {
+                    await media.refreshArrivals()
+                }
+            }
+            if let arrivals = media.arrivals {
+                if arrivals.isEmpty {
+                    Text("No recent additions.")
+                        .font(Typeface.caption)
+                        .foregroundStyle(palette.textSecondary)
+                } else {
+                    ScrollView(.horizontal) {
+                        LazyHStack(alignment: .top, spacing: 12) {
+                            ForEach(arrivals) { arrival in
+                                Button { arrivalSelection = arrival } label: {
+                                    PosterTile(title: arrival.item.grandparentTitle ?? arrival.item.title,
+                                               subtitle: arrival.episodeNumber) {
+                                        PlexPoster(arrival: arrival)
+                                    }
+                                    .frame(width: 112)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    .scrollIndicators(.hidden)
+                }
+            } else if !media.arrivalsFailed {
+                ProgressView("Loading recent additions…")
+            }
+        }
+    }
+
     private func discoverySection(_ title: String, type: SeerrMediaType) -> some View {
         VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
             SectionHeader(title) {
@@ -456,9 +548,7 @@ struct PopularMoviesView: View {
     @State private var selection: SeerrSearchResult?
 
     private var columns: [GridItem] {
-        textSize.isAccessibilitySize
-            ? [GridItem(.flexible())]
-            : [GridItem(.adaptive(minimum: 100, maximum: 170), spacing: 12)]
+        posterColumns(for: textSize)
     }
 
     var body: some View {
@@ -534,32 +624,120 @@ struct PopularMoviesView: View {
 }
 
 private struct MediaPosterTile: View {
-    @Environment(\.palette) private var palette
     let result: SeerrSearchResult
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        PosterTile(title: result.title) {
             MediaArtwork(path: result.posterPath, aspectRatio: 2.0 / 3)
+        }
+        .accessibilityLabel(result.title)
+    }
+}
+
+private struct PosterTile<Artwork: View>: View {
+    @Environment(\.palette) private var palette
+    let title: String
+    var subtitle: String? = nil
+    @ViewBuilder let artwork: () -> Artwork
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            artwork()
                 .fixedSize(horizontal: false, vertical: true)
-            Text(result.title)
+            Text(title)
                 .font(Typeface.caption.weight(.semibold))
                 .foregroundStyle(palette.textPrimary)
                 .multilineTextAlignment(.leading)
                 .lineLimit(2, reservesSpace: true)
-                .truncationMode(.tail)
                 .fixedSize(horizontal: false, vertical: true)
+            if let subtitle {
+                Text(subtitle)
+                    .font(Typeface.caption)
+                    .foregroundStyle(palette.textSecondary)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
         .contentShape(Rectangle())
-        .accessibilityLabel(result.title)
     }
+}
+
+private extension PlexArrival {
+    var episodeNumber: String? {
+        guard let season = item.parentIndex, let episode = item.index,
+              item.grandparentTitle != nil else { return nil }
+        return String(format: "S%02dE%02d", season, episode)
+    }
+}
+
+private struct PlexPoster: View {
+    @Environment(MediaStore.self) private var media
+    @Environment(\.palette) private var palette
+    @State private var image: UIImage?
+    let arrival: PlexArrival
+
+    var body: some View {
+        Rectangle()
+            .fill(palette.surfaceRaised)
+            .aspectRatio(2.0 / 3, contentMode: .fit)
+            .overlay {
+                if let image {
+                    Image(uiImage: image).resizable().scaledToFill()
+                } else {
+                    Image(systemName: "film").foregroundStyle(palette.textTertiary)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: Metrics.innerCorner))
+            .accessibilityHidden(true)
+            .task(id: arrival.id) { image = await media.artwork(for: arrival) }
+    }
+}
+
+private struct PlexArrivalDetails: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.palette) private var palette
+    let arrival: PlexArrival
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
+                PlexPoster(arrival: arrival).frame(width: 120)
+                Text(arrival.item.title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                if let series = arrival.item.grandparentTitle {
+                    Text([series, arrival.episodeNumber].compactMap { $0 }.joined(separator: " · "))
+                        .foregroundStyle(palette.textSecondary)
+                }
+                if let summary = arrival.item.summary, !summary.isEmpty {
+                    Text(summary).foregroundStyle(palette.textSecondary)
+                }
+                if let url = arrival.webURL {
+                    Link(destination: url) {
+                        Label("Open in Plex", systemImage: "arrow.up.right")
+                            .frame(minHeight: 44)
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(Metrics.gutter)
+        }
+        .screenBackground()
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+    }
+}
+
+private func posterColumns(for textSize: DynamicTypeSize) -> [GridItem] {
+    textSize.isAccessibilitySize
+        ? [GridItem(.flexible())]
+        : [GridItem(.adaptive(minimum: 100, maximum: 170), spacing: 12)]
 }
 
 struct MediaRequestsView: View {
     @Environment(MediaStore.self) private var media
     @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var textSize
+    @State private var selection: SeerrRequest?
 
     var body: some View {
         ScrollView {
@@ -579,13 +757,13 @@ struct MediaRequestsView: View {
                             }
                         }
                     } else {
-                        Card(padding: 0) {
-                            LazyVStack(spacing: 0) {
-                                ForEach(Array(media.requests.enumerated()), id: \.element.id) { index, request in
-                                    if index > 0 { Divider().overlay(palette.border).padding(.horizontal, 16) }
-                                    RequestCard(request: request, resolvedTitle: media.requestTitles[request.id])
-                                        .task(id: request.id) { await media.resolveTitle(for: request) }
+                        LazyVGrid(columns: posterColumns(for: textSize), alignment: .leading, spacing: 16) {
+                            ForEach(media.requests) { request in
+                                Button { selection = request } label: {
+                                    RequestPosterTile(request: request, details: media.cachedDetails(for: request))
                                 }
+                                .buttonStyle(.plain)
+                                .task(id: request.id) { _ = await media.details(for: request) }
                             }
                         }
                     }
@@ -614,8 +792,79 @@ struct MediaRequestsView: View {
             .padding(.bottom, 8)
             .background(palette.canvas)
         }
+        .sheet(item: $selection) { request in
+            NavigationStack { RequestDetailDestination(request: request) }
+                .presentationDetents([.large])
+        }
         .task { await media.refreshRequests() }
         .refreshable { await media.refreshRequests() }
+    }
+}
+
+private struct RequestDetailDestination: View {
+    @Environment(MediaStore.self) private var media
+    @Environment(\.dismiss) private var dismiss
+    let request: SeerrRequest
+
+    var body: some View {
+        if let id = request.media?.tmdbId, let type = request.media?.mediaType,
+           type == .movie || type == .tv {
+            let details = media.cachedDetails(for: request)
+            MediaDetailView(
+                result: SeerrSearchResult(id: id, mediaType: type,
+                    title: details?.title ?? request.media?.displayTitle ?? "Media request",
+                    overview: details?.overview, posterPath: details?.posterPath,
+                    releaseDate: details?.releaseDate, mediaStatus: request.media?.status, hasRequest: true),
+                media: media, request: request
+            )
+        } else {
+            VStack {
+                EmptyState(title: "Title details unavailable", message: "Seerr did not return a movie or TV title.")
+                RequestStatusRow(request: request)
+            }
+            .padding(Metrics.gutter)
+            .screenBackground()
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+        }
+    }
+}
+
+private struct RequestPosterTile: View {
+    @Environment(\.palette) private var palette
+    let request: SeerrRequest
+    let details: SeerrMediaDetails?
+
+    private var title: String { details?.title ?? request.media?.displayTitle ?? "Media request" }
+
+    private var badge: (symbol: String, label: String, tint: Color) {
+        let availability = SeerrMediaAvailability(rawValue: request.media?.status ?? 0)
+        switch availability {
+        case .available: return ("checkmark", "Available", palette.positive)
+        case .partlyAvailable: return ("circle.lefthalf.filled", "Partly available", palette.accent)
+        case .blocklisted, .deleted: return ("exclamationmark", "Needs attention", palette.negative)
+        default: break
+        }
+        switch request.status {
+        case 1: return ("clock", "Pending", palette.warning)
+        case 2, 5: return ("arrow.down", "In progress", palette.accent)
+        default: return ("exclamationmark", "Needs attention", palette.negative)
+        }
+    }
+
+    var body: some View {
+        PosterTile(title: title) {
+            MediaArtwork(path: details?.posterPath, aspectRatio: 2.0 / 3)
+                .overlay(alignment: .topTrailing) {
+                    Image(systemName: badge.symbol)
+                        .font(.caption.bold())
+                        .foregroundStyle(palette.canvas)
+                        .frame(width: 30, height: 30)
+                        .background(badge.tint, in: Circle())
+                        .padding(6)
+                }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title), \(badge.label)")
     }
 }
 
@@ -700,28 +949,20 @@ private struct MediaArtwork: View {
     }
 }
 
-private struct RequestCard: View {
+private struct RequestStatusRow: View {
     @Environment(\.palette) private var palette
     let request: SeerrRequest
-    let resolvedTitle: String?
 
     var body: some View {
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text(resolvedTitle ?? request.media?.displayTitle ?? "Media request")
-                    .font(Typeface.caption.weight(.semibold))
-                    .foregroundStyle(palette.textPrimary)
-                    .lineLimit(2)
-                HStack(spacing: 6) {
-                    Pill(text: requestStatus(request.status), tint: requestTint(request.status))
-                    Pill(text: availability(request.media?.status), tint: availabilityTint(request.media?.status))
-                }
-            }
-            Spacer(minLength: 0)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) { badges }
+            VStack(alignment: .leading, spacing: 6) { badges }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
-        .frame(minHeight: 64, alignment: .leading)
+    }
+
+    @ViewBuilder private var badges: some View {
+        Pill(text: requestStatus(request.status), tint: requestTint(request.status))
+        Pill(text: availability(request.media?.status), tint: availabilityTint(request.media?.status))
     }
 
     private func requestStatus(_ status: Int) -> String {
@@ -765,22 +1006,24 @@ private struct MediaDetailView: View {
 
     let result: SeerrSearchResult
     let media: MediaStore
+    var request: SeerrRequest? = nil
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
                 hero
+                if let request { RequestStatusRow(request: request) }
                 if let overview = details?.overview ?? result.overview, !overview.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         SectionHeader("Overview")
                         Text(overview).font(Typeface.body).foregroundStyle(palette.textSecondary)
                     }
                 }
-                if result.mediaType == .tv, let seasons = details?.seasons, !seasons.isEmpty {
+                if request == nil, result.mediaType == .tv, let seasons = details?.seasons, !seasons.isEmpty {
                     seasonPicker(seasons)
                 }
                 if let message { Text(message).font(Typeface.caption).foregroundStyle(palette.negative) }
-                requestButton
+                if request == nil { requestButton }
                 if let cast = details?.cast, !cast.isEmpty {
                     castSection(cast)
                 }

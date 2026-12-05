@@ -118,6 +118,19 @@ public struct SeerrSearchResult: Decodable, Identifiable, Sendable, Equatable {
 
     fileprivate static let discoveryMediaType = CodingUserInfoKey(rawValue: "seerr.discoveryMediaType")!
 
+    public init(id: Int, mediaType: SeerrMediaType, title: String, overview: String? = nil,
+                posterPath: String? = nil, releaseDate: String? = nil,
+                mediaStatus: Int? = nil, hasRequest: Bool = false) {
+        self.id = id
+        self.mediaType = mediaType
+        self.title = title
+        self.overview = overview
+        self.posterPath = posterPath
+        self.releaseDate = releaseDate
+        self.mediaStatus = mediaStatus
+        self.hasRequest = hasRequest
+    }
+
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(Int.self, forKey: .id)
