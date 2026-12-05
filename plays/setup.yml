@@ -51,6 +51,11 @@
             msg: "Shell setup failed"
       tags: [shell]
 
+    - name: SETUP - Provision the AI development environment
+      ansible.builtin.import_tasks: ../tasks/core/dev_environment.yml
+      when: "'ai' in group_names"
+      tags: [dev_environment]
+
     - name: SETUP - Check if the OS requires a reboot
       ansible.builtin.stat:
         path: /var/run/reboot-required
