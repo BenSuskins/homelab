@@ -19,12 +19,9 @@ struct DeploymentsView: View {
                                 .foregroundStyle(palette.textTertiary)
                         }
                     }
-                    Card(padding: 0) {
-                        VStack(spacing: 0) {
-                            ForEach(Array(state.snapshot.runRows.enumerated()), id: \.element.id) { index, row in
-                                if index > 0 { Divider().overlay(palette.border) }
-                                WorkflowCard(row: row)
-                            }
+                    VStack(spacing: Metrics.cardSpacing) {
+                        ForEach(state.snapshot.runRows) { row in
+                            WorkflowCard(row: row)
                         }
                     }
                 }

@@ -277,37 +277,55 @@ struct WorkflowCard: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        HStack(alignment: .center, spacing: 11) {
-            StatusDot(
-                colour: palette.color(for: row.status),
-                size: 8,
-                isPulsing: row.status.isActive
-            )
-
-            Link(destination: row.run?.url ?? state.repository.actionsURL) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(row.workflow.displayName)
-                        .font(Typeface.caption.weight(.semibold))
-                        .foregroundStyle(palette.textPrimary)
-                    Text(row.workflow.summary)
-                        .font(Typeface.footnote)
-                        .foregroundStyle(palette.textSecondary)
-                    Text(row.subtitle())
-                        .font(Typeface.footnote)
-                        .foregroundStyle(palette.textTertiary)
-                        .lineLimit(1)
+        Card(padding: 16) {
+            VStack(alignment: .leading, spacing: 8) {
+                Link(destination: row.run?.url ?? state.repository.actionsURL) {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        StatusDot(
+                            colour: palette.color(for: row.status),
+                            size: 8,
+                            isPulsing: row.status.isActive
+                        )
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(row.workflow.displayName)
+                                .font(Typeface.headline)
+                                .foregroundStyle(palette.textPrimary)
+                            Text(row.workflow.summary)
+                                .font(Typeface.caption)
+                                .foregroundStyle(palette.textSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        Image(systemName: "arrow.up.right")
+                            .font(Typeface.footnote.weight(.semibold))
+                            .foregroundStyle(palette.textTertiary)
+                            .accessibilityHidden(true)
+                    }
+                    .frame(minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
-                .frame(minHeight: 44, alignment: .leading)
+                .buttonStyle(.plain)
+
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        status
+                        Spacer(minLength: 0)
+                        control
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        status
+                        control
+                    }
+                }
             }
-            .buttonStyle(.plain)
-
-            Spacer(minLength: 8)
-
-            control
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .frame(minHeight: 64)
+    }
+
+    private var status: some View {
+        Text(row.subtitle())
+            .font(Typeface.footnote)
+            .foregroundStyle(palette.textSecondary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder
