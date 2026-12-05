@@ -1098,8 +1098,7 @@ private struct MediaDetailView: View {
     @State private var allSeasons = true
     @State private var isRequesting = false
     @State private var message: String?
-    @State private var showsManagement = false
-    @State private var requestWasRemoved = false
+    @State private var isManaging = false
 
     let result: SeerrSearchResult
     let media: MediaStore
@@ -1110,9 +1109,6 @@ private struct MediaDetailView: View {
             VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
                 hero
                 if let request { RequestStatusRow(request: request) }
-                if !media.isDemo, request != nil || details?.mediaInfo?.id != nil {
-                    Button("Manage title") { showsManagement = true }
-                }
                 if let overview = details?.overview ?? result.overview, !overview.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         SectionHeader("Overview")
@@ -1127,29 +1123,27 @@ private struct MediaDetailView: View {
                 if let cast = details?.cast, !cast.isEmpty {
                     castSection(cast)
                 }
+                if !media.isDemo, request != nil || details?.mediaInfo?.id != nil {
+                    MediaManagementSection(
+                        result: result, initialRequest: request, media: media,
+                        details: $details, busy: $isManaging
+                    ) {
+                        if request != nil { dismiss() }
+                    }
+                }
             }
             .padding(Metrics.gutter)
         }
         .navigationTitle(result.title)
         .navigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $showsManagement, onDismiss: {
-            if requestWasRemoved && request != nil {
-                dismiss()
-            } else {
-                Task { await loadDetails() }
-            }
-        }) {
-            NavigationStack {
-                MediaManagementView(result: result, initialRequest: request, media: media) {
-                    requestWasRemoved = true
-                }
-            }
-        }
+        .interactiveDismissDisabled(isManaging)
         .screenBackground()
         .task(id: result.id) { await loadDetails() }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Done") { dismiss() }.frame(minHeight: 44)
+                Button("Done") { dismiss() }
+                    .frame(minHeight: 44)
+                    .disabled(isManaging)
             }
         }
     }
@@ -1297,18 +1291,18 @@ private struct MediaDetailView: View {
     }
 }
 
-private struct MediaManagementView: View {
-    @Environment(\.dismiss) private var dismiss
+private struct MediaManagementSection: View {
+    @Environment(\.palette) private var palette
     let result: SeerrSearchResult
     let initialRequest: SeerrRequest?
     let media: MediaStore
+    @Binding var details: SeerrMediaDetails?
+    @Binding var busy: Bool
     let onRequestRemoved: () -> Void
 
     @State private var viewer: SeerrClient.Viewer?
-    @State private var details: SeerrMediaDetails?
     @State private var request: SeerrRequest?
     @State private var operation: Removal?
-    @State private var busy = false
     @State private var message: String?
 
     private enum Removal {
@@ -1338,62 +1332,70 @@ private struct MediaManagementView: View {
     private var isTV: Bool { result.mediaType == .tv }
 
     var body: some View {
-        Form {
-            if let message { Text(message).foregroundStyle(.secondary) }
-            if let viewer {
+        VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
+            if let viewer, hasActions(for: viewer) {
+                SectionHeader("Manage title")
                 if let request {
-                    Section("Request") {
-                        RequestStatusRow(request: request)
-                        if request.status == 1, canEdit(request, viewer: viewer) {
-                            NavigationLink("Edit Request") {
-                                MediaEditView(result: result, requestID: request.id, is4k: request.is4k == true, media: media)
-                            }
+                    if initialRequest == nil { RequestStatusRow(request: request) }
+                    if request.status == 1, canEdit(request, viewer: viewer) {
+                        NavigationLink("Edit Request") {
+                            editor(requestID: request.id, is4k: request.is4k == true)
                         }
-                        if viewer.canManageRequests || request.status == 1 && request.requestedBy?.id == viewer.id {
-                            Button("Delete Request", role: .destructive) { operation = .request(request.id) }
-                        }
+                        .frame(minHeight: 44)
+                    }
+                    if canDelete(request, viewer: viewer) {
+                        Button("Delete Request", role: .destructive) { operation = .request(request.id) }
+                            .tint(palette.negative)
+                            .frame(minHeight: 44)
                     }
                 }
-                if initialRequest == nil, let summaries = record?.requests, !summaries.isEmpty {
-                    Section("Requests") {
-                        ForEach(summaries.compactMap(\.id), id: \.self) { id in
-                            if id != request?.id {
-                                Button("Request #\(id)") { Task { await load(requestID: id) } }
-                            }
+                if initialRequest == nil, let summaries = record?.requests {
+                    ForEach(summaries.compactMap(\.id), id: \.self) { id in
+                        if id != request?.id {
+                            Button("Request #\(id)") { Task { await load(requestID: id) } }
+                                .frame(minHeight: 44)
                         }
                     }
                 }
                 if viewer.canManageRequests, let record, let id = record.id {
                     ForEach([false, true], id: \.self) { is4k in
                         if canManageCopy(record, is4k: is4k) {
-                            Section(is4k ? "4K copy" : "Standard copy") {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(is4k ? "4K copy" : "Standard copy")
+                                    .font(Typeface.caption)
+                                    .foregroundStyle(palette.textSecondary)
+                                    .accessibilityAddTraits(.isHeader)
                                 NavigationLink(isTV ? "Edit Quality and Seasons" : "Edit Quality") {
-                                    MediaEditView(
-                                        result: result, requestID: approvedRequestID(is4k: is4k),
-                                        is4k: is4k, media: media
-                                    )
+                                    editor(requestID: approvedRequestID(is4k: is4k), is4k: is4k)
                                 }
+                                .frame(minHeight: 44)
                                 if isLinked(record, is4k: is4k) {
                                     Button("Remove Title and Files", role: .destructive) { operation = .files(id, is4k) }
+                                        .tint(palette.negative)
+                                        .frame(minHeight: 44)
                                 }
                             }
                         }
                     }
                     if record.status != SeerrMediaAvailability.blocklisted.rawValue {
-                        Section("Seerr record") {
-                            Button("Clear Seerr Record", role: .destructive) { operation = .record(id) }
-                        }
+                        Button("Clear Seerr Record", role: .destructive) { operation = .record(id) }
+                            .tint(palette.negative)
+                            .frame(minHeight: 44)
                     }
                 }
             }
-            if busy { ProgressView() }
+            if let message {
+                Text(message).font(Typeface.caption).foregroundStyle(palette.negative)
+                Button("Reload Management") { Task { await load(requestID: request?.id ?? initialRequest?.id, refreshDetails: true) } }
+                    .frame(minHeight: 44)
+            }
+            if busy { ProgressView().accessibilityLabel("Loading title management") }
         }
+        .buttonStyle(.bordered)
         .disabled(busy)
-        .navigationTitle(details?.title ?? result.title)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() }.disabled(busy) } }
-        .task { await load(requestID: initialRequest?.id) }
-        .interactiveDismissDisabled(busy)
+        .task {
+            if viewer == nil { await load(requestID: initialRequest?.id) }
+        }
         .confirmationDialog(operation?.label ?? "", isPresented: Binding(
             get: { operation != nil },
             set: { if !$0 { operation = nil } }
@@ -1401,6 +1403,28 @@ private struct MediaManagementView: View {
             Button(action.label, role: .destructive) { Task { await remove(action) } }
         } message: { action in
             Text(action.explanation(title: details?.title ?? result.title, isTV: isTV))
+        }
+    }
+
+    private func hasActions(for viewer: SeerrClient.Viewer) -> Bool {
+        if let request, (request.status == 1 && canEdit(request, viewer: viewer)) || canDelete(request, viewer: viewer) {
+            return true
+        }
+        if initialRequest == nil, record?.requests?.contains(where: { $0.id != nil && $0.id != request?.id }) == true {
+            return true
+        }
+        guard viewer.canManageRequests, let record, record.id != nil else { return false }
+        return record.status != SeerrMediaAvailability.blocklisted.rawValue
+            || canManageCopy(record, is4k: false) || canManageCopy(record, is4k: true)
+    }
+
+    private func canDelete(_ request: SeerrRequest, viewer: SeerrClient.Viewer) -> Bool {
+        viewer.canManageRequests || request.status == 1 && request.requestedBy?.id == viewer.id
+    }
+
+    private func editor(requestID: Int?, is4k: Bool) -> some View {
+        MediaEditView(result: result, requestID: requestID, is4k: is4k, media: media) {
+            await load(requestID: request?.id, refreshDetails: true)
         }
     }
 
@@ -1423,14 +1447,14 @@ private struct MediaManagementView: View {
         return record.externalID(is4k: is4k) != nil || [3, 4, 5].contains(status ?? 0)
     }
 
-    private func load(requestID: Int?) async {
+    private func load(requestID: Int?, refreshDetails: Bool = false) async {
         guard !busy else { return }
         busy = true
         defer { busy = false }
         message = nil
         do {
             viewer = try await media.managementViewer()
-            details = try await media.details(for: result)
+            if refreshDetails { details = try await media.details(for: result) }
             if let requestID { request = try await media.request(id: requestID) }
         } catch {
             message = mediaManagementMessage(error)
@@ -1460,11 +1484,15 @@ private struct MediaManagementView: View {
                 }
                 try await media.removeFiles(id: id, is4k: is4k)
                 busy = false
-                await load(requestID: request?.id)
+                await load(requestID: request?.id, refreshDetails: true)
                 return
             }
-            onRequestRemoved()
-            dismiss()
+            request = nil
+            if initialRequest != nil {
+                onRequestRemoved()
+            } else {
+                details = try await media.details(for: result)
+            }
         } catch {
             message = mediaManagementMessage(error)
         }
@@ -1478,6 +1506,7 @@ private struct MediaEditView: View {
     let requestID: Int?
     let is4k: Bool
     let media: MediaStore
+    let onSave: () async -> Void
 
     @State private var editor: Editor?
     @State private var profiles: [SeerrClient.QualityProfile] = []
@@ -1633,6 +1662,7 @@ private struct MediaEditView: View {
                 let savedSeasons = Set((updated.seasons ?? []).map(\.seasonNumber))
                 if isTV, savedSeasons != selected {
                     editorAfterPartialSave(updated)
+                    await onSave()
                     return
                 }
             case .library(let client, let title):
@@ -1645,6 +1675,7 @@ private struct MediaEditView: View {
                 }
                 await media.refreshAfterMutation()
             }
+            await onSave()
             dismiss()
         } catch ArrFailure.changed {
             busy = false
