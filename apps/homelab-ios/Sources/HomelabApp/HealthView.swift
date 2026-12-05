@@ -1,18 +1,10 @@
 import HomelabCore
 import SwiftUI
 
-/// Laid out on the grammar in `docs/grafana-dashboard-style.md` — a status
-/// strip first, answering "is this thing OK right now" without interpretation,
-/// then topic sections, then the detail — so the phone reads like the
-/// dashboards it is a companion to.
-///
-/// What it stopped being is a snapshot. Every number on it is the last point of
-/// a line that is drawn directly underneath, over a window you choose, which is
-/// the difference between "memory is at 82%" and "memory has been climbing all
-/// afternoon".
 struct HealthView: View {
     @Environment(Session.self) private var session
     @Environment(\.palette) private var palette
+    @Environment(\.dynamicTypeSize) private var textSize
 
     @State private var isShowingProfile = false
 
@@ -39,28 +31,11 @@ struct HealthView: View {
                 }
                 section("Logs") {
                     NavigationLink(value: HealthDestination.logs(nil)) {
-                        Card(padding: 0) {
-                            HStack(spacing: 10) {
-                                Image(systemName: "doc.text.magnifyingglass")
-                                    .foregroundStyle(palette.accent)
-                                    .frame(width: 20)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("Search and filter logs")
-                                        .font(Typeface.caption.weight(.semibold))
-                                        .foregroundStyle(palette.textPrimary)
-                                    Text("All hosts · all services · 24 hours")
-                                        .font(Typeface.footnote)
-                                        .foregroundStyle(palette.textSecondary)
-                                }
-                                Spacer(minLength: 0)
-                                Image(systemName: "chevron.right")
-                                    .font(Typeface.footnote.weight(.semibold))
-                                    .foregroundStyle(palette.textTertiary)
-                            }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 12)
-                            .frame(minHeight: 52)
-                        }
+                        DashboardLinkLabel(
+                            title: "Search and filter logs",
+                            detail: "All hosts · all services · 24 hours",
+                            symbol: "doc.text.magnifyingglass"
+                        )
                     }
                     .buttonStyle(.plain)
                 }
@@ -105,68 +80,89 @@ struct HealthView: View {
     }
 
     private var rangePicker: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 2) {
             ForEach(MetricWindow.allCases) { window in
+                let selected = monitor.window == window
                 Button {
                     Task { await monitor.select(window) }
                 } label: {
                     Text(window.label)
-                        .font(Typeface.caption.weight(.medium))
-                        .foregroundStyle(monitor.window == window ? palette.textPrimary : palette.textSecondary)
+                        .font(Typeface.caption.weight(.semibold))
+                        .foregroundStyle(selected ? palette.accent : palette.textSecondary)
+                        .padding(.horizontal, 3)
                         .frame(minWidth: 44, minHeight: 44)
-                        .background {
-                            Capsule()
-                                .fill(monitor.window == window ? palette.surfaceRaised : .clear)
-                        }
-                        .overlay {
-                            Capsule()
-                                .strokeBorder(palette.border, lineWidth: Metrics.hairline)
-                        }
+                        .background(selected ? palette.accentMuted : .clear, in: Capsule())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(window.longLabel)
-                .accessibilityAddTraits(monitor.window == window ? .isSelected : [])
+                .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
+        .padding(4)
+        .background(palette.surface, in: Capsule())
     }
 
     @ViewBuilder
     private var readAge: some View {
         if monitor.isRefreshing {
-                ProgressView().controlSize(.mini).tint(palette.textTertiary)
-            } else if let refreshed = monitor.snapshot.lastRefreshedAt {
-                Text(RelativeTime.ago(refreshed))
-                    .font(Typeface.footnote)
-                    .foregroundStyle(palette.textTertiary)
+            ProgressView().controlSize(.mini).tint(palette.textTertiary)
+        } else if let refreshed = monitor.snapshot.lastRefreshedAt {
+            Text(RelativeTime.ago(refreshed))
+                .font(Typeface.footnote)
+                .foregroundStyle(palette.textSecondary)
         }
     }
 
+    @ViewBuilder
     private var statusStrip: some View {
-        LazyVGrid(
-            columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())],
-            spacing: 6
-        ) {
-            HealthOverviewMetric(
-                value: "\(monitor.snapshot.upCount)/\(monitor.snapshot.services.count)",
-                label: "Services up",
-                tint: monitor.snapshot.services.isEmpty ? nil : (monitor.snapshot.downCount == 0 ? palette.positive : palette.negative)
-            )
-            HealthOverviewMetric(
-                value: "\(monitor.snapshot.hosts.filter(\.isReporting).count)/\(monitor.snapshot.hosts.count)",
-                label: "Hosts reporting",
-                tint: monitor.snapshot.strainedHosts.isEmpty ? palette.positive : palette.warning
-            )
-            peakTile
+        if textSize.isAccessibilitySize {
+            VStack(spacing: 10) {
+                serviceTile
+                reportingTile
+                peakTile
+            }
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 10) {
+                    serviceTile.frame(minWidth: 100)
+                    reportingTile.frame(minWidth: 100)
+                    peakTile.frame(minWidth: 100)
+                }
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                    serviceTile
+                    reportingTile
+                    peakTile
+                }
+            }
         }
+    }
+
+    private var serviceTile: some View {
+        DashboardTile(
+            title: "Services up",
+            value: "\(monitor.snapshot.upCount)/\(monitor.snapshot.services.count)",
+            symbol: "square.stack.3d.up",
+            tint: monitor.snapshot.downCount > 0 ? palette.negative : palette.accent
+        )
+    }
+
+    private var reportingTile: some View {
+        DashboardTile(
+            title: "Hosts reporting",
+            value: "\(monitor.snapshot.hosts.filter(\.isReporting).count)/\(monitor.snapshot.hosts.count)",
+            symbol: "server.rack",
+            tint: monitor.snapshot.strainedHosts.isEmpty ? palette.inProgress : palette.warning
+        )
     }
 
     private var peakTile: some View {
         let peak = monitor.history.peak(.memory)
-
-        return HealthOverviewMetric(
+        let severity = peak.map { MetricKind.memory.severity(for: $0.value) } ?? .nominal
+        return DashboardTile(
+            title: "Peak memory",
             value: peak.map { MetricKind.memory.format($0.value) } ?? "—",
-            label: "Peak memory",
-            tint: peak.map { palette.color(for: MetricKind.memory.severity(for: $0.value)) }
+            symbol: "memorychip",
+            tint: severity == .nominal ? palette.accent : palette.color(for: severity)
         )
     }
 
@@ -176,7 +172,7 @@ struct HealthView: View {
         Card(padding: 0) {
             VStack(spacing: 0) {
                 ForEach(Array(monitor.snapshot.hosts.enumerated()), id: \.element.id) { index, host in
-                    if index > 0 { Divider().overlay(palette.border) }
+                    if index > 0 { Divider().overlay(palette.border).padding(.leading, 60).padding(.trailing, 16) }
                     NavigationLink(value: HealthDestination.host(host.host)) {
                         HostCard(host: host, history: monitor.history)
                     }
@@ -198,78 +194,68 @@ struct HealthView: View {
     }
 }
 
-private struct HealthOverviewMetric: View {
-    let value: String
-    let label: String
-    let tint: Color?
-
-    @Environment(\.palette) private var palette
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(value)
-                .font(Typeface.metric(18))
-                .foregroundStyle(tint ?? palette.textPrimary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-            Text(label)
-                .font(Typeface.footnote)
-                .foregroundStyle(palette.textSecondary)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, minHeight: 62, alignment: .leading)
-        .padding(.horizontal, 9)
-        .background(
-            RoundedRectangle(cornerRadius: Metrics.innerCorner, style: .continuous)
-                .fill(palette.surfaceRaised)
-        )
-        .accessibilityElement(children: .combine)
-    }
-}
-
-/// A compact host row. The full resource history lives on its own page.
 private struct HostCard: View {
     let host: HostHealth
     let history: HealthHistory
     @Environment(\.palette) private var palette
 
     var body: some View {
-        HStack(spacing: 10) {
-            StatusDot(colour: palette.color(for: host.severity), size: 7)
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 8) {
-                    Text(host.host)
-                        .font(Typeface.caption.weight(.semibold))
-                        .foregroundStyle(palette.textPrimary)
-                    Spacer(minLength: 2)
-                    Pill(
-                        text: statusLabel,
-                        tint: palette.color(for: host.severity)
-                    )
+        let tint = host.isReporting ? palette.color(for: host.severity) : palette.textTertiary
+        return HStack(alignment: .center, spacing: 12) {
+            DashboardIcon(symbol: "server.rack", tint: tint)
+            VStack(alignment: .leading, spacing: 6) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        name
+                        Spacer(minLength: 0)
+                        Pill(text: statusLabel, tint: tint)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        name
+                        Pill(text: statusLabel, tint: tint)
+                    }
                 }
-                HStack(spacing: 10) {
-                    Text("CPU \(host.reading(.cpu).map(MetricKind.cpu.format) ?? "—")")
-                    Text("Memory \(host.reading(.memory).map(MetricKind.memory.format) ?? "—")")
-                    Spacer(minLength: 0)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        readings
+                        Spacer(minLength: 0)
+                        trend
+                    }
+                    VStack(alignment: .leading, spacing: 5) {
+                        readings
+                        trend
+                    }
                 }
-                .font(Typeface.footnote.monospacedDigit())
-                .foregroundStyle(palette.textSecondary)
             }
-            Sparkline(
-                points: history.series(.cpu, host: host.host)?.points ?? [],
-                tint: palette.accent,
-                height: 22
-            )
-            .frame(width: 44, height: 22)
             Image(systemName: "chevron.right")
                 .font(Typeface.footnote.weight(.semibold))
                 .foregroundStyle(palette.textTertiary)
+                .accessibilityHidden(true)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .frame(minHeight: 66)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .frame(minHeight: 76)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
         .accessibilityHint("Shows host metrics and services")
+    }
+
+    private var name: some View {
+        Text(host.host)
+            .font(Typeface.headline)
+            .foregroundStyle(palette.textPrimary)
+    }
+
+    private var readings: some View {
+        Text("CPU \(host.reading(.cpu).map(MetricKind.cpu.format) ?? "—") · Memory \(host.reading(.memory).map(MetricKind.memory.format) ?? "—")")
+            .font(Typeface.footnote.monospacedDigit())
+            .foregroundStyle(palette.textSecondary)
+    }
+
+    private var trend: some View {
+        Sparkline(points: history.series(.cpu, host: host.host)?.points ?? [], tint: palette.accent, height: 18)
+            .frame(width: 44, height: 18)
+            .accessibilityLabel("CPU trend")
     }
 
     private var statusLabel: String {
