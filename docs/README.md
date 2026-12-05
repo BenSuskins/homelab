@@ -69,11 +69,21 @@ cd homelab
 # Update inventory and group_vars/ to match your hosts and domain
 vim inventory group_vars/all.yml
 
-# Provision base packages and Docker
+# Provision base packages, Rex Server, and Docker
 ansible-playbook plays/setup.yml --ask-vault-pass
 
 # Deploy all containers + generate Traefik/Gatus/Prometheus/Homepage configs
 ansible-playbook plays/deploy-containers.yml --ask-vault-pass
+```
+
+Setup installs Superlogical Rex on every inventory host, including Bumblebee.
+The personal server listens on a local systemd socket for the host's SSH user.
+The socket is available after logout and starts Rex on the first connection.
+
+Use the inventory's SSH user to connect from a client with Rex installed.
+
+```sh
+rex -S ssh://<user>@<host> ls
 ```
 
 Verify: visit the Homepage dashboard hostname configured in `group_vars/all.yml` — every container with `homepage: true` should appear.
@@ -84,7 +94,7 @@ All playbooks require the vault password (`--ask-vault-pass`). Hosts are Terrafo
 
 | Command | Purpose |
 |---------|---------|
-| `ansible-playbook plays/setup.yml --ask-vault-pass` | One-time host initialisation (base packages, Docker) |
+| `ansible-playbook plays/setup.yml --ask-vault-pass` | Host setup (base packages, Rex Server, Docker) |
 | `ansible-playbook plays/deploy-containers.yml --ask-vault-pass` | Deploy/refresh all containers |
 | `ansible-playbook plays/update.yml --ask-vault-pass` | Full update cycle (apt + containers + Traefik/Gatus/Homepage configs); runs on push to `main` |
 | `ansible-playbook plays/clean.yml --ask-vault-pass` | apt cache, journal logs, Docker prune |
