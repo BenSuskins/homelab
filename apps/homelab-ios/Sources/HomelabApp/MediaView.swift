@@ -205,6 +205,10 @@ final class MediaStore {
         try await client.services(for: type)
     }
 
+    func profiles(for type: SeerrMediaType, serverID: Int) async throws -> [SeerrClient.QualityProfile] {
+        try await client.profiles(for: type, serverID: serverID)
+    }
+
     func request(id: Int) async throws -> SeerrRequest {
         try await client.request(id: id)
     }
