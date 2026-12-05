@@ -88,6 +88,29 @@ rex -S ssh://<user>@<host> ls
 
 Verify: visit the Homepage dashboard hostname configured in `group_vars/all.yml` — every container with `homepage: true` should appear.
 
+### AI development environment
+
+Setup and the regular update playbook provision Git, GitHub CLI, Go, Bun, Codex,
+and Claude Code on the AI host and create `~/workspace` for the `ai` user.
+
+After the first run, add `/home/ai/.ssh/id_ed25519_github.pub` to your GitHub
+account's SSH keys. This dedicated key allows unattended Git operations.
+As `ai`, run `gh auth login --hostname github.com --git-protocol ssh` and skip
+the key upload prompt if you already added the public key. GitHub CLI discovers
+repositories owned by your signed-in account. The task clones missing repos over
+SSH, including accessible private repos, and preserves existing checkouts.
+
+Run just the AI development tasks with:
+
+```sh
+ansible-playbook plays/update.yml --limit ai --tags dev_environment --ask-vault-pass
+```
+
+In Rex mobile, add `ssh://ai@192.168.0.206` under **Settings → Remote Hosts**
+while connected to the LAN or a VPN that can reach it. Authorize your device's
+SSH public key in `/home/ai/.ssh/authorized_keys`. Open a new shell in
+`~/workspace` and complete `codex login` and Claude Code's `/login` on the host.
+
 ## Commands
 
 All playbooks require the vault password (`--ask-vault-pass`). Hosts are Terraform-provisioned with passwordless sudo via cloud-init, so `-K` is not needed.

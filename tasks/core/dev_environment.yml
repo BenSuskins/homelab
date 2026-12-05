@@ -1,0 +1,182 @@
+---
+- name: DEV - Install system development packages
+  ansible.builtin.apt:
+    name:
+      - build-essential
+      - ca-certificates
+      - curl
+      - gh
+      - git
+      - golang-go
+      - npm
+      - openssh-client
+      - ripgrep
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: DEV - Configure the SSH user's development environment
+  become: false
+  vars:
+    dev_home: "/home/{{ ansible_user }}"
+  environment:
+    PATH: "{{ dev_home }}/.local/bin:/usr/local/bin:/usr/bin:/bin"
+  block:
+    - name: DEV - Create the workspace
+      ansible.builtin.file:
+        path: "{{ dev_home }}/workspace"
+        state: directory
+        mode: "0700"
+
+    - name: DEV - Create the SSH directory
+      ansible.builtin.file:
+        path: "{{ dev_home }}/.ssh"
+        state: directory
+        mode: "0700"
+
+    - name: DEV - Generate the GitHub SSH key
+      ansible.builtin.command:
+        argv:
+          - ssh-keygen
+          - -t
+          - ed25519
+          - -N
+          - ""
+          - -C
+          - "{{ ansible_user }}@homelab-github"
+          - -f
+          - "{{ dev_home }}/.ssh/id_ed25519_github"
+        creates: "{{ dev_home }}/.ssh/id_ed25519_github"
+
+    - name: DEV - Trust GitHub's published Ed25519 host key
+      ansible.builtin.known_hosts:
+        path: "{{ dev_home }}/.ssh/known_hosts"
+        name: github.com
+        key: "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
+      when: not ansible_check_mode
+
+    - name: DEV - Configure the GitHub SSH identity
+      ansible.builtin.blockinfile:
+        path: "{{ dev_home }}/.ssh/config"
+        create: true
+        mode: "0600"
+        insertbefore: BOF
+        marker: "# {mark} ANSIBLE MANAGED GITHUB SSH"
+        block: |
+          Host github.com
+            IdentityFile ~/.ssh/id_ed25519_github
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+          Host *
+
+    - name: DEV - Add user executables to the Bash and Zsh startup paths
+      ansible.builtin.blockinfile:
+        path: "{{ dev_home }}/{{ item }}"
+        create: true
+        mode: "0644"
+        marker: "# {mark} ANSIBLE MANAGED DEVELOPMENT PATH"
+        block: |
+          case ":$PATH:" in
+            *":$HOME/.local/bin:"*) ;;
+            *) export PATH="$HOME/.local/bin:$PATH" ;;
+          esac
+      loop:
+        - .profile
+        - .bashrc
+        - .zshenv
+
+    - name: DEV - Install or update Codex and Bun
+      ansible.builtin.command:
+        argv:
+          - npm
+          - install
+          - --global
+          - --prefix
+          - "{{ dev_home }}/.local"
+          - "@openai/codex@latest"
+          - "bun@latest"
+      register: dev_npm_install
+      changed_when: "'up to date' not in dev_npm_install.stdout"
+
+    - name: DEV - Install Claude Code with its native updater
+      ansible.builtin.shell:
+        cmd: |
+          set -o pipefail
+          curl -fsSL https://claude.ai/install.sh | bash
+        executable: /bin/bash
+        creates: "{{ dev_home }}/.local/bin/claude"
+
+    - name: DEV - Verify development tools
+      ansible.builtin.command:
+        argv: "{{ item }}"
+      loop:
+        - [git, --version]
+        - [go, version]
+        - [bun, --version]
+        - [codex, --version]
+        - [claude, --version]
+      changed_when: false
+
+    - name: DEV - Discover and clone GitHub repositories
+      when: not ansible_check_mode
+      environment:
+        GH_PROMPT_DISABLED: "1"
+        GIT_TERMINAL_PROMPT: "0"
+      block:
+        - name: DEV - Check for a GitHub login
+          ansible.builtin.command:
+            argv: [gh, auth, status, --hostname, github.com]
+          register: dev_github_auth
+          changed_when: false
+          failed_when: dev_github_auth.rc not in [0, 1]
+          no_log: true
+
+        - name: DEV - Report when repository cloning needs GitHub authentication
+          ansible.builtin.debug:
+            msg: "Run gh auth login as {{ ansible_user }} on this host, then rerun the development task to clone repositories."
+          when: dev_github_auth.rc == 1
+
+        - name: DEV - Clone repositories owned by the authenticated GitHub account
+          when: dev_github_auth.rc == 0
+          block:
+            - name: DEV - Check GitHub SSH authentication
+              ansible.builtin.command:
+                argv: [ssh, -o, BatchMode=yes, -o, ConnectTimeout=10, -T, git@github.com]
+              register: dev_github_ssh
+              changed_when: false
+              failed_when: dev_github_ssh.rc not in [1, 255]
+
+            - name: DEV - Report when GitHub SSH needs setup
+              ansible.builtin.debug:
+                msg: >-
+                  Add {{ dev_home }}/.ssh/id_ed25519_github.pub to your GitHub account,
+                  verify ssh -T git@github.com as {{ ansible_user }}, and rerun the development task.
+                  SSH reported: {{ dev_github_ssh.stderr }}
+              when: "'successfully authenticated' not in dev_github_ssh.stderr"
+
+            - name: DEV - List owned GitHub repositories
+              ansible.builtin.command:
+                argv:
+                  - gh
+                  - api
+                  - --hostname
+                  - github.com
+                  - --paginate
+                  - "/user/repos?affiliation=owner&per_page=100"
+                  - --jq
+                  - ".[].full_name"
+              register: dev_github_repos
+              changed_when: false
+              when: "'successfully authenticated' in dev_github_ssh.stderr"
+
+            - name: DEV - Clone missing GitHub repositories into the workspace
+              ansible.builtin.command:
+                argv:
+                  - git
+                  - clone
+                  - "git@github.com:{{ item }}.git"
+                  - "{{ dev_home }}/workspace/{{ item | basename }}"
+                creates: "{{ dev_home }}/workspace/{{ item | basename }}"
+              environment:
+                GIT_SSH_COMMAND: "ssh -o BatchMode=yes -o ConnectTimeout=10"
+              loop: "{{ dev_github_repos.stdout_lines | default([]) }}"
