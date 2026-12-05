@@ -540,14 +540,19 @@ private struct MediaPosterTile: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             MediaArtwork(path: result.posterPath, aspectRatio: 2.0 / 3)
+                .fixedSize(horizontal: false, vertical: true)
             Text(result.title)
                 .font(Typeface.caption.weight(.semibold))
                 .foregroundStyle(palette.textPrimary)
                 .multilineTextAlignment(.leading)
+                .lineLimit(2, reservesSpace: true)
+                .truncationMode(.tail)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
         .contentShape(Rectangle())
+        .accessibilityLabel(result.title)
     }
 }
 

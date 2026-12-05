@@ -64,6 +64,96 @@ struct Card<Content: View>: View {
     }
 }
 
+struct DashboardTile: View {
+    @Environment(\.palette) private var palette
+
+    let title: String
+    let value: String
+    let symbol: String
+    let tint: Color
+    var detail: String? = nil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(alignment: .center, spacing: 6) {
+                DashboardIcon(symbol: symbol, tint: tint)
+                Spacer(minLength: 0)
+                Text(value)
+                    .font(.title2.weight(.bold).monospacedDigit())
+                    .foregroundStyle(palette.textPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+            }
+            Text(title)
+                .font(Typeface.headline)
+                .foregroundStyle(palette.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let detail {
+                Text(detail)
+                    .font(Typeface.caption)
+                    .foregroundStyle(palette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, minHeight: detail == nil ? 112 : 124, alignment: .topLeading)
+        .background {
+            RoundedRectangle(cornerRadius: Metrics.corner)
+                .fill(palette.surface)
+                .overlay {
+                    RoundedRectangle(cornerRadius: Metrics.corner)
+                        .fill(tint.opacity(0.10))
+                }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct DashboardIcon: View {
+    let symbol: String
+    let tint: Color
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(tint)
+            .frame(width: 32, height: 32)
+            .background(tint.opacity(0.14), in: Circle())
+            .accessibilityHidden(true)
+    }
+}
+
+struct DashboardLinkLabel: View {
+    @Environment(\.palette) private var palette
+
+    let title: String
+    let detail: String
+    let symbol: String
+
+    var body: some View {
+        Card(padding: 16) {
+            HStack(spacing: 12) {
+                DashboardIcon(symbol: symbol, tint: palette.accent)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title)
+                        .font(Typeface.headline)
+                        .foregroundStyle(palette.textPrimary)
+                    Text(detail)
+                        .font(Typeface.caption)
+                        .foregroundStyle(palette.textSecondary)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(Typeface.footnote.weight(.semibold))
+                    .foregroundStyle(palette.textTertiary)
+                    .accessibilityHidden(true)
+            }
+            .frame(minHeight: 44)
+        }
+    }
+}
+
 struct SectionHeader<Trailing: View>: View {
     @Environment(\.palette) private var palette
 

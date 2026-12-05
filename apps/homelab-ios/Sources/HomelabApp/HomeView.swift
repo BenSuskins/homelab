@@ -8,6 +8,7 @@ struct HomeView: View {
     @Environment(AppNavigation.self) private var navigation
     @Environment(MediaStore.self) private var media
     @Environment(\.palette) private var palette
+    @Environment(\.dynamicTypeSize) private var textSize
 
     @State private var isShowingProfile = false
 
@@ -17,15 +18,8 @@ struct HomeView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
                 if let alert { attention(alert) }
-                VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
-                    overview
-                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: Metrics.cardSpacing) {
-                        summaryTile("Hosts", value: "\(health.snapshot.hosts.filter(\.isReporting).count)/\(health.snapshot.hosts.count)", detail: health.snapshot.strainedHosts.isEmpty ? "healthy" : "\(health.snapshot.strainedHosts.count) need attention", action: { navigation.openHealth() })
-                        summaryTile("Services", value: "\(health.snapshot.upCount)/\(health.snapshot.services.count)", detail: health.snapshot.downCount == 0 ? "all up" : "\(health.snapshot.downCount) need attention", action: { navigation.openHealth() })
-                        summaryTile("Workflows", value: "\(state.snapshot.runRows.count)", detail: "\(state.snapshot.runRows.filter { $0.status.isActive }.count) active", action: { navigation.openDeployments() })
-                        summaryTile("Pull requests", value: "\(state.snapshot.pullRequests.count)", detail: "\(state.mergeablePullRequests.count) ready", action: { navigation.openDeployments() })
-                    }
-                }
+                overview
+                summaryGrid
                 VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
                     SectionHeader("Latest workflow") {
                         Button {
@@ -72,19 +66,51 @@ struct HomeView: View {
         .sheet(isPresented: $isShowingProfile) { ProfileView() }
     }
 
+    private var summaryGrid: some View {
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: textSize.isAccessibilitySize ? 1 : 2)
+        return LazyVGrid(columns: columns, spacing: 12) {
+            summaryTile(
+                "Hosts", value: "\(health.snapshot.hosts.filter(\.isReporting).count)/\(health.snapshot.hosts.count)",
+                detail: health.snapshot.strainedHosts.isEmpty ? "Healthy" : "\(health.snapshot.strainedHosts.count) need attention",
+                symbol: "server.rack", tint: palette.accent
+            ) { navigation.openHealth() }
+            summaryTile(
+                "Services", value: "\(health.snapshot.upCount)/\(health.snapshot.services.count)",
+                detail: health.snapshot.services.isEmpty ? "No readings" : (health.snapshot.downCount == 0 ? "All up" : "\(health.snapshot.downCount) need attention"),
+                symbol: "square.stack.3d.up", tint: palette.inProgress
+            ) { navigation.openHealth() }
+            summaryTile(
+                "Workflows", value: "\(state.snapshot.runRows.count)",
+                detail: "\(state.snapshot.runRows.filter { $0.status.isActive }.count) active",
+                symbol: "arrow.triangle.2.circlepath", tint: .orange
+            ) { navigation.openDeployments() }
+            summaryTile(
+                "Pull requests", value: "\(state.snapshot.pullRequests.count)",
+                detail: "\(state.mergeablePullRequests.count) ready",
+                symbol: "arrow.trianglehead.pull", tint: .pink
+            ) { navigation.openDeployments() }
+        }
+    }
+
     private var overview: some View {
         Card {
             VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 9) {
-                    StatusDot(colour: overviewTint, size: 9, isPulsing: state.snapshot.hasActiveRun)
-                    Text(overviewTitle).font(Typeface.body.weight(.semibold)).foregroundStyle(palette.textPrimary)
-                    Spacer()
+                HStack(spacing: 12) {
+                    DashboardIcon(symbol: "waveform.path.ecg", tint: overviewTint)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(overviewTitle)
+                            .font(Typeface.headline)
+                            .foregroundStyle(palette.textPrimary)
+                        if let refreshed = health.snapshot.lastRefreshedAt {
+                            Text("Updated \(RelativeTime.ago(refreshed))")
+                                .font(Typeface.caption)
+                                .foregroundStyle(palette.textSecondary)
+                        }
+                    }
+                    Spacer(minLength: 0)
                     if state.isRefreshing || health.isRefreshing { ProgressView().controlSize(.mini) }
                 }
-                if let refreshed = health.snapshot.lastRefreshedAt {
-                    Text("Updated \(RelativeTime.ago(refreshed))")
-                        .font(Typeface.footnote).foregroundStyle(palette.textTertiary)
-                }
+                .frame(minHeight: 44)
                 if let error = state.snapshot.errorMessage, state.actionFailure == nil {
                     RequestFailure(message: error) { await state.refresh() }
                 }
@@ -163,46 +189,32 @@ struct HomeView: View {
         }
     }
 
-    private func summaryTile(_ title: String, value: String, detail: String, action: @escaping () -> Void) -> some View {
+    private func summaryTile(
+        _ title: String, value: String, detail: String, symbol: String, tint: Color,
+        action: @escaping () -> Void
+    ) -> some View {
         Button(action: action) {
-            Card(padding: 10) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(value).font(Typeface.metric(20)).foregroundStyle(palette.textPrimary)
-                    Text("\(title) · \(detail)")
-                        .font(Typeface.footnote)
-                        .foregroundStyle(palette.textSecondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                }
-                .frame(maxWidth: .infinity, minHeight: 42, alignment: .leading)
-            }
+            DashboardTile(title: title, value: value, symbol: symbol, tint: tint, detail: detail)
         }
         .buttonStyle(.plain)
-        .accessibilityHint("Opens \(title.lowercased())")
     }
 
     private func latestWorkflow(_ row: RunRow) -> some View {
-        Card(padding: 12) {
-            HStack(spacing: 10) {
-                Image(systemName: row.presentation.symbolName)
-                    .font(Typeface.footnote.weight(.semibold))
-                    .foregroundStyle(palette.color(for: row.status))
-                    .frame(width: 20)
-                    .accessibilityHidden(true)
-
-                VStack(alignment: .leading, spacing: 2) {
+        let tint = palette.color(for: row.status)
+        return Card(padding: 16) {
+            HStack(spacing: 12) {
+                DashboardIcon(symbol: row.presentation.symbolName, tint: tint)
+                VStack(alignment: .leading, spacing: 4) {
                     Text(row.workflow.displayName)
-                        .font(Typeface.caption.weight(.semibold))
+                        .font(Typeface.headline)
                         .foregroundStyle(palette.textPrimary)
                     Text(compactSubtitle(for: row))
-                        .font(Typeface.footnote)
+                        .font(Typeface.caption)
                         .foregroundStyle(palette.textSecondary)
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-
                 Spacer(minLength: 6)
-
-                Pill(text: row.presentation.label.capitalized, tint: palette.color(for: row.status))
+                Pill(text: row.presentation.label.capitalized, tint: tint)
             }
             .frame(minHeight: 44)
         }
@@ -222,29 +234,7 @@ struct HomeView: View {
                 if media.isSignedIn { navigation.openMediaRequests() }
                 else { navigation.selectedTab = .media }
             } label: {
-                Card(padding: 0) {
-                    HStack(spacing: 10) {
-                        Image(systemName: "play.rectangle.on.rectangle")
-                            .font(Typeface.body)
-                            .foregroundStyle(palette.accent)
-                            .frame(width: 20)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(mediaSummary)
-                                .font(Typeface.caption.weight(.semibold))
-                                .foregroundStyle(palette.textPrimary)
-                            Text(mediaDetail)
-                                .font(Typeface.footnote)
-                                .foregroundStyle(palette.textSecondary)
-                        }
-                        Spacer(minLength: 0)
-                        Image(systemName: "chevron.right")
-                            .font(Typeface.footnote.weight(.semibold))
-                            .foregroundStyle(palette.textTertiary)
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 12)
-                    .frame(minHeight: 52)
-                }
+                DashboardLinkLabel(title: mediaSummary, detail: mediaDetail, symbol: "play.rectangle.on.rectangle")
             }
             .buttonStyle(.plain)
         }

@@ -27,7 +27,7 @@ struct LogDetailView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
+                VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
                     heading
                     message
                     if !record.fields.isEmpty { fields }
@@ -35,6 +35,7 @@ struct LogDetailView: View {
                     raw
                 }
                 .padding(.horizontal, Metrics.gutter)
+                .padding(.top, 8)
                 .padding(.bottom, 32)
             }
             .scrollIndicators(.hidden)
@@ -82,7 +83,7 @@ struct LogDetailView: View {
     // MARK: Status
 
     private var heading: some View {
-        Card {
+        Card(padding: 16) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 6) {
                     Pill(text: record.level.label, tint: tint)
@@ -116,18 +117,9 @@ struct LogDetailView: View {
                     .buttonStyle(.plain)
                 }
 
-                HStack(spacing: 14) {
-                    Reading(label: "Host", value: entry.host)
-                    Reading(label: "Written", value: LogTime.clock(entry.writtenAt))
-                    // Only worth the space when the two disagree: when they do,
-                    // the gap between them is the ingest lag.
-                    if record.timestamp != nil {
-                        Reading(
-                            label: "Ingested",
-                            value: LogTime.clock(entry.timestamp),
-                            tint: palette.textSecondary
-                        )
-                    }
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .top, spacing: 14) { timestamps }
+                    VStack(alignment: .leading, spacing: 10) { timestamps }
                 }
 
                 Text(LogTime.stamp(entry.writtenAt))
@@ -137,11 +129,20 @@ struct LogDetailView: View {
         }
     }
 
+    @ViewBuilder
+    private var timestamps: some View {
+        Reading(label: "Host", value: entry.host)
+        Reading(label: "Written", value: LogTime.clock(entry.writtenAt))
+        if record.timestamp != nil {
+            Reading(label: "Ingested", value: LogTime.clock(entry.timestamp), tint: palette.textSecondary)
+        }
+    }
+
     // MARK: Body
 
     private var message: some View {
-        Card {
-            VStack(alignment: .leading, spacing: 6) {
+        Card(padding: 16) {
+            VStack(alignment: .leading, spacing: 10) {
                 SectionHeader("Message")
                 Text(record.message)
                     .font(Typeface.mono)
@@ -154,8 +155,8 @@ struct LogDetailView: View {
     }
 
     private var fields: some View {
-        Card {
-            VStack(alignment: .leading, spacing: 6) {
+        Card(padding: 16) {
+            VStack(alignment: .leading, spacing: 10) {
                 SectionHeader("Fields") {
                     Text("\(record.fields.count)")
                         .font(Typeface.footnote)
@@ -167,8 +168,8 @@ struct LogDetailView: View {
     }
 
     private var labels: some View {
-        Card {
-            VStack(alignment: .leading, spacing: 6) {
+        Card(padding: 16) {
+            VStack(alignment: .leading, spacing: 10) {
                 SectionHeader("Stream labels")
                 KeyValueTable(
                     pairs: entry.labels
@@ -182,7 +183,7 @@ struct LogDetailView: View {
     /// Collapsed, because the whole point of the screen above it is that you
     /// should not have to read this. Open when the parse looks wrong.
     private var raw: some View {
-        Card {
+        Card(padding: 16) {
             VStack(alignment: .leading, spacing: 8) {
                 Button {
                     withAnimation(.easeInOut(duration: 0.15)) { isShowingRaw.toggle() }
@@ -231,7 +232,7 @@ private struct KeyValueTable: View {
             ForEach(pairs) { pair in
                 GridRow {
                     Text(pair.key)
-                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        .font(Typeface.monoSmall.weight(.semibold))
                         .foregroundStyle(palette.textTertiary)
                         .gridColumnAlignment(.leading)
 
