@@ -295,3 +295,136 @@ private actor SeerrStubTransport: SeerrHTTPTransport {
         return responses.removeFirst()
     }
 }
+
+@Suite("Seerr management")
+struct SeerrManagementTests {
+    @Test("paginates all requests for managers")
+    func allRequests() async throws {
+        let transport = SeerrStubTransport(responses: [
+            .init(statusCode: 200, headers: [:], data: Data(#"{"id":7,"permissions":16}"#.utf8)),
+            .init(statusCode: 200, headers: [:], data: Data(#"{"pageInfo":{"results":101},"results":[{"id":101,"status":2}]}"#.utf8)),
+        ])
+        let client = SeerrClient(transport: transport, tokens: InMemoryTokenStore(token: "session"))
+        let viewer = try await client.viewer()
+        let page = try await client.requestPage(viewer: viewer, all: true, offset: 100)
+        #expect(page.results.map(\.id) == [101])
+        #expect(page.pageInfo?.results == 101)
+        let sent = await transport.requests
+        let query = URLComponents(url: try #require(sent.last?.url), resolvingAgainstBaseURL: false)?.queryItems
+        #expect(query?.contains(URLQueryItem(name: "skip", value: "100")) == true)
+        #expect(query?.contains(where: { $0.name == "requestedBy" }) == false)
+    }
+
+    @Test("rejects all requests without manager permission")
+    func allRequestsPermission() async throws {
+        let transport = SeerrStubTransport(responses: [
+            .init(statusCode: 200, headers: [:], data: Data(#"{"id":7,"permissions":4}"#.utf8)),
+        ])
+        let client = SeerrClient(transport: transport, tokens: InMemoryTokenStore(token: "session"))
+        let viewer = try await client.viewer()
+        do {
+            _ = try await client.requestPage(viewer: viewer, all: true)
+            Issue.record("Expected manager permission to be required")
+        } catch SeerrFailure.rejected(status: 403, message: _) {
+            #expect(await transport.requests.count == 1)
+        }
+    }
+
+    @Test("edits a pending TV request while retaining its service settings")
+    func updateRequest() async throws {
+        let fixture = Data(#"{"id":7,"status":1,"type":"tv","serverId":0,"profileId":3,"rootFolder":"/tv","languageProfileId":2,"tags":[4],"seasons":[{"seasonNumber":1}]}"#.utf8)
+        let request = try JSONDecoder().decode(SeerrRequest.self, from: fixture)
+        let transport = SeerrStubTransport(responses: [.init(statusCode: 200, headers: [:], data: fixture)])
+        let client = SeerrClient(transport: transport, tokens: InMemoryTokenStore(token: "session"))
+        _ = try await client.updateRequest(request, profileID: 5, seasons: [1, 2])
+        let sent = await transport.requests
+        #expect(sent.first?.httpMethod == "PUT")
+        #expect(sent.first?.url?.path == "/api/v1/request/7")
+        let data = try #require(sent.first?.httpBody)
+        let body = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(body["serverId"] as? Int == 0)
+        #expect(body["rootFolder"] as? String == "/tv")
+        #expect(body["languageProfileId"] as? Int == 2)
+        #expect(body["tags"] as? [Int] == [4])
+        #expect(body["profileId"] as? Int == 5)
+        #expect(body["seasons"] as? [Int] == [1, 2])
+    }
+
+    @Test("uses distinct endpoints for request, record and file removal")
+    func removalEndpoints() async throws {
+        let transport = SeerrStubTransport(responses: Array(repeating: .init(statusCode: 204, headers: [:], data: Data()), count: 4))
+        let client = SeerrClient(transport: transport, tokens: InMemoryTokenStore(token: "session"))
+        try await client.deleteRequest(id: 9)
+        try await client.clearMediaRecord(id: 12)
+        try await client.removeMediaFiles(id: 13, is4k: true)
+        try await client.removeMediaFiles(id: 14, is4k: false)
+        let sent = await transport.requests
+        #expect(sent.map(\.httpMethod) == Array(repeating: "DELETE", count: 4))
+        #expect(sent.compactMap { $0.url?.path } == [
+            "/api/v1/request/9", "/api/v1/media/12", "/api/v1/media/13/file", "/api/v1/media/14/file",
+        ])
+        #expect(sent[2].url?.query == "is4k=true")
+        #expect(sent[3].url?.query == "is4k=false")
+    }
+
+    @Test("preserves the session when Seerr denies request deletion")
+    func deniedDeletion() async throws {
+        let transport = SeerrStubTransport(responses: [
+            .init(statusCode: 401, headers: [:], data: Data(#"{"message":"You do not have permission to delete this request."}"#.utf8)),
+        ])
+        let tokens = InMemoryTokenStore(token: "session")
+        let client = SeerrClient(transport: transport, tokens: tokens)
+        do {
+            try await client.deleteRequest(id: 10)
+            Issue.record("Expected Seerr to deny deletion")
+        } catch {
+            #expect(error == .rejected(status: 401, message: "You do not have permission to delete this request."))
+        }
+        #expect(await tokens.token() == "session")
+    }
+
+    @Test("preserves Sonarr fields and searches the newly monitored season")
+    func saveSonarrSeasons() async throws {
+        let fixture = Data(#"{"id":5,"tvdbId":23,"qualityProfileId":3,"path":"/tv/Example","seasons":[{"seasonNumber":1,"monitored":true},{"seasonNumber":2,"monitored":false}]}"#.utf8)
+        let transport = SeerrStubTransport(responses: [
+            .init(statusCode: 200, headers: [:], data: fixture),
+            .init(statusCode: 200, headers: [:], data: fixture),
+            .init(statusCode: 400, headers: [:], data: Data()),
+            .init(statusCode: 201, headers: [:], data: Data()),
+        ])
+        let title = try JSONDecoder().decode(ArrClient.Title.self, from: fixture)
+        let client = try ArrClient(kind: .sonarr, url: "https://sonarr.test/sonarr", apiKey: "fixture", transport: transport)
+        let searches = try await client.save(title, profileID: 3, monitored: [2])
+        #expect(searches == [.season(series: 5, season: 2)])
+        let search = try #require(searches.first)
+        do {
+            try await client.search(search)
+            Issue.record("Expected Sonarr to reject the first search")
+        } catch ArrFailure.http(400) {
+            try await client.search(search)
+        }
+        let sent = await transport.requests
+        #expect(sent.compactMap { $0.url?.path } == [
+            "/sonarr/api/v3/series/5", "/sonarr/api/v3/series/5", "/sonarr/api/v3/command", "/sonarr/api/v3/command",
+        ])
+        let body = try #require(JSONSerialization.jsonObject(with: try #require(sent[1].httpBody)) as? [String: Any])
+        #expect(body["path"] as? String == "/tv/Example")
+        let seasons = try #require(body["seasons"] as? [[String: Any]])
+        #expect(seasons.map { $0["monitored"] as? Bool } == [false, true])
+    }
+
+    @Test("rejects a mismatched catalog ID before editing a Radarr movie")
+    func validatesRadarrIdentity() async throws {
+        let transport = SeerrStubTransport(responses: [
+            .init(statusCode: 200, headers: [:], data: Data(#"{"id":5,"tmdbId":22,"qualityProfileId":3}"#.utf8)),
+        ])
+        let client = try ArrClient(kind: .radarr, url: "https://radarr.test", apiKey: "fixture", transport: transport)
+        do {
+            _ = try await client.title(externalID: 5, catalogID: 23)
+            Issue.record("Expected a mismatched movie to be rejected")
+        } catch ArrFailure.titleUnavailable {
+            let sent = await transport.requests
+            #expect(sent.compactMap(\.httpMethod) == ["GET"])
+        }
+    }
+}
