@@ -106,11 +106,11 @@ struct HealthWidgetView: View {
                 Text("No reading")
                     .font(.system(size: 13))
                     .foregroundStyle(palette.textSecondary)
-                Text("Open the app on the tailnet")
+                Text(entry.snapshot.serviceReadIssue?.message ?? "Open the app on the tailnet")
                     .font(.system(size: 10))
                     .foregroundStyle(palette.textTertiary)
             } else {
-                Text("\(entry.snapshot.upCount)/\(entry.snapshot.services.count)")
+                Text(entry.snapshot.serviceCountLabel)
                     .font(.system(size: 26, weight: .semibold).monospacedDigit())
                     .foregroundStyle(palette.textPrimary)
                 Text(isHealthy ? "all up" : (hasReading ? "\(entry.snapshot.downCount) down" : "No reading"))
@@ -140,13 +140,13 @@ struct HealthWidgetView: View {
             HStack(alignment: .top, spacing: 14) {
                 VStack(alignment: .leading, spacing: 2) {
                     if hasReading {
-                        Text("\(entry.snapshot.upCount)/\(entry.snapshot.services.count)")
+                        Text(entry.snapshot.serviceCountLabel)
                             .font(.system(size: 26, weight: .semibold).monospacedDigit())
                             .foregroundStyle(palette.textPrimary)
                     } else {
                         VStack(alignment: .leading, spacing: 3) {
                             Text("No reading").font(.headline).foregroundStyle(palette.textSecondary)
-                            Text("Open the app on the tailnet").font(.caption2).foregroundStyle(palette.textSecondary)
+                            Text(entry.snapshot.serviceReadIssue?.message ?? "Open the app on the tailnet").font(.caption2).foregroundStyle(palette.textSecondary)
                         }
                     }
                     Text(isHealthy ? "all up" : (hasReading ? "\(entry.snapshot.downCount) down" : ""))

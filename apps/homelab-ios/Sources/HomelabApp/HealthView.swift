@@ -20,13 +20,18 @@ struct HealthView: View {
                         OffTailnetNotice(detail: "Showing the last successful reading")
                     }
                 }
+                if !monitor.snapshot.isEmpty { statusStrip }
+                if let issue = monitor.snapshot.serviceReadIssue {
+                    Label(issue.message, systemImage: "exclamationmark.circle")
+                        .font(Typeface.caption)
+                        .foregroundStyle(palette.textSecondary)
+                }
                 if monitor.snapshot.isEmpty {
                     if monitor.isRefreshing { ProgressView("Loading health…") }
-                    else if monitor.failure == nil {
+                    else if monitor.failure == nil && monitor.snapshot.serviceReadIssue == nil {
                         EmptyState(title: "No health data", message: "Prometheus reports no hosts or services.")
                     }
                 } else {
-                    statusStrip
                     section("Hosts") { hosts }
                 }
                 section("Logs") {
@@ -139,8 +144,8 @@ struct HealthView: View {
 
     private var serviceTile: some View {
         DashboardTile(
-            title: "Services up",
-            value: "\(monitor.snapshot.upCount)/\(monitor.snapshot.services.count)",
+            title: monitor.snapshot.services.isEmpty ? "Services unavailable" : "Services up",
+            value: monitor.snapshot.serviceCountLabel,
             symbol: "square.stack.3d.up",
             tint: monitor.snapshot.downCount > 0 ? palette.negative : palette.accent
         )
@@ -302,7 +307,11 @@ struct HostDetailView: View {
                     }
                     VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
                         SectionHeader("Services")
-                        ServiceGroupCard(host: hostName, services: hostServices)
+                        if let issue = monitor.snapshot.serviceReadIssue {
+                            EmptyState(title: "Service readings unavailable", message: issue.message)
+                        } else {
+                            ServiceGroupCard(host: hostName, services: hostServices)
+                        }
                     }
                 } else {
                     EmptyState(title: "Host unavailable", message: "No current health data is available for \(hostName).")
@@ -366,24 +375,30 @@ private struct ResourceMetricTile: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        Card(padding: 16) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(kind.title)
-                    .font(Typeface.headline)
-                    .foregroundStyle(palette.textPrimary)
-                Text(value.map(kind.format) ?? "—")
-                    .font(.title2.weight(.bold).monospacedDigit())
-                    .foregroundStyle(value.map { palette.color(for: kind.severity(for: $0)) } ?? palette.textTertiary)
-                if points.count > 1 {
-                    Sparkline(points: points, tint: palette.accent, height: 30)
-                        .accessibilityLabel("\(kind.title) trend")
-                } else {
-                    Text("No history for this range")
-                        .font(Typeface.footnote)
-                        .foregroundStyle(palette.textSecondary)
-                }
-            }
-            .frame(minHeight: 96, alignment: .topLeading)
+        let severity = value.map(kind.severity(for:)) ?? .nominal
+        let tint = severity == .nominal ? metricTint : palette.color(for: severity)
+        return DashboardTile(
+            title: kind.title,
+            value: value.map(kind.format) ?? "—",
+            symbol: symbol,
+            tint: tint,
+            trend: points
+        )
+    }
+
+    private var symbol: String {
+        switch kind {
+        case .cpu: "cpu"
+        case .memory: "memorychip"
+        case .disk: "internaldrive"
+        case .load: "waveform.path.ecg"
+        }
+    }
+
+    private var metricTint: Color {
+        switch kind {
+        case .cpu, .disk: palette.accent
+        case .memory, .load: palette.inProgress
         }
     }
 }
