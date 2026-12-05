@@ -12,7 +12,7 @@ enum HealthDestination: Hashable {
 }
 
 enum MediaDestination: Hashable {
-    case requests
+    case requests, popularMovies
 }
 
 @Observable @MainActor
@@ -159,8 +159,11 @@ private struct SignedInView: View {
             Tab("Media", systemImage: "play.rectangle.on.rectangle", value: .media) {
                 NavigationStack(path: $navigation.mediaPath) {
                     MediaView()
-                        .navigationDestination(for: MediaDestination.self) { _ in
-                            MediaRequestsView()
+                        .navigationDestination(for: MediaDestination.self) { destination in
+                            switch destination {
+                            case .requests: MediaRequestsView()
+                            case .popularMovies: PopularMoviesView()
+                            }
                         }
                 }
             }

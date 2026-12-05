@@ -31,7 +31,7 @@ struct SeerrClientTests {
     @Test("discovers popular movies and TV and uses the endpoint's type when the result omits it")
     func discoversPopularTitles() async throws {
         let transport = SeerrStubTransport(responses: [
-            .init(statusCode: 200, headers: [:], data: Data(#"{"results":[{"id":41,"title":"Arrival","posterPath":"/arrival.jpg","mediaInfo":{"requests":[{"status":2}]}}]}"#.utf8)),
+            .init(statusCode: 200, headers: [:], data: Data(#"{"totalPages":4,"results":[{"id":41,"title":"Arrival","posterPath":"/arrival.jpg","mediaInfo":{"requests":[{"status":2}]}}]}"#.utf8)),
             .init(statusCode: 200, headers: [:], data: Data(#"{"results":[{"id":42,"name":"Severance","firstAirDate":"2022-02-18"}]}"#.utf8)),
         ])
         let client = SeerrClient(
@@ -40,9 +40,11 @@ struct SeerrClientTests {
             tokens: InMemoryTokenStore(token: "session")
         )
 
-        let movies = try await client.popular(.movie)
+        let moviePage = try await client.popularPage(.movie, page: 2)
+        let movies = moviePage.results
         let shows = try await client.popular(.tv)
 
+        #expect(moviePage.totalPages == 4)
         #expect(movies.first?.mediaType == .movie)
         #expect(movies.first?.posterPath == "/arrival.jpg")
         #expect(movies.first?.hasRequest == true)
@@ -51,6 +53,8 @@ struct SeerrClientTests {
         #expect(shows.first?.releaseDate == "2022-02-18")
         let sent = await transport.requests
         #expect(sent.map { $0.url?.path } == ["/api/v1/discover/movies", "/api/v1/discover/tv"])
+        let movieURL = try #require(sent.first?.url)
+        #expect(URLComponents(url: movieURL, resolvingAgainstBaseURL: false)?.queryItems == [URLQueryItem(name: "page", value: "2")])
         #expect(sent.allSatisfy { $0.value(forHTTPHeaderField: "Cookie") == "connect.sid=session" })
     }
 
@@ -84,7 +88,7 @@ struct SeerrClientTests {
     @Test("loads movie details and creates a movie request")
     func loadsMovieDetailsAndRequestsMovie() async throws {
         let transport = SeerrStubTransport(responses: [
-            .init(statusCode: 200, headers: [:], data: Data(#"{"id":41,"title":"Arrival","overview":"A linguist meets visitors."}"#.utf8)),
+            .init(statusCode: 200, headers: [:], data: Data(#"{"id":41,"title":"Arrival","overview":"A linguist meets visitors.","releaseDate":"2016-11-11","runtime":116,"backdropPath":"/arrival-backdrop.jpg","genres":[{"id":878,"name":"Science Fiction"}],"credits":{"cast":[{"name":"Amy Adams","character":"Louise Banks","profilePath":"/amy.jpg"}]}}"#.utf8)),
             .init(statusCode: 201, headers: [:], data: Data(#"{"id":12,"status":2,"media":{"status":3}}"#.utf8)),
         ])
         let client = SeerrClient(
@@ -99,6 +103,13 @@ struct SeerrClientTests {
 
         #expect(details.title == "Arrival")
         #expect(details.overview == "A linguist meets visitors.")
+        #expect(details.releaseDate == "2016-11-11")
+        #expect(details.runtime == 116)
+        #expect(details.backdropPath == "/arrival-backdrop.jpg")
+        #expect(details.genres == ["Science Fiction"])
+        #expect(details.cast.first?.name == "Amy Adams")
+        #expect(details.cast.first?.character == "Louise Banks")
+        #expect(details.cast.first?.profilePath == "/amy.jpg")
         #expect(request.id == 12)
         let requests = await transport.requests
         #expect(requests[0].url?.path == "/api/v1/movie/41")
