@@ -34,6 +34,8 @@ enum MediaDiscoveryFeed: Hashable {
 enum MediaDestination: Hashable {
     case requests
     case discovery(MediaDiscoveryFeed)
+    case arrivals
+    case genres(SeerrMediaType)
 }
 
 @Observable @MainActor
@@ -184,6 +186,8 @@ private struct SignedInView: View {
                             switch destination {
                             case .requests: MediaRequestsView()
                             case .discovery(let feed): MediaDiscoveryView(feed: feed)
+                            case .arrivals: MediaArrivalsView()
+                            case .genres(let type): MediaGenresView(type: type)
                             }
                         }
                 }
