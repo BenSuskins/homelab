@@ -644,7 +644,16 @@ struct MediaView: View {
 
     private var arrivalsSection: some View {
         VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
-            SectionHeader("What’s New")
+            SectionHeader("What’s New") {
+                if media.arrivals?.isEmpty == false {
+                    NavigationLink(value: MediaDestination.arrivals) {
+                        Text("See All")
+                            .font(Typeface.caption.weight(.semibold))
+                            .frame(minWidth: 44, minHeight: 44)
+                    }
+                    .accessibilityLabel("See all recent additions")
+                }
+            }
             if media.arrivalsFailed {
                 RequestFailure(message: "Could not load recent additions from Plex.") {
                     await media.refreshArrivals()
@@ -735,7 +744,16 @@ struct MediaView: View {
 
     private func genreSection(_ type: SeerrMediaType) -> some View {
         VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
-            SectionHeader(type == .movie ? "Movie genres" : "TV genres")
+            SectionHeader(type == .movie ? "Movie genres" : "TV genres") {
+                if media.genreOptions[type]?.isEmpty == false {
+                    NavigationLink(value: MediaDestination.genres(type)) {
+                        Text("See All")
+                            .font(Typeface.caption.weight(.semibold))
+                            .frame(minWidth: 44, minHeight: 44)
+                    }
+                    .accessibilityLabel("See all \(type == .movie ? "movie" : "TV") genres")
+                }
+            }
             if let failure = media.genreFailures[type] {
                 RequestFailure(message: failure) { await media.refreshGenres(type) }
             }
@@ -772,6 +790,93 @@ private struct GenreTile: View {
                 .lineLimit(1)
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+struct MediaGenresView: View {
+    @Environment(MediaStore.self) private var media
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var textSize
+    let type: SeerrMediaType
+
+    private var columns: [GridItem] { posterColumns(for: textSize) }
+
+    var body: some View {
+        ScrollView {
+            if let genres = media.genreOptions[type], !genres.isEmpty {
+                LazyVGrid(columns: columns, alignment: .leading, spacing: 20) {
+                    ForEach(genres) { genre in
+                        NavigationLink(value: MediaDestination.discovery(.genre(type, genre))) {
+                            GenreTile(genre: genre)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, Metrics.gutter)
+                .padding(.bottom, 28)
+            } else if let failure = media.genreFailures[type] {
+                RequestFailure(message: failure) { await media.refreshGenres(type) }
+                    .padding(.horizontal, Metrics.gutter)
+            } else {
+                ProgressView("Loading genres…")
+                    .task { await media.refreshGenres(type) }
+            }
+        }
+        .screenBackground()
+        .toolbar(.hidden, for: .navigationBar)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            ScreenHeader(title: type == .movie ? "Movie genres" : "TV genres", backTitle: "Media", onBack: { dismiss() })
+                .padding(.horizontal, Metrics.gutter)
+                .padding(.bottom, 8)
+        }
+    }
+}
+
+struct MediaArrivalsView: View {
+    @Environment(MediaStore.self) private var media
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var textSize
+    @State private var selection: PlexArrival?
+
+    private var columns: [GridItem] { posterColumns(for: textSize) }
+
+    var body: some View {
+        ScrollView {
+            if let arrivals = media.arrivals, !arrivals.isEmpty {
+                LazyVGrid(columns: columns, alignment: .leading, spacing: 20) {
+                    ForEach(arrivals) { arrival in
+                        Button { selection = arrival } label: {
+                            PosterTile(title: arrival.item.grandparentTitle ?? arrival.item.title,
+                                       subtitle: arrival.episodeNumber) {
+                                PlexPoster(arrival: arrival)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, Metrics.gutter)
+                .padding(.bottom, 28)
+            } else if media.arrivalsFailed {
+                RequestFailure(message: "Could not load recent additions from Plex.") {
+                    await media.refreshArrivals()
+                }
+                .padding(.horizontal, Metrics.gutter)
+            } else {
+                ProgressView("Loading recent additions…")
+                    .task { await media.refreshArrivals() }
+            }
+        }
+        .screenBackground()
+        .toolbar(.hidden, for: .navigationBar)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            ScreenHeader(title: "What’s New", backTitle: "Media", onBack: { dismiss() })
+                .padding(.horizontal, Metrics.gutter)
+                .padding(.bottom, 8)
+        }
+        .sheet(item: $selection) { arrival in
+            NavigationStack { PlexArrivalDetails(arrival: arrival) }
+                .presentationDetents([.large])
+        }
     }
 }
 
@@ -1349,6 +1454,9 @@ private struct MediaDetailView: View {
             VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
                 hero
                 if let request { RequestStatusRow(request: request) }
+                if let request, result.mediaType == .tv {
+                    requestedSeasonSummary(request, availableSeasons: details?.seasons ?? [])
+                }
                 if let overview = details?.overview ?? result.overview, !overview.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         SectionHeader("Overview")
@@ -1409,6 +1517,31 @@ private struct MediaDetailView: View {
             defaultProfileID = service.activeProfileId
         } catch {
             // Quality selection is optional; Seerr can still apply its configured default.
+        }
+    }
+
+    @ViewBuilder
+    private func requestedSeasonSummary(_ request: SeerrRequest, availableSeasons: [SeerrSeason]) -> some View {
+        let requested = Set((request.seasons ?? []).map(\.seasonNumber))
+        if !requested.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                SectionHeader(request.media?.status == SeerrMediaAvailability.partlyAvailable.rawValue
+                              ? "Partly available · requested seasons" : "Requested seasons")
+                ForEach(requested.sorted(), id: \.self) { number in
+                    let season = availableSeasons.first { $0.seasonNumber == number }
+                    HStack {
+                        Text(number == 0 ? "Specials" : season?.name ?? "Season \(number)")
+                        Spacer()
+                        if let count = season?.episodeCount {
+                            Text("\(count) episodes")
+                                .foregroundStyle(palette.textSecondary)
+                        }
+                    }
+                    .font(Typeface.body)
+                    .foregroundStyle(palette.textPrimary)
+                    .padding(.vertical, 3)
+                }
+            }
         }
     }
 
