@@ -72,6 +72,19 @@ public struct DemoSeerrTransport: SeerrHTTPTransport {
             json = #"{"results":[{"id":1,"title":"Example film","releaseDate":"2025-04-12"},{"id":2,"title":"Night Train","releaseDate":"2024-08-19"}]}"#
         } else if path.hasSuffix("discover/tv") {
             json = #"{"results":[{"id":3,"name":"Example series","firstAirDate":"2025-06-01"},{"id":4,"name":"Field Notes","firstAirDate":"2026-02-05"}]}"#
+        } else if path.hasSuffix("discover/trending") {
+            let mediaType = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "mediaType" })?.value
+            json = mediaType == "tv"
+                ? #"{"totalPages":1,"results":[{"id":3,"mediaType":"tv","name":"Example series"}]}"#
+                : #"{"totalPages":1,"results":[{"id":1,"mediaType":"movie","title":"Example film"}]}"#
+        } else if path.hasSuffix("discover/movies/upcoming") {
+            json = #"{"totalPages":1,"results":[{"id":2,"title":"Night Train","releaseDate":"2026-12-20"}]}"#
+        } else if path.hasSuffix("discover/tv/upcoming") {
+            json = #"{"totalPages":1,"results":[{"id":4,"name":"Field Notes","firstAirDate":"2026-12-20"}]}"#
+        } else if path.hasSuffix("discover/genreslider/movie") || path.hasSuffix("discover/genreslider/tv") {
+            json = #"[{"id":878,"name":"Science Fiction","backdrops":["/sample-backdrop.jpg"]},{"id":18,"name":"Drama","backdrops":["/sample-drama.jpg"]}]"#
+        } else if path.contains("discover/movies/genre/") || path.contains("discover/tv/genre/") {
+            json = #"{"totalPages":1,"results":[{"id":2,"title":"Night Train","releaseDate":"2024-08-19"}]}"#
         } else if path.hasSuffix("movie/2") {
             json = #"{"id":2,"title":"Night Train","overview":"A sample film."}"#
         } else if path.hasSuffix("tv/3") {

@@ -1,9 +1,63 @@
 import Foundation
 
-public enum SeerrMediaType: String, Codable, Sendable {
+public enum SeerrMediaType: String, Codable, Hashable, Sendable {
     case movie
     case tv
     case person
+}
+
+public enum SeerrMediaTypeFilter: String, CaseIterable, Codable, Hashable, Sendable {
+    case all
+    case movie
+    case tv
+
+    public var label: String {
+        switch self {
+        case .all: "All"
+        case .movie: "Movies"
+        case .tv: "TV"
+        }
+    }
+}
+
+public enum SeerrRequestStatusFilter: String, CaseIterable, Codable, Hashable, Sendable {
+    case all
+    case pending
+    case processing
+    case ready
+    case issues
+
+    public var label: String {
+        switch self {
+        case .all: "All"
+        case .pending: "Pending"
+        case .processing: "Processing"
+        case .ready: "Ready"
+        case .issues: "Issues"
+        }
+    }
+
+    fileprivate var apiValue: String {
+        switch self {
+        case .all, .issues: "all"
+        case .pending: "pending"
+        case .processing: "processing"
+        case .ready: "available"
+        }
+    }
+
+    public func includes(_ request: SeerrRequest) -> Bool {
+        switch self {
+        case .issues: request.status == 3 || request.status == 4
+        case .all, .pending, .processing, .ready: true
+        }
+    }
+}
+
+public struct SeerrGenre: Decodable, Hashable, Identifiable, Sendable {
+    public let id: Int
+    public let name: String
+    public let backdrops: [String]
 }
 
 public enum SeerrMediaAvailability: Int, Sendable {
@@ -111,6 +165,7 @@ public struct SeerrSearchResult: Decodable, Identifiable, Sendable, Equatable {
     public let releaseDate: String?
     public let mediaStatus: Int?
     public let hasRequest: Bool
+    public var stableID: String { "\(mediaType.rawValue)-\(id)" }
 
     enum CodingKeys: String, CodingKey {
         case id, mediaType, title, name, overview, posterPath, releaseDate, firstAirDate, mediaInfo
@@ -340,6 +395,55 @@ public struct SeerrClient: Sendable {
         catch { throw .malformedResponse(String(describing: error)) }
     }
 
+    public func trendingPage(_ mediaType: SeerrMediaType, page: Int, timeWindow: String = "week") async throws(SeerrFailure) -> SeerrDiscoveryPage {
+        guard mediaType == .movie || mediaType == .tv else { throw .malformedResponse("People are not supported in trending") }
+        let data = try await get("discover/trending", query: [
+            URLQueryItem(name: "mediaType", value: mediaType.rawValue),
+            URLQueryItem(name: "timeWindow", value: timeWindow),
+            URLQueryItem(name: "page", value: String(page)),
+        ])
+        return try decodeDiscoveryPage(data, mediaType: mediaType)
+    }
+
+    public func upcomingPage(_ mediaType: SeerrMediaType, page: Int) async throws(SeerrFailure) -> SeerrDiscoveryPage {
+        let route: String
+        switch mediaType {
+        case .movie: route = "discover/movies/upcoming"
+        case .tv: route = "discover/tv/upcoming"
+        case .person: throw .malformedResponse("People are not supported in upcoming discovery")
+        }
+        let data = try await get(route, query: [URLQueryItem(name: "page", value: String(page))])
+        return try decodeDiscoveryPage(data, mediaType: mediaType)
+    }
+
+    public func genres(_ mediaType: SeerrMediaType) async throws(SeerrFailure) -> [SeerrGenre] {
+        let path: String
+        switch mediaType {
+        case .movie: path = "discover/genreslider/movie"
+        case .tv: path = "discover/genreslider/tv"
+        case .person: throw .malformedResponse("People do not have genres")
+        }
+        return try await decode(path, as: [SeerrGenre].self)
+    }
+
+    public func genrePage(_ mediaType: SeerrMediaType, genreID: Int, page: Int) async throws(SeerrFailure) -> SeerrDiscoveryPage {
+        let path: String
+        switch mediaType {
+        case .movie: path = "discover/movies/genre/\(genreID)"
+        case .tv: path = "discover/tv/genre/\(genreID)"
+        case .person: throw .malformedResponse("People do not have genre discovery")
+        }
+        let data = try await get(path, query: [URLQueryItem(name: "page", value: String(page))])
+        return try decodeDiscoveryPage(data, mediaType: mediaType)
+    }
+
+    private func decodeDiscoveryPage(_ data: Data, mediaType: SeerrMediaType) throws(SeerrFailure) -> SeerrDiscoveryPage {
+        let decoder = JSONDecoder()
+        decoder.userInfo[SeerrSearchResult.discoveryMediaType] = mediaType
+        do { return try decoder.decode(SeerrDiscoveryPage.self, from: data) }
+        catch { throw .malformedResponse(String(describing: error)) }
+    }
+
     public func details(for result: SeerrSearchResult) async throws(SeerrFailure) -> SeerrMediaDetails {
         try await details(for: result.mediaType, id: result.id)
     }
@@ -360,13 +464,20 @@ public struct SeerrClient: Sendable {
         return try await requestPage(viewer: user).results
     }
 
-    public func requestPage(viewer: Viewer, all: Bool = false, offset: Int = 0) async throws(SeerrFailure) -> RequestPage {
+    public func requestPage(
+        viewer: Viewer,
+        all: Bool = false,
+        offset: Int = 0,
+        status: SeerrRequestStatusFilter = .all,
+        mediaType: SeerrMediaTypeFilter = .all
+    ) async throws(SeerrFailure) -> RequestPage {
         guard !all || viewer.canManageRequests else {
             throw .rejected(status: 403, message: "Your Seerr account cannot manage all requests.")
         }
         var query = [
             URLQueryItem(name: "take", value: "100"),
-            URLQueryItem(name: "filter", value: "all"),
+            URLQueryItem(name: "filter", value: status.apiValue),
+            URLQueryItem(name: "mediaType", value: mediaType.rawValue),
             URLQueryItem(name: "sort", value: "added"),
             URLQueryItem(name: "sortDirection", value: "desc"),
         ]

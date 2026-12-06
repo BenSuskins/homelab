@@ -242,25 +242,38 @@ struct HomeView: View {
     }
 
     private var activeMediaRequests: [SeerrRequest] {
-        media.requests.filter { $0.status != 3 }
+        media.requestSummaryRequests.filter { $0.status == 1 || $0.status == 2 }
     }
 
     private var mediaSummary: String {
         guard media.isSignedIn else { return "Seerr is not connected" }
-        guard !activeMediaRequests.isEmpty else { return "No requests yet" }
-        return "\(activeMediaRequests.count) requests in progress"
+        guard !media.requestSummaryRequests.isEmpty else { return "No requests yet" }
+        return "\(media.requestSummaryRequests.count) requests"
     }
 
     private var mediaDetail: String {
         guard media.isSignedIn else { return "Sign in to search and request media" }
-        guard !activeMediaRequests.isEmpty else { return "Search Seerr to find something to watch" }
-        let readyCount = activeMediaRequests.filter { $0.media?.status == SeerrMediaAvailability.available.rawValue }.count
-        let processingCount = activeMediaRequests.filter {
-            guard let status = $0.media?.status,
-                  let availability = SeerrMediaAvailability(rawValue: status) else { return false }
-            return availability == .queued || availability == .downloading || availability == .partlyAvailable
+        guard !media.requestSummaryRequests.isEmpty else { return "Search Seerr to find something to watch" }
+        let readyCount = media.requestSummaryRequests.filter {
+            $0.media?.status == SeerrMediaAvailability.available.rawValue || $0.status == 5
         }.count
-        return "\(readyCount) ready · \(processingCount) processing"
+        let processingCount = activeMediaRequests.filter { request in
+            let availability = request.media?.status.flatMap { SeerrMediaAvailability(rawValue: $0) }
+            return availability == .queued || availability == .downloading || availability == .partlyAvailable
+                || request.status == 2 && availability != .available
+        }.count
+        let pendingCount = activeMediaRequests.filter { $0.status == 1 }.count
+        let issueCount = media.requestSummaryRequests.filter {
+            $0.status == 3 || $0.status == 4
+                || $0.media?.status == SeerrMediaAvailability.blocklisted.rawValue
+                || $0.media?.status == SeerrMediaAvailability.deleted.rawValue
+        }.count
+        return [
+            pendingCount > 0 ? "\(pendingCount) pending" : nil,
+            processingCount > 0 ? "\(processingCount) processing" : nil,
+            readyCount > 0 ? "\(readyCount) ready" : nil,
+            issueCount > 0 ? "\(issueCount) need attention" : nil,
+        ].compactMap { $0 }.joined(separator: " · ")
     }
 
     @ViewBuilder private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
