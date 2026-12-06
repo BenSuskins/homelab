@@ -11,8 +11,29 @@ enum HealthDestination: Hashable {
     case logs(String?)
 }
 
+enum MediaDiscoveryFeed: Hashable {
+    case popular(SeerrMediaType)
+    case trending(SeerrMediaType)
+    case upcoming(SeerrMediaType)
+    case genre(SeerrMediaType, SeerrGenre)
+
+    var title: String {
+        switch self {
+        case .popular(.movie): "Popular movies"
+        case .popular(.tv): "Popular TV shows"
+        case .trending(.movie): "Trending movies"
+        case .trending(.tv): "Trending TV shows"
+        case .upcoming(.movie): "Upcoming movies"
+        case .upcoming(.tv): "Upcoming TV shows"
+        case .genre(let type, let genre): "\(genre.name) \(type == .movie ? "movies" : "TV shows")"
+        default: "Discover media"
+        }
+    }
+}
+
 enum MediaDestination: Hashable {
-    case requests, popularMovies
+    case requests
+    case discovery(MediaDiscoveryFeed)
 }
 
 @Observable @MainActor
@@ -162,7 +183,7 @@ private struct SignedInView: View {
                         .navigationDestination(for: MediaDestination.self) { destination in
                             switch destination {
                             case .requests: MediaRequestsView()
-                            case .popularMovies: PopularMoviesView()
+                            case .discovery(let feed): MediaDiscoveryView(feed: feed)
                             }
                         }
                 }
