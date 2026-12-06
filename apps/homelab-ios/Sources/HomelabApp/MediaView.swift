@@ -1666,12 +1666,12 @@ private struct MediaDetailView: View {
 
     @ViewBuilder
     private func requestedSeasonSummary(_ requests: [SeerrRequest], availableSeasons: [SeerrSeason]) -> some View {
-        var requested = requestedSeasonNumbers
+        let requested = requestedSeasonNumbers.isEmpty
+            && requests.contains(where: { $0.seasons == nil })
+            ? Set(availableSeasons.map(\.seasonNumber).filter { $0 > 0 })
+            : requestedSeasonNumbers
         let isPartlyAvailable = requests.contains {
             $0.media?.status(is4k: $0.is4k == true) == SeerrMediaAvailability.partlyAvailable.rawValue
-        }
-        if requested.isEmpty, requests.contains(where: { $0.seasons == nil }) {
-            requested = Set(availableSeasons.map(\.seasonNumber).filter { $0 > 0 })
         }
         if !requested.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
@@ -1844,7 +1844,7 @@ private struct MediaDetailView: View {
 
     private var requestButton: some View {
         let isRequestingMore = displayedRequest != nil && result.mediaType == .tv
-        Button {
+        return Button {
             Task {
                 isRequesting = true
                 let seasons: SeerrSeasonSelection? = if result.mediaType == .tv {
