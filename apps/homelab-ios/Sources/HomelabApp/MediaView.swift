@@ -22,10 +22,17 @@ final class MediaStore {
     private(set) var suggestions: [SeerrMediaType: [SeerrSearchResult]] = [:]
     private(set) var discoveryFailures: [SeerrMediaType: String] = [:]
     private var loadingSuggestions: Set<SeerrMediaType> = []
+    private(set) var discoveryRows: [MediaDiscoveryFeed: [SeerrSearchResult]] = [:]
+    private(set) var discoveryRowFailures: [MediaDiscoveryFeed: String] = [:]
+    private(set) var genreOptions: [SeerrMediaType: [SeerrGenre]] = [:]
+    private(set) var genreFailures: [SeerrMediaType: String] = [:]
+    private var loadingDiscoveryRows: Set<MediaDiscoveryFeed> = []
+    private var loadingGenres: Set<SeerrMediaType> = []
     private(set) var isLoadingRequests = false
     private(set) var hasLoadedRequests = false
     private(set) var requestsFailure: String?
     private(set) var requests: [SeerrRequest] = []
+    private(set) var requestSummaryRequests: [SeerrRequest] = []
     private(set) var viewer: SeerrClient.Viewer?
     private(set) var allRequests = false
     private(set) var hasMoreRequests = false
@@ -238,9 +245,15 @@ final class MediaStore {
         _ = await (requests, discovery)
     }
 
-    func popularMovies(page: Int) async throws(SeerrFailure) -> SeerrDiscoveryPage {
-        do { return try await client.popularPage(.movie, page: page) }
-        catch {
+    func discoveryPage(_ feed: MediaDiscoveryFeed, page: Int) async throws(SeerrFailure) -> SeerrDiscoveryPage {
+        do {
+            switch feed {
+            case .popular(let type): return try await client.popularPage(type, page: page)
+            case .trending(let type): return try await client.trendingPage(type, page: page)
+            case .upcoming(let type): return try await client.upcomingPage(type, page: page)
+            case .genre(let type, let genre): return try await client.genrePage(type, genreID: genre.id, page: page)
+            }
+        } catch {
             if error == .signedOut { handle(error) }
             throw error
         }
@@ -250,6 +263,50 @@ final class MediaStore {
         async let movies: Void = refreshSuggestions(for: .movie, onlyMissing: onlyMissing)
         async let shows: Void = refreshSuggestions(for: .tv, onlyMissing: onlyMissing)
         _ = await (movies, shows)
+    }
+
+    func refreshHomeDiscovery(onlyMissing: Bool = false) async {
+        async let movieTrending: Void = refreshDiscoveryRow(.trending(.movie), onlyMissing: onlyMissing)
+        async let tvTrending: Void = refreshDiscoveryRow(.trending(.tv), onlyMissing: onlyMissing)
+        async let movieUpcoming: Void = refreshDiscoveryRow(.upcoming(.movie), onlyMissing: onlyMissing)
+        async let tvUpcoming: Void = refreshDiscoveryRow(.upcoming(.tv), onlyMissing: onlyMissing)
+        async let movieGenres: Void = refreshGenres(.movie, onlyMissing: onlyMissing)
+        async let tvGenres: Void = refreshGenres(.tv, onlyMissing: onlyMissing)
+        _ = await (movieTrending, tvTrending, movieUpcoming, tvUpcoming, movieGenres, tvGenres)
+    }
+
+    func refreshDiscoveryRow(_ feed: MediaDiscoveryFeed, onlyMissing: Bool = false) async {
+        if onlyMissing, discoveryRows[feed] != nil { return }
+        guard isSignedIn, loadingDiscoveryRows.insert(feed).inserted else { return }
+        let session = sessionID
+        defer { loadingDiscoveryRows.remove(feed) }
+        discoveryRowFailures[feed] = nil
+        do {
+            let page = try await discoveryPage(feed, page: 1)
+            guard isSignedIn, session == sessionID, !Task.isCancelled else { return }
+            discoveryRows[feed] = page.results
+        } catch {
+            guard isSignedIn, session == sessionID, !Task.isCancelled else { return }
+            if (error as? SeerrFailure) == .signedOut { handle(error) }
+            else { discoveryRowFailures[feed] = error.displayMessage }
+        }
+    }
+
+    func refreshGenres(_ type: SeerrMediaType, onlyMissing: Bool = false) async {
+        if onlyMissing, genreOptions[type] != nil { return }
+        guard isSignedIn, loadingGenres.insert(type).inserted else { return }
+        let session = sessionID
+        defer { loadingGenres.remove(type) }
+        genreFailures[type] = nil
+        do {
+            let genres = try await client.genres(type)
+            guard isSignedIn, session == sessionID, !Task.isCancelled else { return }
+            genreOptions[type] = genres
+        } catch {
+            guard isSignedIn, session == sessionID, !Task.isCancelled else { return }
+            if (error as? SeerrFailure) == .signedOut { handle(error) }
+            else { genreFailures[type] = error.displayMessage }
+        }
     }
 
     func refreshSuggestions(for type: SeerrMediaType, onlyMissing: Bool = false) async {
@@ -268,14 +325,29 @@ final class MediaStore {
         }
     }
 
-    func refreshRequests(all: Bool? = nil, append: Bool = false, replaceInFlight: Bool = false) async {
+    func refreshRequests(
+        all: Bool? = nil,
+        status: SeerrRequestStatusFilter = .all,
+        mediaType: SeerrMediaTypeFilter = .all,
+        append: Bool = false,
+        replaceInFlight: Bool = false
+    ) async {
         guard isSignedIn, replaceInFlight || !isLoadingRequests else { return }
         let load = UUID()
         requestLoad = load
         let session = sessionID
         let scope = all ?? allRequests
-        let offset = append ? requestOffset : 0
+        var offset = append ? requestOffset : 0
+        var updatedRequests = append ? requests : []
+        var more = false
+        var total = 0
         isLoadingRequests = true
+        if !append {
+            requests = []
+            hasLoadedRequests = false
+            hasMoreRequests = false
+            requestOffset = 0
+        }
         defer {
             if requestLoad == load {
                 requestLoad = nil
@@ -285,14 +357,26 @@ final class MediaStore {
         requestsFailure = nil
         do {
             let current = try await client.viewer()
-            let page = try await client.requestPage(viewer: current, all: scope, offset: offset)
+            repeat {
+                let page = try await client.requestPage(
+                    viewer: current, all: scope, offset: offset, status: status, mediaType: mediaType
+                )
+                guard isSignedIn, session == sessionID, requestLoad == load, !Task.isCancelled else { return }
+                total = page.pageInfo?.results ?? offset + page.results.count
+                let matches = page.results.filter { status.includes($0) }
+                let existing = Set(updatedRequests.map(\.id))
+                updatedRequests.append(contentsOf: matches.filter { !existing.contains($0.id) })
+                offset += page.results.count
+                more = !page.results.isEmpty && offset < total
+                if status != .issues || !matches.isEmpty || !more { break }
+            } while true
             guard isSignedIn, session == sessionID, requestLoad == load, !Task.isCancelled else { return }
             viewer = current
             allRequests = scope
-            let existing = append ? Set(requests.map(\.id)) : []
-            requests = (append ? requests : []) + page.results.filter { !existing.contains($0.id) }
-            requestOffset = offset + page.results.count
-            hasMoreRequests = !page.results.isEmpty && requestOffset < (page.pageInfo?.results ?? requestOffset)
+            requests = updatedRequests
+            requestOffset = offset
+            hasMoreRequests = more
+            if !scope && status == .all && mediaType == .all { requestSummaryRequests = updatedRequests }
             hasLoadedRequests = true
         } catch {
             guard isSignedIn, session == sessionID, requestLoad == load, !Task.isCancelled else { return }
@@ -323,10 +407,18 @@ final class MediaStore {
         isLoading = false
         suggestions = [:]
         discoveryFailures = [:]
+        loadingSuggestions.removeAll()
+        discoveryRows = [:]
+        discoveryRowFailures = [:]
+        loadingDiscoveryRows.removeAll()
+        genreOptions = [:]
+        genreFailures = [:]
+        loadingGenres.removeAll()
         requestsFailure = nil
         hasLoadedRequests = false
         searchFailure = nil
         requests = []
+        requestSummaryRequests = []
         viewer = nil
         allRequests = false
         hasMoreRequests = false
@@ -349,6 +441,7 @@ struct MediaView: View {
     @Environment(\.palette) private var palette
     @Environment(\.openURL) private var openURL
     @State private var query = ""
+    @State private var searchMediaType: SeerrMediaTypeFilter = .all
     @State private var selection: SeerrSearchResult?
     @State private var isShowingProfile = false
     @State private var arrivalSelection: PlexArrival?
@@ -360,8 +453,14 @@ struct MediaView: View {
                     searchField
                     if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         if media.hasPlexAccess { arrivalsSection }
-                        discoverySection("Popular movies", type: .movie)
-                        discoverySection("Popular TV shows", type: .tv)
+                        discoverySection("Popular movies", feed: .popular(.movie))
+                        discoverySection("Popular TV shows", feed: .popular(.tv))
+                        discoverySection("Trending movies", feed: .trending(.movie))
+                        discoverySection("Trending TV shows", feed: .trending(.tv))
+                        discoverySection("Upcoming movies", feed: .upcoming(.movie))
+                        discoverySection("Upcoming TV shows", feed: .upcoming(.tv))
+                        genreSection(.movie)
+                        genreSection(.tv)
                         requestsLink
                     } else if let failure = media.searchFailure {
                         RequestFailure(message: failure) { await media.search(query) }
@@ -406,13 +505,16 @@ struct MediaView: View {
         }
         .task(id: media.isSignedIn) {
             await media.refreshSuggestions(onlyMissing: true)
+            await media.refreshHomeDiscovery(onlyMissing: true)
         }
         .task(id: media.hasPlexAccess) { await media.refreshArrivals(onlyMissing: true) }
         .refreshable {
             if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 async let arrivals: Void = media.refreshArrivals()
-                await media.refreshSuggestions()
+                async let suggestions: Void = media.refreshSuggestions()
+                async let discovery: Void = media.refreshHomeDiscovery()
                 await arrivals
+                _ = await (suggestions, discovery)
             } else {
                 await media.search(query)
             }
@@ -474,13 +576,23 @@ struct MediaView: View {
 
     private var searchSection: some View {
         VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
+            Picker("Media type", selection: $searchMediaType) {
+                ForEach(SeerrMediaTypeFilter.allCases, id: \.self) { type in
+                    Text(type.label).tag(type)
+                }
+            }
+            .pickerStyle(.segmented)
             if media.isLoading {
                 ProgressView("Searching Seerr…")
                     .frame(maxWidth: .infinity, alignment: .leading)
-            } else if !query.isEmpty && media.results.isEmpty && media.searchFailure == nil {
-                EmptyState(title: "No titles found", message: "Try another movie or TV title.")
             } else {
-                ForEach(media.results) { result in
+                let results = media.results.filter { result in
+                    searchMediaType == .all || result.mediaType.rawValue == searchMediaType.rawValue
+                }
+                if results.isEmpty, media.searchFailure == nil {
+                    EmptyState(title: "No \(searchMediaType == .all ? "titles" : searchMediaType.label.lowercased()) found", message: "Try another movie or TV title.")
+                }
+                ForEach(results, id: \.stableID) { result in
                     Button { selection = result } label: {
                         SearchResultCard(result: result)
                     }
@@ -566,22 +678,27 @@ struct MediaView: View {
         }
     }
 
-    private func discoverySection(_ title: String, type: SeerrMediaType) -> some View {
+    private func discoverySection(_ title: String, feed: MediaDiscoveryFeed) -> some View {
         VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
             SectionHeader(title) {
-                if type == .movie, media.suggestions[.movie]?.isEmpty == false {
-                    NavigationLink(value: MediaDestination.popularMovies) {
+                let titles = discoveryTitles(for: feed)
+                if titles?.isEmpty == false {
+                    NavigationLink(value: MediaDestination.discovery(feed)) {
                         Text("See All")
                             .font(Typeface.caption.weight(.semibold))
                             .frame(minWidth: 44, minHeight: 44)
                     }
-                    .accessibilityLabel("See all popular movies")
+                    .accessibilityLabel("See all \(title.lowercased())")
                 }
             }
-            if let failure = media.discoveryFailures[type] {
-                RequestFailure(message: failure) { await media.refreshSuggestions(for: type) }
+            let failure = discoveryFailure(for: feed)
+            if let failure {
+                RequestFailure(message: failure) {
+                    if case .popular(let type) = feed { await media.refreshSuggestions(for: type) }
+                    else { await media.refreshDiscoveryRow(feed) }
+                }
             }
-            if let titles = media.suggestions[type] {
+            if let titles = discoveryTitles(for: feed) {
                 if titles.isEmpty {
                     Text("No suggestions available.")
                         .font(Typeface.caption)
@@ -600,20 +717,72 @@ struct MediaView: View {
                     }
                     .scrollIndicators(.hidden)
                 }
-            } else if media.discoveryFailures[type] == nil {
+            } else if failure == nil {
                 ProgressView("Loading suggestions…")
+            }
+        }
+    }
+
+    private func discoveryTitles(for feed: MediaDiscoveryFeed) -> [SeerrSearchResult]? {
+        if case .popular(let type) = feed { return media.suggestions[type] }
+        return media.discoveryRows[feed]
+    }
+
+    private func discoveryFailure(for feed: MediaDiscoveryFeed) -> String? {
+        if case .popular(let type) = feed { return media.discoveryFailures[type] }
+        return media.discoveryRowFailures[feed]
+    }
+
+    private func genreSection(_ type: SeerrMediaType) -> some View {
+        VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
+            SectionHeader(type == .movie ? "Movie genres" : "TV genres")
+            if let failure = media.genreFailures[type] {
+                RequestFailure(message: failure) { await media.refreshGenres(type) }
+            }
+            if let genres = media.genreOptions[type] {
+                ScrollView(.horizontal) {
+                    LazyHStack(alignment: .top, spacing: 12) {
+                        ForEach(genres) { genre in
+                            NavigationLink(value: MediaDestination.discovery(.genre(type, genre))) {
+                                GenreTile(genre: genre)
+                                    .frame(width: 150)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .scrollIndicators(.hidden)
+            } else if media.genreFailures[type] == nil {
+                ProgressView("Loading genres…")
             }
         }
     }
 }
 
-struct PopularMoviesView: View {
+private struct GenreTile: View {
+    @Environment(\.palette) private var palette
+    let genre: SeerrGenre
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            MediaArtwork(path: genre.backdrops.first, aspectRatio: 16.0 / 9, size: "w342")
+            Text(genre.name)
+                .font(Typeface.caption.weight(.semibold))
+                .foregroundStyle(palette.textPrimary)
+                .lineLimit(1)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct MediaDiscoveryView: View {
     @Environment(MediaStore.self) private var media
     @Environment(\.dismiss) private var dismiss
     @Environment(\.palette) private var palette
     @Environment(\.dynamicTypeSize) private var textSize
 
-    @State private var movies: [SeerrSearchResult]?
+    let feed: MediaDiscoveryFeed
+    @State private var results: [SeerrSearchResult]?
     @State private var nextPage = 1
     @State private var lastPage: Int?
     @State private var failedPage: Int?
@@ -631,26 +800,26 @@ struct PopularMoviesView: View {
                 if !media.isSignedIn {
                     EmptyState(title: "Seerr is disconnected", message: "Return to Media to sign in with Plex.")
                 } else {
-                    let titles = movies ?? media.suggestions[.movie] ?? []
+                    let titles = results ?? discoveryTitles
                     if !titles.isEmpty {
                         LazyVGrid(columns: columns, alignment: .leading, spacing: 20) {
-                            ForEach(titles) { movie in
-                                Button { selection = movie } label: {
-                                    MediaPosterTile(result: movie)
+                            ForEach(titles) { result in
+                                Button { selection = result } label: {
+                                    MediaPosterTile(result: result)
                                 }
                                 .buttonStyle(.plain)
                             }
                         }
-                    } else if movies != nil, failure == nil {
-                        EmptyState(title: "No popular movies", message: "Pull down to refresh Seerr.")
+                    } else if results != nil, failure == nil {
+                        EmptyState(title: "No titles found", message: "Pull down to refresh Seerr.")
                     }
 
                     if let failure, let failedPage {
                         RequestFailure(message: failure) { await load(page: failedPage) }
                     } else if isLoading {
-                        ProgressView("Loading movies…")
+                        ProgressView("Loading titles…")
                     } else if let lastPage, nextPage <= lastPage {
-                        Button("Load more movies") { Task { await load(page: nextPage) } }
+                        Button("Load more") { Task { await load(page: nextPage) } }
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
                 }
@@ -661,15 +830,15 @@ struct PopularMoviesView: View {
         .screenBackground()
         .toolbar(.hidden, for: .navigationBar)
         .safeAreaInset(edge: .top, spacing: 0) {
-            ScreenHeader(title: "Popular movies", backTitle: "Media", onBack: { dismiss() })
+            ScreenHeader(title: feed.title, backTitle: "Media", onBack: { dismiss() })
                 .padding(.horizontal, Metrics.gutter)
                 .padding(.bottom, 8)
                 .background(palette.canvas)
         }
-        .task { if movies == nil { await load(page: 1) } }
+        .task { if results == nil { await load(page: 1) } }
         .refreshable { await load(page: 1) }
-        .sheet(item: $selection) { movie in
-            NavigationStack { MediaDetailView(result: movie, media: media) }
+        .sheet(item: $selection) { result in
+            NavigationStack { MediaDetailView(result: result, media: media) }
                 .presentationDetents([.large])
         }
     }
@@ -681,12 +850,12 @@ struct PopularMoviesView: View {
         failedPage = nil
         defer { isLoading = false }
         do {
-            let response = try await media.popularMovies(page: page)
+            let response = try await media.discoveryPage(feed, page: page)
             guard !Task.isCancelled, media.isSignedIn else { return }
-            var updated = page == 1 ? [] : (movies ?? [])
+            var updated = page == 1 ? [] : (results ?? [])
             var seen = Set(updated.map(\.id))
             updated.append(contentsOf: response.results.filter { seen.insert($0.id).inserted })
-            movies = updated
+            results = updated
             nextPage = page + 1
             lastPage = response.results.isEmpty ? page : (response.totalPages ?? (page == 1 ? nil : lastPage))
         } catch {
@@ -694,6 +863,11 @@ struct PopularMoviesView: View {
             failure = error.displayMessage
             failedPage = page
         }
+    }
+
+    private var discoveryTitles: [SeerrSearchResult] {
+        if case .popular(let type) = feed { return media.suggestions[type] ?? [] }
+        return media.discoveryRows[feed] ?? []
     }
 }
 
@@ -812,6 +986,8 @@ struct MediaRequestsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var selection: SeerrRequest?
+    @State private var statusFilter: SeerrRequestStatusFilter = .all
+    @State private var mediaTypeFilter: SeerrMediaTypeFilter = .all
 
     var body: some View {
         ScrollView {
@@ -822,7 +998,14 @@ struct MediaRequestsView: View {
                     if media.viewer?.canManageRequests == true {
                         Picker("Requests", selection: Binding(
                             get: { media.allRequests },
-                            set: { all in Task { await media.refreshRequests(all: all) } }
+                            set: { all in
+                                Task {
+                                    await media.refreshRequests(
+                                        all: all, status: statusFilter, mediaType: mediaTypeFilter,
+                                        replaceInFlight: true
+                                    )
+                                }
+                            }
                         )) {
                             Text("Yours").tag(false)
                             Text("All").tag(true)
@@ -830,13 +1013,45 @@ struct MediaRequestsView: View {
                         .pickerStyle(.segmented)
                         .disabled(media.isLoadingRequests)
                     }
-                    if let failure = media.requestsFailure {
-                        RequestFailure(message: failure) { await media.refreshRequests() }
+                    Picker("Media type", selection: Binding(
+                        get: { mediaTypeFilter },
+                        set: { filter in
+                            mediaTypeFilter = filter
+                            Task { await reloadRequests() }
+                        }
+                    )) {
+                        ForEach(SeerrMediaTypeFilter.allCases, id: \.self) { type in
+                            Text(type.label).tag(type)
+                        }
                     }
-                    if media.requests.isEmpty {
+                    .pickerStyle(.segmented)
+                    .disabled(media.isLoadingRequests)
+                    Picker("Status", selection: Binding(
+                        get: { statusFilter },
+                        set: { filter in
+                            statusFilter = filter
+                            Task { await reloadRequests() }
+                        }
+                    )) {
+                        ForEach(SeerrRequestStatusFilter.allCases, id: \.self) { filter in
+                            Text(filter.label).tag(filter)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .disabled(media.isLoadingRequests)
+                    if let failure = media.requestsFailure {
+                        RequestFailure(message: failure) { await reloadRequests() }
+                    }
+                    if media.isLoadingRequests && media.requests.isEmpty {
+                        ProgressView("Loading requests…")
+                    } else if media.requests.isEmpty {
                         if media.requestsFailure == nil {
                             if media.hasLoadedRequests {
-                                EmptyState(title: "No requests yet", message: "Titles you request will appear here.")
+                                let isFiltered = statusFilter != .all || mediaTypeFilter != .all
+                                EmptyState(
+                                    title: isFiltered ? "No matching requests" : "No requests yet",
+                                    message: isFiltered ? "Try a different status or media type." : "Titles you request will appear here."
+                                )
                             } else {
                                 ProgressView("Loading requests…")
                             }
@@ -852,7 +1067,14 @@ struct MediaRequestsView: View {
                             }
                         }
                         if media.hasMoreRequests {
-                            Button("Load more requests") { Task { await media.refreshRequests(append: true) } }
+                            Button("Load more requests") {
+                                Task {
+                                    await media.refreshRequests(
+                                        all: media.allRequests, status: statusFilter,
+                                        mediaType: mediaTypeFilter, append: true
+                                    )
+                                }
+                            }
                                 .disabled(media.isLoadingRequests)
                         }
                     }
@@ -868,7 +1090,7 @@ struct MediaRequestsView: View {
                 ScreenHeader(title: media.allRequests ? "All requests" : "Your requests", backTitle: "Media", onBack: { dismiss() })
                 if media.isSignedIn {
                     Button {
-                        Task { await media.refreshRequests() }
+                        Task { await reloadRequests() }
                     } label: {
                         Image(systemName: "arrow.clockwise")
                             .frame(width: 44, height: 44)
@@ -885,8 +1107,15 @@ struct MediaRequestsView: View {
             NavigationStack { RequestDetailDestination(request: request) }
                 .presentationDetents([.large])
         }
-        .task { await media.refreshRequests() }
-        .refreshable { await media.refreshRequests() }
+        .task { await reloadRequests() }
+        .refreshable { await reloadRequests() }
+    }
+
+    private func reloadRequests() async {
+        await media.refreshRequests(
+            all: media.allRequests, status: statusFilter, mediaType: mediaTypeFilter,
+            replaceInFlight: true
+        )
     }
 }
 
@@ -928,6 +1157,8 @@ private struct RequestPosterTile: View {
     private var badge: (symbol: String, label: String, tint: Color) {
         let availability = SeerrMediaAvailability(rawValue: request.media?.status ?? 0)
         switch availability {
+        case .queued: return ("clock", "Queued", palette.accent)
+        case .downloading: return ("arrow.down", "Downloading", palette.accent)
         case .available: return ("checkmark", "Available", palette.positive)
         case .partlyAvailable: return ("circle.lefthalf.filled", "Partly available", palette.accent)
         case .blocklisted, .deleted: return ("exclamationmark", "Needs attention", palette.negative)
@@ -935,7 +1166,8 @@ private struct RequestPosterTile: View {
         }
         switch request.status {
         case 1: return ("clock", "Pending", palette.warning)
-        case 2, 5: return ("arrow.down", "In progress", palette.accent)
+        case 2: return ("checkmark.circle", "Approved", palette.accent)
+        case 5: return ("checkmark", "Completed", palette.positive)
         default: return ("exclamationmark", "Needs attention", palette.negative)
         }
     }
@@ -949,6 +1181,16 @@ private struct RequestPosterTile: View {
                         .foregroundStyle(palette.canvas)
                         .frame(width: 30, height: 30)
                         .background(badge.tint, in: Circle())
+                        .padding(6)
+                }
+                .overlay(alignment: .bottomLeading) {
+                    Text(badge.label)
+                        .font(.caption2.bold())
+                        .foregroundStyle(palette.canvas)
+                        .lineLimit(1)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 4)
+                        .background(badge.tint, in: Capsule())
                         .padding(6)
                 }
         }

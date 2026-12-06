@@ -58,6 +58,50 @@ struct SeerrClientTests {
         #expect(sent.allSatisfy { $0.value(forHTTPHeaderField: "Cookie") == "connect.sid=session" })
     }
 
+    @Test("loads trending, upcoming, genre lists, and paginated genre results")
+    func discoversAdditionalFeeds() async throws {
+        let transport = SeerrStubTransport(responses: [
+            .init(statusCode: 200, headers: [:], data: Data(#"{"totalPages":3,"results":[{"id":41,"title":"Arrival","mediaType":"movie"}]}"#.utf8)),
+            .init(statusCode: 200, headers: [:], data: Data(#"{"totalPages":2,"results":[{"id":42,"name":"Severance","firstAirDate":"2022-02-18"}]}"#.utf8)),
+            .init(statusCode: 200, headers: [:], data: Data(#"{"totalPages":2,"results":[{"id":41,"title":"Arrival"}]}"#.utf8)),
+            .init(statusCode: 200, headers: [:], data: Data(#"[{"id":878,"name":"Science Fiction","backdrops":["/space.jpg"]}]"#.utf8)),
+            .init(statusCode: 200, headers: [:], data: Data(#"[{"id":18,"name":"Drama","backdrops":["/drama.jpg"]}]"#.utf8)),
+            .init(statusCode: 200, headers: [:], data: Data(#"{"totalPages":4,"results":[{"id":43,"title":"Dune","posterPath":"/dune.jpg"}]}"#.utf8)),
+            .init(statusCode: 200, headers: [:], data: Data(#"{"totalPages":3,"results":[{"id":42,"name":"Severance"}]}"#.utf8)),
+        ])
+        let client = SeerrClient(transport: transport, tokens: InMemoryTokenStore(token: "session"))
+
+        let trending = try await client.trendingPage(.movie, page: 2)
+        let upcoming = try await client.upcomingPage(.tv, page: 1)
+        let upcomingMovies = try await client.upcomingPage(.movie, page: 1)
+        let genres = try await client.genres(.movie)
+        let tvGenres = try await client.genres(.tv)
+        let genrePage = try await client.genrePage(.movie, genreID: 878, page: 3)
+        let tvGenrePage = try await client.genrePage(.tv, genreID: 18, page: 2)
+
+        #expect(trending.totalPages == 3)
+        #expect(trending.results.first?.mediaType == .movie)
+        #expect(upcoming.results.first?.mediaType == .tv)
+        #expect(upcomingMovies.results.first?.mediaType == .movie)
+        #expect(genres.first?.name == "Science Fiction")
+        #expect(genres.first?.backdrops == ["/space.jpg"])
+        #expect(tvGenres.first?.name == "Drama")
+        #expect(genrePage.results.first?.mediaType == .movie)
+        #expect(tvGenrePage.results.first?.mediaType == .tv)
+        let sent = await transport.requests
+        #expect(sent.map { $0.url?.path } == [
+            "/api/v1/discover/trending", "/api/v1/discover/tv/upcoming", "/api/v1/discover/movies/upcoming",
+            "/api/v1/discover/genreslider/movie", "/api/v1/discover/genreslider/tv",
+            "/api/v1/discover/movies/genre/878", "/api/v1/discover/tv/genre/18",
+        ])
+        let trendingQuery = URLComponents(url: try #require(sent[0].url), resolvingAgainstBaseURL: false)?.queryItems
+        #expect(trendingQuery?.contains(URLQueryItem(name: "mediaType", value: "movie")) == true)
+        #expect(trendingQuery?.contains(URLQueryItem(name: "timeWindow", value: "week")) == true)
+        #expect(trendingQuery?.contains(URLQueryItem(name: "page", value: "2")) == true)
+        let genreQuery = URLComponents(url: try #require(sent[5].url), resolvingAgainstBaseURL: false)?.queryItems
+        #expect(genreQuery?.contains(URLQueryItem(name: "page", value: "3")) == true)
+    }
+
     @Test("TV requests send the chosen seasons or all")
     func requestSelectedTVSeasons() async throws {
         let transport = SeerrStubTransport(responses: [
@@ -99,7 +143,7 @@ struct SeerrClientTests {
         let result = try JSONDecoder().decode(SeerrSearchResult.self, from: Data(#"{"id":41,"mediaType":"movie","title":"Arrival"}"#.utf8))
 
         let details = try await client.details(for: result)
-        let request = try await client.request(result)
+        let request = try await client.request(result, profileID: 6)
 
         #expect(details.title == "Arrival")
         #expect(details.overview == "A linguist meets visitors.")
@@ -118,6 +162,7 @@ struct SeerrClientTests {
         let fields = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
         #expect(fields["mediaType"] as? String == "movie")
         #expect(fields["mediaId"] as? Int == 41)
+        #expect(fields["profileId"] as? Int == 6)
     }
 
     @Test("limits the request list to the signed-in Seerr user")
@@ -313,6 +358,35 @@ struct SeerrManagementTests {
         let query = URLComponents(url: try #require(sent.last?.url), resolvingAgainstBaseURL: false)?.queryItems
         #expect(query?.contains(URLQueryItem(name: "skip", value: "100")) == true)
         #expect(query?.contains(where: { $0.name == "requestedBy" }) == false)
+    }
+
+    @Test("filters requests by media type and request state")
+    func filtersRequestsByTypeAndStatus() async throws {
+        let transport = SeerrStubTransport(responses: [
+            .init(statusCode: 200, headers: [:], data: Data(#"{"id":7,"permissions":16}"#.utf8)),
+            .init(statusCode: 200, headers: [:], data: Data(#"{"pageInfo":{"results":0},"results":[]}"#.utf8)),
+        ])
+        let client = SeerrClient(transport: transport, tokens: InMemoryTokenStore(token: "session"))
+        let viewer = try await client.viewer()
+
+        _ = try await client.requestPage(viewer: viewer, all: true, status: .processing, mediaType: .tv)
+
+        let requests = await transport.requests
+        let query = URLComponents(url: try #require(requests.last?.url), resolvingAgainstBaseURL: false)?.queryItems
+        #expect(query?.contains(URLQueryItem(name: "filter", value: "processing")) == true)
+        #expect(query?.contains(URLQueryItem(name: "mediaType", value: "tv")) == true)
+        #expect(query?.contains(where: { $0.name == "requestedBy" }) == false)
+    }
+
+    @Test("groups failed and declined requests as issues")
+    func issueFilterIncludesFailedAndDeclined() throws {
+        func request(status: Int) throws -> SeerrRequest {
+            try JSONDecoder().decode(SeerrRequest.self, from: Data(#"{"id":1,"status":\#(status)}"#.utf8))
+        }
+
+        #expect(SeerrRequestStatusFilter.issues.includes(try request(status: 3)))
+        #expect(SeerrRequestStatusFilter.issues.includes(try request(status: 4)))
+        #expect(!SeerrRequestStatusFilter.issues.includes(try request(status: 2)))
     }
 
     @Test("rejects all requests without manager permission")
