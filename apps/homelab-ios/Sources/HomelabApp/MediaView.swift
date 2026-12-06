@@ -1027,13 +1027,79 @@ struct MediaDiscoveryView: View {
 }
 
 private struct MediaPosterTile: View {
+    @Environment(\.palette) private var palette
     let result: SeerrSearchResult
 
     var body: some View {
         PosterTile(title: result.title) {
             MediaArtwork(path: result.posterPath, aspectRatio: 2.0 / 3)
+                .overlay {
+                    if let badge = mediaCoverBadge(
+                        mediaStatus: result.mediaStatus, requestStatus: result.requestStatus,
+                        hasRequest: result.hasRequest, accent: palette.accent,
+                        positive: palette.positive, warning: palette.warning, negative: palette.negative
+                    ) {
+                        MediaCoverBadgeView(badge: badge)
+                    }
+                }
         }
         .accessibilityLabel(result.title)
+    }
+}
+
+private struct MediaCoverBadge {
+    let symbol: String
+    let label: String
+    let tint: Color
+}
+
+private func mediaCoverBadge(
+    mediaStatus: Int?, requestStatus: Int?, hasRequest: Bool,
+    accent: Color, positive: Color, warning: Color, negative: Color
+) -> MediaCoverBadge? {
+    switch SeerrMediaAvailability(rawValue: mediaStatus ?? 0) {
+    case .queued: return MediaCoverBadge(symbol: "clock", label: "Queued", tint: accent)
+    case .downloading: return MediaCoverBadge(symbol: "arrow.down", label: "Downloading", tint: accent)
+    case .available: return MediaCoverBadge(symbol: "checkmark", label: "Available", tint: positive)
+    case .partlyAvailable: return MediaCoverBadge(symbol: "circle.lefthalf.filled", label: "Partly available", tint: accent)
+    case .blocklisted, .deleted: return MediaCoverBadge(symbol: "exclamationmark", label: "Needs attention", tint: negative)
+    case nil: break
+    }
+    switch requestStatus {
+    case 1: return MediaCoverBadge(symbol: "clock", label: "Pending", tint: warning)
+    case 2: return MediaCoverBadge(symbol: "checkmark.circle", label: "Approved", tint: accent)
+    case 5: return MediaCoverBadge(symbol: "checkmark", label: "Completed", tint: positive)
+    case 3, 4: return MediaCoverBadge(symbol: "exclamationmark", label: "Needs attention", tint: negative)
+    default:
+        return hasRequest ? MediaCoverBadge(symbol: "clock", label: "Requested", tint: warning) : nil
+    }
+}
+
+private struct MediaCoverBadgeView: View {
+    @Environment(\.palette) private var palette
+    let badge: MediaCoverBadge
+
+    var body: some View {
+        Color.clear
+            .overlay(alignment: .topTrailing) {
+                Image(systemName: badge.symbol)
+                    .font(.caption.bold())
+                    .foregroundStyle(palette.canvas)
+                    .frame(width: 30, height: 30)
+                    .background(badge.tint, in: Circle())
+                    .padding(6)
+            }
+            .overlay(alignment: .bottomLeading) {
+                Text(badge.label)
+                    .font(.caption2.bold())
+                    .foregroundStyle(palette.canvas)
+                    .lineLimit(1)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 4)
+                    .background(badge.tint, in: Capsule())
+                    .padding(6)
+            }
+            .accessibilityHidden(true)
     }
 }
 
@@ -1297,45 +1363,18 @@ private struct RequestPosterTile: View {
 
     private var title: String { details?.title ?? request.media?.displayTitle ?? "Media request" }
 
-    private var badge: (symbol: String, label: String, tint: Color) {
-        let availability = SeerrMediaAvailability(rawValue: request.media?.status ?? 0)
-        switch availability {
-        case .queued: return ("clock", "Queued", palette.accent)
-        case .downloading: return ("arrow.down", "Downloading", palette.accent)
-        case .available: return ("checkmark", "Available", palette.positive)
-        case .partlyAvailable: return ("circle.lefthalf.filled", "Partly available", palette.accent)
-        case .blocklisted, .deleted: return ("exclamationmark", "Needs attention", palette.negative)
-        default: break
-        }
-        switch request.status {
-        case 1: return ("clock", "Pending", palette.warning)
-        case 2: return ("checkmark.circle", "Approved", palette.accent)
-        case 5: return ("checkmark", "Completed", palette.positive)
-        default: return ("exclamationmark", "Needs attention", palette.negative)
-        }
+    private var badge: MediaCoverBadge {
+        mediaCoverBadge(
+            mediaStatus: request.media?.status(is4k: request.is4k == true),
+            requestStatus: request.status, hasRequest: true, accent: palette.accent,
+            positive: palette.positive, warning: palette.warning, negative: palette.negative
+        ) ?? MediaCoverBadge(symbol: "exclamationmark", label: "Needs attention", tint: palette.negative)
     }
 
     var body: some View {
         PosterTile(title: title) {
             MediaArtwork(path: details?.posterPath, aspectRatio: 2.0 / 3)
-                .overlay(alignment: .topTrailing) {
-                    Image(systemName: badge.symbol)
-                        .font(.caption.bold())
-                        .foregroundStyle(palette.canvas)
-                        .frame(width: 30, height: 30)
-                        .background(badge.tint, in: Circle())
-                        .padding(6)
-                }
-                .overlay(alignment: .bottomLeading) {
-                    Text(badge.label)
-                        .font(.caption2.bold())
-                        .foregroundStyle(palette.canvas)
-                        .lineLimit(1)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 4)
-                        .background(badge.tint, in: Capsule())
-                        .padding(6)
-                }
+                .overlay { MediaCoverBadgeView(badge: badge) }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(title), \(badge.label)")
