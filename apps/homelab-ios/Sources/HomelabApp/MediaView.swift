@@ -145,6 +145,51 @@ final class MediaStore {
         }
     }
 
+    func matchingRequests(for result: SeerrSearchResult, details: SeerrMediaDetails) async -> [SeerrRequest] {
+        func matches(_ request: SeerrRequest) -> Bool {
+            request.media?.tmdbId == result.id
+                && (request.media?.mediaType ?? request.type) == result.mediaType
+        }
+        var found = (requests + requestSummaryRequests).filter(matches)
+        var knownIDs = Set(found.map(\.id))
+        for id in (details.mediaInfo?.requests ?? []).compactMap(\.id) where knownIDs.insert(id).inserted {
+            if let request = try? await client.request(id: id), matches(request) {
+                found.append(request)
+            }
+        }
+        var seen = Set<Int>()
+        return found.filter { seen.insert($0.id).inserted }
+            .sorted {
+                if $0.is4k != $1.is4k { return $0.is4k != true }
+                let leftStatus = requestPriority($0.status)
+                let rightStatus = requestPriority($1.status)
+                if leftStatus != rightStatus { return leftStatus < rightStatus }
+                return $0.id < $1.id
+            }
+    }
+
+    private func requestPriority(_ status: Int) -> Int {
+        switch status {
+        case 1: 0 // Pending
+        case 2: 1 // Approved
+        case 5: 2 // Completed
+        case 4: 3 // Failed
+        case 3: 4 // Declined
+        default: 5
+        }
+    }
+
+    func matchingResult(for arrival: PlexArrival) async -> SeerrSearchResult? {
+        let title = arrival.item.grandparentTitle ?? arrival.item.title
+        guard !title.isEmpty, let matches = try? await client.search(title) else { return nil }
+        let expectedType: SeerrMediaType = arrival.item.grandparentTitle == nil ? .movie : .tv
+        func normalized(_ value: String) -> String {
+            value.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return matches.first { $0.mediaType == expectedType && normalized($0.title) == normalized(title) }
+    }
+
     func refreshArrivals(onlyMissing: Bool = false) async {
         guard let plexToken, isSignedIn, arrivalLoad == nil,
               !onlyMissing || arrivals == nil else { return }
@@ -439,6 +484,7 @@ final class MediaStore {
 struct MediaView: View {
     @Environment(MediaStore.self) private var media
     @Environment(\.palette) private var palette
+    @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.openURL) private var openURL
     @State private var query = ""
     @State private var searchMediaType: SeerrMediaTypeFilter = .all
@@ -520,7 +566,7 @@ struct MediaView: View {
             }
         }
         .sheet(item: $arrivalSelection) { arrival in
-            NavigationStack { PlexArrivalDetails(arrival: arrival) }
+            NavigationStack { MediaArrivalDetailView(arrival: arrival, media: media) }
                 .presentationDetents([.large])
         }
         .sheet(isPresented: $isShowingProfile) { ProfileView() }
@@ -592,11 +638,15 @@ struct MediaView: View {
                 if results.isEmpty, media.searchFailure == nil {
                     EmptyState(title: "No \(searchMediaType == .all ? "titles" : searchMediaType.label.lowercased()) found", message: "Try another movie or TV title.")
                 }
-                ForEach(results, id: \.stableID) { result in
-                    Button { selection = result } label: {
-                        SearchResultCard(result: result)
+                if !results.isEmpty {
+                    LazyVGrid(columns: posterColumns(for: textSize), alignment: .leading, spacing: 20) {
+                        ForEach(results, id: \.stableID) { result in
+                            Button { selection = result } label: {
+                                MediaPosterTile(result: result)
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
-                    .buttonStyle(.plain)
                 }
             }
         }
@@ -874,7 +924,7 @@ struct MediaArrivalsView: View {
                 .padding(.bottom, 8)
         }
         .sheet(item: $selection) { arrival in
-            NavigationStack { PlexArrivalDetails(arrival: arrival) }
+            NavigationStack { MediaArrivalDetailView(arrival: arrival, media: media) }
                 .presentationDetents([.large])
         }
     }
@@ -1046,36 +1096,24 @@ private struct PlexPoster: View {
     }
 }
 
-private struct PlexArrivalDetails: View {
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.palette) private var palette
+private struct MediaArrivalDetailView: View {
     let arrival: PlexArrival
+    let media: MediaStore
+    @State private var result: SeerrSearchResult?
+
+    private var fallbackResult: SeerrSearchResult {
+        SeerrSearchResult(
+            id: -1,
+            mediaType: arrival.item.grandparentTitle == nil ? .movie : .tv,
+            title: arrival.item.grandparentTitle ?? arrival.item.title
+        )
+    }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
-                PlexPoster(arrival: arrival).frame(width: 120)
-                Text(arrival.item.title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-                if let series = arrival.item.grandparentTitle {
-                    Text([series, arrival.episodeNumber].compactMap { $0 }.joined(separator: " · "))
-                        .foregroundStyle(palette.textSecondary)
-                }
-                if let summary = arrival.item.summary, !summary.isEmpty {
-                    Text(summary).foregroundStyle(palette.textSecondary)
-                }
-                if let url = arrival.webURL {
-                    Link(destination: url) {
-                        Label("Open in Plex", systemImage: "arrow.up.right")
-                            .frame(minHeight: 44)
-                    }
-                    .buttonStyle(.borderedProminent)
-                }
+        MediaDetailView(result: result ?? fallbackResult, media: media, arrival: arrival)
+            .task(id: arrival.id) {
+                result = await media.matchingResult(for: arrival)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(Metrics.gutter)
-        }
-        .screenBackground()
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
     }
 }
 
@@ -1304,44 +1342,6 @@ private struct RequestPosterTile: View {
     }
 }
 
-private struct SearchResultCard: View {
-    @Environment(\.palette) private var palette
-    let result: SeerrSearchResult
-
-    var body: some View {
-        Card {
-            HStack(alignment: .top, spacing: 12) {
-                MediaPoster(path: result.posterPath, width: 56, height: 84)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(result.title)
-                        .font(Typeface.body.weight(.semibold))
-                        .foregroundStyle(palette.textPrimary)
-                        .multilineTextAlignment(.leading)
-                    HStack(spacing: 6) {
-                        Pill(text: result.mediaType == .movie ? "Movie" : "TV", tint: palette.accent)
-                        if let date = result.releaseDate, date.count >= 4 {
-                            Text(String(date.prefix(4)))
-                        }
-                    }
-                    .font(Typeface.footnote)
-                    .foregroundStyle(palette.textSecondary)
-                    if result.hasRequest {
-                        Label("Already requested", systemImage: "checkmark.circle.fill")
-                            .font(Typeface.footnote)
-                            .foregroundStyle(palette.positive)
-                    }
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .font(Typeface.footnote.weight(.semibold))
-                    .foregroundStyle(palette.textTertiary)
-                    .frame(minHeight: 44)
-            }
-        }
-    }
-
-}
-
 private struct MediaPoster: View {
     let path: String?
     let width: CGFloat
@@ -1436,11 +1436,13 @@ private struct MediaDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.palette) private var palette
     @State private var details: SeerrMediaDetails?
+    @State private var relatedRequests: [SeerrRequest] = []
     @State private var selectedSeasons: Set<Int> = []
     @State private var allSeasons = true
     @State private var qualityProfiles: [SeerrClient.QualityProfile] = []
     @State private var selectedProfileID: Int?
     @State private var defaultProfileID: Int?
+    @State private var currentQualityLabel: String?
     @State private var isRequesting = false
     @State private var message: String?
     @State private var isManaging = false
@@ -1448,14 +1450,23 @@ private struct MediaDetailView: View {
     let result: SeerrSearchResult
     let media: MediaStore
     var request: SeerrRequest? = nil
+    var arrival: PlexArrival? = nil
+
+    private var displayedRequest: SeerrRequest? {
+        request ?? relatedRequests.first(where: { $0.is4k != true }) ?? relatedRequests.first
+    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
                 hero
-                if let request { RequestStatusRow(request: request) }
-                if let request, result.mediaType == .tv {
-                    requestedSeasonSummary(request, availableSeasons: details?.seasons ?? [])
+                if let arrival { arrivalInformation(arrival) }
+                if let displayedRequest { RequestStatusRow(request: displayedRequest) }
+                if let displayedRequest, result.mediaType == .tv {
+                    requestedSeasonSummary(displayedRequest, availableSeasons: details?.seasons ?? [])
+                }
+                if let displayedRequest {
+                    requestedQualitySummary(displayedRequest)
                 }
                 if let overview = details?.overview ?? result.overview, !overview.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
@@ -1463,23 +1474,23 @@ private struct MediaDetailView: View {
                         Text(overview).font(Typeface.body).foregroundStyle(palette.textSecondary)
                     }
                 }
-                if request == nil, result.mediaType == .tv, let seasons = details?.seasons, !seasons.isEmpty {
+                if displayedRequest == nil, result.id > 0, result.mediaType == .tv, let seasons = details?.seasons, !seasons.isEmpty {
                     seasonPicker(seasons)
                 }
-                if request == nil, !qualityProfiles.isEmpty {
+                if displayedRequest == nil, !qualityProfiles.isEmpty {
                     qualityProfilePicker
                 }
                 if let message { Text(message).font(Typeface.caption).foregroundStyle(palette.negative) }
-                if request == nil { requestButton }
+                if displayedRequest == nil, result.id > 0 { requestButton }
                 if let cast = details?.cast, !cast.isEmpty {
                     castSection(cast)
                 }
-                if !media.isDemo, request != nil || details?.mediaInfo?.id != nil {
+                if !media.isDemo, displayedRequest != nil || details?.mediaInfo?.id != nil {
                     MediaManagementSection(
-                        result: result, initialRequest: request, media: media,
+                        result: result, initialRequest: displayedRequest, media: media,
                         details: $details, busy: $isManaging
                     ) {
-                        if request != nil { dismiss() }
+                        if displayedRequest != nil { dismiss() }
                     }
                 }
             }
@@ -1500,9 +1511,21 @@ private struct MediaDetailView: View {
     }
 
     private func loadDetails() async {
-        do { details = try await media.details(for: result) }
-        catch let failure as SeerrFailure { message = failure.displayMessage }
-        catch { message = "Could not load title details." }
+        if result.id > 0 {
+            do {
+                let loaded = try await media.details(for: result)
+                details = loaded
+                if request == nil {
+                    relatedRequests = await media.matchingRequests(for: result, details: loaded)
+                }
+            } catch let failure as SeerrFailure { message = failure.displayMessage }
+            catch { message = "Could not load title details." }
+        }
+
+        if let displayedRequest {
+            await loadQualitySummary(for: displayedRequest)
+            return
+        }
 
         qualityProfiles = []
         defaultProfileID = nil
@@ -1517,6 +1540,49 @@ private struct MediaDetailView: View {
             defaultProfileID = service.activeProfileId
         } catch {
             // Quality selection is optional; Seerr can still apply its configured default.
+        }
+    }
+
+    @ViewBuilder
+    private func arrivalInformation(_ arrival: PlexArrival) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionHeader("In your library")
+            if let series = arrival.item.grandparentTitle {
+                Text([series, arrival.episodeNumber].compactMap { $0 }.joined(separator: " · "))
+                    .font(Typeface.body)
+                    .foregroundStyle(palette.textSecondary)
+            }
+            if let summary = arrival.item.summary, !summary.isEmpty {
+                Text(summary).font(Typeface.body).foregroundStyle(palette.textSecondary)
+            }
+            if let url = arrival.webURL {
+                Link(destination: url) {
+                    Label("Open in Plex", systemImage: "arrow.up.right")
+                        .frame(minHeight: 44)
+                }
+                .buttonStyle(.borderedProminent)
+            }
+        }
+    }
+
+    private func loadQualitySummary(for request: SeerrRequest) async {
+        if request.profileId == nil {
+            currentQualityLabel = request.is4k == true ? "4K · Service default" : "Service default"
+            return
+        }
+        guard let profileID = request.profileId else { return }
+        let fallback = "Profile #\(profileID)"
+        currentQualityLabel = request.is4k == true ? "4K · \(fallback)" : fallback
+        do {
+            let services = try await media.services(for: result.mediaType)
+            let service = services.first(where: { $0.id == request.serverId })
+                ?? services.first(where: { $0.is4k == (request.is4k == true) && $0.isDefault })
+            guard let service else { return }
+            let profiles = try await media.profiles(for: result.mediaType, serverID: service.id)
+            guard let name = profiles.first(where: { $0.id == profileID })?.name else { return }
+            currentQualityLabel = request.is4k == true ? "4K · \(name)" : name
+        } catch {
+            // Keep the request's profile ID visible when Seerr does not allow profile lookup.
         }
     }
 
@@ -1545,6 +1611,15 @@ private struct MediaDetailView: View {
         }
     }
 
+    private func requestedQualitySummary(_ request: SeerrRequest) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionHeader("Quality")
+            Text(currentQualityLabel ?? (request.profileId.map { "Profile #\($0)" } ?? "Service default"))
+                .font(Typeface.body)
+                .foregroundStyle(palette.textSecondary)
+        }
+    }
+
     private var qualityProfilePicker: some View {
         VStack(alignment: .leading, spacing: 8) {
             SectionHeader("Quality")
@@ -1570,6 +1645,11 @@ private struct MediaDetailView: View {
             if let backdrop = details?.backdropPath {
                 MediaArtwork(path: backdrop, aspectRatio: 16.0 / 9, size: "w780")
                 titleBlock
+            } else if let arrival, result.id <= 0 {
+                HStack(alignment: .center, spacing: 16) {
+                    PlexPoster(arrival: arrival).frame(width: 96)
+                    titleBlock
+                }
             } else if let poster = details?.posterPath ?? result.posterPath {
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .center, spacing: 16) {
