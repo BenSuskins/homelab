@@ -1476,6 +1476,7 @@ private struct MediaDetailView: View {
     @Environment(\.palette) private var palette
     @State private var details: SeerrMediaDetails?
     @State private var relatedRequests: [SeerrRequest] = []
+    @State private var didLoadRelatedRequests = false
     @State private var selectedSeasons: Set<Int> = []
     @State private var allSeasons = true
     @State private var qualityProfiles: [SeerrClient.QualityProfile] = []
@@ -1534,8 +1535,12 @@ private struct MediaDetailView: View {
                     seasonPicker(seasons)
                 }
                 if displayedRequest != nil, result.mediaType == .tv {
-                    if details == nil, message == nil {
-                        ProgressView("Loading seasons…")
+                    if !didLoadRelatedRequests, message == nil {
+                        ProgressView("Checking requested seasons…")
+                    } else if details == nil {
+                        Text("Could not load the season list for this series.")
+                            .font(Typeface.caption)
+                            .foregroundStyle(palette.textSecondary)
                     } else if details != nil, remainingSeasons.isEmpty {
                         Text("All available seasons have already been requested.")
                             .font(Typeface.caption)
@@ -1548,7 +1553,7 @@ private struct MediaDetailView: View {
                     qualityProfilePicker
                 }
                 if let message { Text(message).font(Typeface.caption).foregroundStyle(palette.negative) }
-                if result.id > 0 && (displayedRequest == nil || result.mediaType == .tv && details != nil && !remainingSeasons.isEmpty) {
+                if result.id > 0 && (displayedRequest == nil || result.mediaType == .tv && didLoadRelatedRequests && details != nil && !remainingSeasons.isEmpty) {
                     requestButton
                 }
                 if displayedRequest == nil, hasRequest, result.mediaType == .tv {
@@ -1590,6 +1595,7 @@ private struct MediaDetailView: View {
                 let loaded = try await media.details(for: result)
                 details = loaded
                 relatedRequests = await media.matchingRequests(for: result, details: loaded)
+                didLoadRelatedRequests = true
             } catch let failure as SeerrFailure { message = failure.displayMessage }
             catch { message = "Could not load title details." }
         }
