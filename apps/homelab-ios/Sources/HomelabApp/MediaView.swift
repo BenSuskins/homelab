@@ -1027,13 +1027,79 @@ struct MediaDiscoveryView: View {
 }
 
 private struct MediaPosterTile: View {
+    @Environment(\.palette) private var palette
     let result: SeerrSearchResult
 
     var body: some View {
         PosterTile(title: result.title) {
             MediaArtwork(path: result.posterPath, aspectRatio: 2.0 / 3)
+                .overlay {
+                    if let badge = mediaCoverBadge(
+                        mediaStatus: result.mediaStatus, requestStatus: result.requestStatus,
+                        hasRequest: result.hasRequest, accent: palette.accent,
+                        positive: palette.positive, warning: palette.warning, negative: palette.negative
+                    ) {
+                        MediaCoverBadgeView(badge: badge)
+                    }
+                }
         }
         .accessibilityLabel(result.title)
+    }
+}
+
+private struct MediaCoverBadge {
+    let symbol: String
+    let label: String
+    let tint: Color
+}
+
+private func mediaCoverBadge(
+    mediaStatus: Int?, requestStatus: Int?, hasRequest: Bool,
+    accent: Color, positive: Color, warning: Color, negative: Color
+) -> MediaCoverBadge? {
+    switch SeerrMediaAvailability(rawValue: mediaStatus ?? 0) {
+    case .queued: return MediaCoverBadge(symbol: "clock", label: "Queued", tint: accent)
+    case .downloading: return MediaCoverBadge(symbol: "arrow.down", label: "Downloading", tint: accent)
+    case .available: return MediaCoverBadge(symbol: "checkmark", label: "Available", tint: positive)
+    case .partlyAvailable: return MediaCoverBadge(symbol: "circle.lefthalf.filled", label: "Partly available", tint: accent)
+    case .blocklisted, .deleted: return MediaCoverBadge(symbol: "exclamationmark", label: "Needs attention", tint: negative)
+    case nil: break
+    }
+    switch requestStatus {
+    case 1: return MediaCoverBadge(symbol: "clock", label: "Pending", tint: warning)
+    case 2: return MediaCoverBadge(symbol: "checkmark.circle", label: "Approved", tint: accent)
+    case 5: return MediaCoverBadge(symbol: "checkmark", label: "Completed", tint: positive)
+    case 3, 4: return MediaCoverBadge(symbol: "exclamationmark", label: "Needs attention", tint: negative)
+    default:
+        return hasRequest ? MediaCoverBadge(symbol: "clock", label: "Requested", tint: warning) : nil
+    }
+}
+
+private struct MediaCoverBadgeView: View {
+    @Environment(\.palette) private var palette
+    let badge: MediaCoverBadge
+
+    var body: some View {
+        Color.clear
+            .overlay(alignment: .topTrailing) {
+                Image(systemName: badge.symbol)
+                    .font(.caption.bold())
+                    .foregroundStyle(palette.canvas)
+                    .frame(width: 30, height: 30)
+                    .background(badge.tint, in: Circle())
+                    .padding(6)
+            }
+            .overlay(alignment: .bottomLeading) {
+                Text(badge.label)
+                    .font(.caption2.bold())
+                    .foregroundStyle(palette.canvas)
+                    .lineLimit(1)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 4)
+                    .background(badge.tint, in: Capsule())
+                    .padding(6)
+            }
+            .accessibilityHidden(true)
     }
 }
 
@@ -1297,45 +1363,18 @@ private struct RequestPosterTile: View {
 
     private var title: String { details?.title ?? request.media?.displayTitle ?? "Media request" }
 
-    private var badge: (symbol: String, label: String, tint: Color) {
-        let availability = SeerrMediaAvailability(rawValue: request.media?.status ?? 0)
-        switch availability {
-        case .queued: return ("clock", "Queued", palette.accent)
-        case .downloading: return ("arrow.down", "Downloading", palette.accent)
-        case .available: return ("checkmark", "Available", palette.positive)
-        case .partlyAvailable: return ("circle.lefthalf.filled", "Partly available", palette.accent)
-        case .blocklisted, .deleted: return ("exclamationmark", "Needs attention", palette.negative)
-        default: break
-        }
-        switch request.status {
-        case 1: return ("clock", "Pending", palette.warning)
-        case 2: return ("checkmark.circle", "Approved", palette.accent)
-        case 5: return ("checkmark", "Completed", palette.positive)
-        default: return ("exclamationmark", "Needs attention", palette.negative)
-        }
+    private var badge: MediaCoverBadge {
+        mediaCoverBadge(
+            mediaStatus: request.media?.status(is4k: request.is4k == true),
+            requestStatus: request.status, hasRequest: true, accent: palette.accent,
+            positive: palette.positive, warning: palette.warning, negative: palette.negative
+        ) ?? MediaCoverBadge(symbol: "exclamationmark", label: "Needs attention", tint: palette.negative)
     }
 
     var body: some View {
         PosterTile(title: title) {
             MediaArtwork(path: details?.posterPath, aspectRatio: 2.0 / 3)
-                .overlay(alignment: .topTrailing) {
-                    Image(systemName: badge.symbol)
-                        .font(.caption.bold())
-                        .foregroundStyle(palette.canvas)
-                        .frame(width: 30, height: 30)
-                        .background(badge.tint, in: Circle())
-                        .padding(6)
-                }
-                .overlay(alignment: .bottomLeading) {
-                    Text(badge.label)
-                        .font(.caption2.bold())
-                        .foregroundStyle(palette.canvas)
-                        .lineLimit(1)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 4)
-                        .background(badge.tint, in: Capsule())
-                        .padding(6)
-                }
+                .overlay { MediaCoverBadgeView(badge: badge) }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(title), \(badge.label)")
@@ -1437,6 +1476,7 @@ private struct MediaDetailView: View {
     @Environment(\.palette) private var palette
     @State private var details: SeerrMediaDetails?
     @State private var relatedRequests: [SeerrRequest] = []
+    @State private var didLoadRelatedRequests = false
     @State private var selectedSeasons: Set<Int> = []
     @State private var allSeasons = true
     @State private var qualityProfiles: [SeerrClient.QualityProfile] = []
@@ -1456,6 +1496,22 @@ private struct MediaDetailView: View {
         request ?? relatedRequests.first(where: { $0.is4k != true }) ?? relatedRequests.first
     }
 
+    private var titleRequests: [SeerrRequest] {
+        var seen = Set<Int>()
+        return ([request].compactMap { $0 } + relatedRequests).filter { seen.insert($0.id).inserted }
+    }
+
+    private var requestedSeasonNumbers: Set<Int> {
+        if titleRequests.contains(where: { $0.seasons == nil }) {
+            return Set((details?.seasons ?? []).map(\.seasonNumber).filter { $0 > 0 })
+        }
+        return Set(titleRequests.flatMap { $0.seasons ?? [] }.map(\.seasonNumber))
+    }
+
+    private var remainingSeasons: [SeerrSeason] {
+        (details?.seasons ?? []).filter { $0.seasonNumber > 0 && !requestedSeasonNumbers.contains($0.seasonNumber) }
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
@@ -1463,7 +1519,7 @@ private struct MediaDetailView: View {
                 if let arrival { arrivalInformation(arrival) }
                 if let displayedRequest { RequestStatusRow(request: displayedRequest) }
                 if let displayedRequest, result.mediaType == .tv {
-                    requestedSeasonSummary(displayedRequest, availableSeasons: details?.seasons ?? [])
+                    requestedSeasonSummary(titleRequests, availableSeasons: details?.seasons ?? [])
                 }
                 if let displayedRequest {
                     requestedQualitySummary(displayedRequest)
@@ -1474,14 +1530,37 @@ private struct MediaDetailView: View {
                         Text(overview).font(Typeface.body).foregroundStyle(palette.textSecondary)
                     }
                 }
-                if displayedRequest == nil, result.id > 0, result.mediaType == .tv, let seasons = details?.seasons, !seasons.isEmpty {
+                if displayedRequest == nil, !hasRequest, result.id > 0, result.mediaType == .tv,
+                   let seasons = details?.seasons, !seasons.isEmpty {
                     seasonPicker(seasons)
+                }
+                if displayedRequest != nil, result.mediaType == .tv {
+                    if !didLoadRelatedRequests, message == nil {
+                        ProgressView("Checking requested seasons…")
+                    } else if details == nil {
+                        Text("Could not load the season list for this series.")
+                            .font(Typeface.caption)
+                            .foregroundStyle(palette.textSecondary)
+                    } else if details != nil, remainingSeasons.isEmpty {
+                        Text("All available seasons have already been requested.")
+                            .font(Typeface.caption)
+                            .foregroundStyle(palette.textSecondary)
+                    } else if details != nil {
+                        seasonPicker(remainingSeasons, title: "Request more seasons", allowsAll: false)
+                    }
                 }
                 if displayedRequest == nil, !qualityProfiles.isEmpty {
                     qualityProfilePicker
                 }
                 if let message { Text(message).font(Typeface.caption).foregroundStyle(palette.negative) }
-                if displayedRequest == nil, result.id > 0 { requestButton }
+                if result.id > 0 && (displayedRequest == nil || result.mediaType == .tv && didLoadRelatedRequests && details != nil && !remainingSeasons.isEmpty) {
+                    requestButton
+                }
+                if displayedRequest == nil, hasRequest, result.mediaType == .tv {
+                    Text("Seerr has a request for this series, but its season list could not be loaded.")
+                        .font(Typeface.caption)
+                        .foregroundStyle(palette.textSecondary)
+                }
                 if let cast = details?.cast, !cast.isEmpty {
                     castSection(cast)
                 }
@@ -1515,9 +1594,8 @@ private struct MediaDetailView: View {
             do {
                 let loaded = try await media.details(for: result)
                 details = loaded
-                if request == nil {
-                    relatedRequests = await media.matchingRequests(for: result, details: loaded)
-                }
+                relatedRequests = await media.matchingRequests(for: result, details: loaded)
+                didLoadRelatedRequests = true
             } catch let failure as SeerrFailure { message = failure.displayMessage }
             catch { message = "Could not load title details." }
         }
@@ -1587,11 +1665,17 @@ private struct MediaDetailView: View {
     }
 
     @ViewBuilder
-    private func requestedSeasonSummary(_ request: SeerrRequest, availableSeasons: [SeerrSeason]) -> some View {
-        let requested = Set((request.seasons ?? []).map(\.seasonNumber))
+    private func requestedSeasonSummary(_ requests: [SeerrRequest], availableSeasons: [SeerrSeason]) -> some View {
+        var requested = requestedSeasonNumbers
+        let isPartlyAvailable = requests.contains {
+            $0.media?.status(is4k: $0.is4k == true) == SeerrMediaAvailability.partlyAvailable.rawValue
+        }
+        if requested.isEmpty, requests.contains(where: { $0.seasons == nil }) {
+            requested = Set(availableSeasons.map(\.seasonNumber).filter { $0 > 0 })
+        }
         if !requested.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                SectionHeader(request.media?.status == SeerrMediaAvailability.partlyAvailable.rawValue
+                SectionHeader(isPartlyAvailable
                               ? "Partly available · requested seasons" : "Requested seasons")
                 ForEach(requested.sorted(), id: \.self) { number in
                     let season = availableSeasons.first { $0.seasonNumber == number }
@@ -1730,13 +1814,15 @@ private struct MediaDetailView: View {
         }
     }
 
-    private func seasonPicker(_ seasons: [SeerrSeason]) -> some View {
+    private func seasonPicker(_ seasons: [SeerrSeason], title: String = "Seasons", allowsAll: Bool = true) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            SectionHeader("Seasons")
-            Toggle("All seasons", isOn: $allSeasons)
-                .tint(palette.accent)
-                .frame(minHeight: 44)
-            if !allSeasons {
+            SectionHeader(title)
+            if allowsAll {
+                Toggle("All seasons", isOn: $allSeasons)
+                    .tint(palette.accent)
+                    .frame(minHeight: 44)
+            }
+            if !allowsAll || !allSeasons {
                 ForEach(seasons.filter { $0.seasonNumber > 0 }) { season in
                     Toggle(season.name ?? "Season \(season.seasonNumber)", isOn: Binding(
                         get: { selectedSeasons.contains(season.seasonNumber) },
@@ -1757,13 +1843,16 @@ private struct MediaDetailView: View {
     }
 
     private var requestButton: some View {
+        let isRequestingMore = displayedRequest != nil && result.mediaType == .tv
         Button {
             Task {
                 isRequesting = true
-                let seasons: SeerrSeasonSelection? = result.mediaType == .tv
-                    ? (allSeasons ? .all : .selected(selectedSeasons.sorted()))
-                    : nil
-                if await media.submit(result, seasons: seasons, profileID: selectedProfileID) {
+                let seasons: SeerrSeasonSelection? = if result.mediaType == .tv {
+                    isRequestingMore ? .selected(selectedSeasons.sorted())
+                        : (allSeasons ? .all : .selected(selectedSeasons.sorted()))
+                } else { nil }
+                let profileID = isRequestingMore ? (displayedRequest?.profileId ?? selectedProfileID) : selectedProfileID
+                if await media.submit(result, seasons: seasons, profileID: profileID) {
                     dismiss()
                     await media.refreshSuggestions(for: result.mediaType)
                 } else {
@@ -1774,11 +1863,16 @@ private struct MediaDetailView: View {
         } label: {
             Group {
                 if isRequesting { ProgressView().frame(maxWidth: .infinity, minHeight: 50) }
-                else { Text(media.isDemo ? "Requests unavailable in demo" : (hasRequest ? "Already requested" : "Request title")).frame(maxWidth: .infinity, minHeight: 50) }
+                else {
+                    Text(media.isDemo ? "Requests unavailable in demo" : (isRequestingMore ? "Request more seasons" : (hasRequest ? "Already requested" : "Request title")))
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                }
             }
         }
         .buttonStyle(.borderedProminent)
-        .disabled(media.isDemo || hasRequest || isRequesting || (result.mediaType == .tv && !allSeasons && selectedSeasons.isEmpty))
+        .disabled(media.isDemo || isRequesting || (isRequestingMore
+            ? selectedSeasons.isEmpty || remainingSeasons.isEmpty
+            : hasRequest || (result.mediaType == .tv && !allSeasons && selectedSeasons.isEmpty)))
     }
 }
 

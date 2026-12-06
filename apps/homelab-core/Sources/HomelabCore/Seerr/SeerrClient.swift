@@ -165,6 +165,7 @@ public struct SeerrSearchResult: Decodable, Identifiable, Sendable, Equatable {
     public let releaseDate: String?
     public let mediaStatus: Int?
     public let hasRequest: Bool
+    public let requestStatus: Int?
     public var stableID: String { "\(mediaType.rawValue)-\(id)" }
 
     enum CodingKeys: String, CodingKey {
@@ -175,7 +176,7 @@ public struct SeerrSearchResult: Decodable, Identifiable, Sendable, Equatable {
 
     public init(id: Int, mediaType: SeerrMediaType, title: String, overview: String? = nil,
                 posterPath: String? = nil, releaseDate: String? = nil,
-                mediaStatus: Int? = nil, hasRequest: Bool = false) {
+                mediaStatus: Int? = nil, hasRequest: Bool = false, requestStatus: Int? = nil) {
         self.id = id
         self.mediaType = mediaType
         self.title = title
@@ -184,6 +185,7 @@ public struct SeerrSearchResult: Decodable, Identifiable, Sendable, Equatable {
         self.releaseDate = releaseDate
         self.mediaStatus = mediaStatus
         self.hasRequest = hasRequest
+        self.requestStatus = requestStatus
     }
 
     public init(from decoder: Decoder) throws {
@@ -205,9 +207,12 @@ public struct SeerrSearchResult: Decodable, Identifiable, Sendable, Equatable {
         if let info = try container.decodeIfPresent(SearchMediaInfo.self, forKey: .mediaInfo) {
             mediaStatus = info.status
             hasRequest = !(info.requests ?? []).isEmpty
+            let statuses = Set((info.requests ?? []).compactMap(\.status))
+            requestStatus = [1, 2, 5, 4, 3].first(where: statuses.contains)
         } else {
             mediaStatus = nil
             hasRequest = false
+            requestStatus = nil
         }
     }
 }
