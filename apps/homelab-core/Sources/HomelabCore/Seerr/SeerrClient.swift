@@ -457,9 +457,14 @@ public struct SeerrClient: Sendable {
         return response.data
     }
 
-    public func request(_ result: SeerrSearchResult, seasons: SeerrSeasonSelection? = nil) async throws(SeerrFailure) -> SeerrRequest {
+    public func request(
+        _ result: SeerrSearchResult,
+        seasons: SeerrSeasonSelection? = nil,
+        profileID: Int? = nil
+    ) async throws(SeerrFailure) -> SeerrRequest {
         guard result.mediaType != .person else { throw .malformedResponse("People cannot be requested") }
         var fields: [String: Any] = ["mediaType": result.mediaType.rawValue, "mediaId": result.id]
+        if let profileID { fields["profileId"] = profileID }
         if result.mediaType == .tv {
             switch seasons ?? .all {
             case .all: fields["seasons"] = "all"

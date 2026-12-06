@@ -183,10 +183,10 @@ final class MediaStore {
         return requestDetails["\(type.rawValue)-\(id)"]
     }
 
-    func submit(_ result: SeerrSearchResult, seasons: SeerrSeasonSelection? = nil) async -> Bool {
+    func submit(_ result: SeerrSearchResult, seasons: SeerrSeasonSelection? = nil, profileID: Int? = nil) async -> Bool {
         guard !isDemo else { return false }
         do {
-            _ = try await client.request(result, seasons: seasons)
+            _ = try await client.request(result, seasons: seasons, profileID: profileID)
             await refreshRequests()
             return true
         } catch {
@@ -1091,6 +1091,9 @@ private struct MediaDetailView: View {
     @State private var details: SeerrMediaDetails?
     @State private var selectedSeasons: Set<Int> = []
     @State private var allSeasons = true
+    @State private var qualityProfiles: [SeerrClient.QualityProfile] = []
+    @State private var selectedProfileID: Int?
+    @State private var defaultProfileID: Int?
     @State private var isRequesting = false
     @State private var message: String?
     @State private var isManaging = false
@@ -1112,6 +1115,9 @@ private struct MediaDetailView: View {
                 }
                 if request == nil, result.mediaType == .tv, let seasons = details?.seasons, !seasons.isEmpty {
                     seasonPicker(seasons)
+                }
+                if request == nil, !qualityProfiles.isEmpty {
+                    qualityProfilePicker
                 }
                 if let message { Text(message).font(Typeface.caption).foregroundStyle(palette.negative) }
                 if request == nil { requestButton }
@@ -1147,6 +1153,41 @@ private struct MediaDetailView: View {
         do { details = try await media.details(for: result) }
         catch let failure as SeerrFailure { message = failure.displayMessage }
         catch { message = "Could not load title details." }
+
+        qualityProfiles = []
+        defaultProfileID = nil
+        selectedProfileID = nil
+        do {
+            let viewer = try await media.managementViewer()
+            guard viewer.canRequestAdvanced else { return }
+            let services = try await media.services(for: result.mediaType)
+            guard let service = services.first(where: { !$0.is4k && $0.isDefault }) else { return }
+            let profiles = try await media.profiles(for: result.mediaType, serverID: service.id)
+            qualityProfiles = profiles
+            defaultProfileID = service.activeProfileId
+        } catch {
+            // Quality selection is optional; Seerr can still apply its configured default.
+        }
+    }
+
+    private var qualityProfilePicker: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionHeader("Quality")
+            Picker("Quality profile", selection: $selectedProfileID) {
+                Text(defaultProfileLabel).tag(Int?.none)
+                ForEach(qualityProfiles) { profile in
+                    Text(profile.name).tag(Optional(profile.id))
+                }
+            }
+            .pickerStyle(.menu)
+        }
+    }
+
+    private var defaultProfileLabel: String {
+        guard let name = qualityProfiles.first(where: { $0.id == defaultProfileID })?.name else {
+            return "Service default"
+        }
+        return "Service default (\(name))"
     }
 
     private var hero: some View {
@@ -1267,7 +1308,7 @@ private struct MediaDetailView: View {
                 let seasons: SeerrSeasonSelection? = result.mediaType == .tv
                     ? (allSeasons ? .all : .selected(selectedSeasons.sorted()))
                     : nil
-                if await media.submit(result, seasons: seasons) {
+                if await media.submit(result, seasons: seasons, profileID: selectedProfileID) {
                     dismiss()
                     await media.refreshSuggestions(for: result.mediaType)
                 } else {
