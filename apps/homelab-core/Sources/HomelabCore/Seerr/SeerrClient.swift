@@ -414,6 +414,13 @@ public struct SeerrClient: Sendable {
         ])
     }
 
+    public func deleteMedia(id: Int, fileCopies: [Bool]) async throws(SeerrFailure) {
+        for is4k in fileCopies {
+            try await removeMediaFiles(id: id, is4k: is4k)
+        }
+        try await clearMediaRecord(id: id)
+    }
+
     private func servicePath(_ type: SeerrMediaType) throws(SeerrFailure) -> String {
         switch type {
         case .movie: "service/radarr"
@@ -566,6 +573,7 @@ public struct SeerrClient: Sendable {
         public let permissions: Int?
 
         private var flags: Int { permissions ?? 0 }
+        public var canDeleteMediaFiles: Bool { flags & 2 != 0 }
         public var canManageRequests: Bool { flags & (2 | 16) != 0 }
         public var canRequestAdvanced: Bool { canManageRequests || flags & 8192 != 0 }
     }

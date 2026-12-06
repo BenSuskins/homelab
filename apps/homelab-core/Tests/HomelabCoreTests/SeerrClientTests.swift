@@ -367,6 +367,30 @@ struct SeerrManagementTests {
         #expect(sent[3].url?.query == "is4k=false")
     }
 
+    @Test("deletes linked media files before its Seerr record and requests")
+    func deleteMedia() async throws {
+        let transport = SeerrStubTransport(responses: Array(repeating: .init(statusCode: 204, headers: [:], data: Data()), count: 3))
+        let client = SeerrClient(transport: transport, tokens: InMemoryTokenStore(token: "session"))
+
+        try await client.deleteMedia(id: 13, fileCopies: [false, true])
+
+        let sent = await transport.requests
+        #expect(sent.map { $0.url?.path } == [
+            "/api/v1/media/13/file", "/api/v1/media/13/file", "/api/v1/media/13",
+        ])
+        #expect(sent[0].url?.query == "is4k=false")
+        #expect(sent[1].url?.query == "is4k=true")
+    }
+
+    @Test("exposes Seerr admin permission for media file removal")
+    func adminCanDeleteMediaFiles() throws {
+        let admin = try JSONDecoder().decode(SeerrClient.Viewer.self, from: Data(#"{"id":1,"permissions":2}"#.utf8))
+        let requester = try JSONDecoder().decode(SeerrClient.Viewer.self, from: Data(#"{"id":2,"permissions":8}"#.utf8))
+
+        #expect(admin.canDeleteMediaFiles)
+        #expect(!requester.canDeleteMediaFiles)
+    }
+
     @Test("preserves the session when Seerr denies request deletion")
     func deniedDeletion() async throws {
         let transport = SeerrStubTransport(responses: [
@@ -383,66 +407,4 @@ struct SeerrManagementTests {
         #expect(await tokens.token() == "session")
     }
 
-    @Test("checks a Media Services connection over HTTP")
-    func checksHTTPMediaServiceConnection() async throws {
-        let transport = SeerrStubTransport(responses: [
-            .init(statusCode: 200, headers: [:], data: Data(#"{"appName":"Sonarr"}"#.utf8)),
-        ])
-        let client = try ArrClient(
-            kind: .sonarr, url: "http://192.168.1.10:8989/sonarr", apiKey: "fixture", transport: transport
-        )
-
-        try await client.checkConnection()
-
-        let requests = await transport.requests
-        let request = try #require(requests.first)
-        #expect(request.url?.absoluteString == "http://192.168.1.10:8989/sonarr/api/v3/system/status")
-        #expect(request.value(forHTTPHeaderField: "X-Api-Key") == "fixture")
-    }
-
-    @Test("preserves Sonarr fields and searches the newly monitored season")
-    func saveSonarrSeasons() async throws {
-        let fixture = Data(#"{"id":5,"tvdbId":23,"qualityProfileId":3,"path":"/tv/Example","seasons":[{"seasonNumber":1,"monitored":true},{"seasonNumber":2,"monitored":false}]}"#.utf8)
-        let transport = SeerrStubTransport(responses: [
-            .init(statusCode: 200, headers: [:], data: fixture),
-            .init(statusCode: 200, headers: [:], data: fixture),
-            .init(statusCode: 400, headers: [:], data: Data()),
-            .init(statusCode: 201, headers: [:], data: Data()),
-        ])
-        let title = try JSONDecoder().decode(ArrClient.Title.self, from: fixture)
-        let client = try ArrClient(kind: .sonarr, url: "https://sonarr.test/sonarr", apiKey: "fixture", transport: transport)
-        let searches = try await client.save(title, profileID: 3, monitored: [2])
-        #expect(searches == [.season(series: 5, season: 2)])
-        let search = try #require(searches.first)
-        do {
-            try await client.search(search)
-            Issue.record("Expected Sonarr to reject the first search")
-        } catch ArrFailure.http(400) {
-            try await client.search(search)
-        }
-        let sent = await transport.requests
-        #expect(sent.compactMap { $0.url?.path } == [
-            "/sonarr/api/v3/series/5", "/sonarr/api/v3/series/5", "/sonarr/api/v3/command", "/sonarr/api/v3/command",
-        ])
-        let payload = try #require(sent[1].httpBody)
-        let body = try #require(JSONSerialization.jsonObject(with: payload) as? [String: Any])
-        #expect(body["path"] as? String == "/tv/Example")
-        let seasons = try #require(body["seasons"] as? [[String: Any]])
-        #expect(seasons.map { $0["monitored"] as? Bool } == [false, true])
-    }
-
-    @Test("rejects a mismatched catalog ID before editing a Radarr movie")
-    func validatesRadarrIdentity() async throws {
-        let transport = SeerrStubTransport(responses: [
-            .init(statusCode: 200, headers: [:], data: Data(#"{"id":5,"tmdbId":22,"qualityProfileId":3}"#.utf8)),
-        ])
-        let client = try ArrClient(kind: .radarr, url: "https://radarr.test", apiKey: "fixture", transport: transport)
-        do {
-            _ = try await client.title(externalID: 5, catalogID: 23)
-            Issue.record("Expected a mismatched movie to be rejected")
-        } catch ArrFailure.titleUnavailable {
-            let sent = await transport.requests
-            #expect(sent.compactMap(\.httpMethod) == ["GET"])
-        }
-    }
 }

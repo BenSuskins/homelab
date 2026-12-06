@@ -41,12 +41,18 @@
 	<key>NSFaceIDUsageDescription</key>
 	<string>Confirms it is you before running a workflow or merging a pull request, both of which deploy to the homelab.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Connects to media services and monitors on your local network.</string>
-	<!-- Media Services accepts user-configured HTTP URLs, so their hosts are unknown at build time. -->
+	<string>Monitors services on your local network.</string>
+	<!-- Prometheus and Loki use plain HTTP on the homelab host. -->
 	<key>NSAppTransportSecurity</key>
 	<dict>
-		<key>NSAllowsArbitraryLoads</key>
-		<true/>
+		<key>NSExceptionDomains</key>
+		<dict>
+			<key>192.168.0.203</key>
+			<dict>
+				<key>NSExceptionAllowsInsecureHTTPLoads</key>
+				<true/>
+			</dict>
+		</dict>
 	</dict>
 </dict>
 </plist>
