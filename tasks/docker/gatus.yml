@@ -42,5 +42,7 @@
       - "8080:8080"
     networks:
       - name: homelab
+    # OIDC discovery needs the HTTPS issuer hostname, which is LAN-only.
+    etc_hosts: "{{ {('authelia.' ~ domain): groups['gateway'][0]} }}"
     volumes:
       - "{{ base_dir }}/gatus:/config"
