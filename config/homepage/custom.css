@@ -32,10 +32,6 @@
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
-#inner_wrapper > div:has(> #information-widgets) {
-  max-width: 68rem;
-}
-
 #information-widgets {
   margin: clamp(1.5rem, 5vw, 2.5rem) var(--homepage-gutter) 1.25rem;
 }
@@ -95,21 +91,12 @@
 
 .services-list,
 .bookmark-group ul:has(.bookmark-text) {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
   gap: 0.625rem;
   margin-bottom: 0;
 }
 
 .services-list {
   margin-top: 0.5rem;
-}
-
-@media (min-width: 48rem) {
-  .services-list,
-  .bookmark-group ul:has(.bookmark-text) {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
 .service,
