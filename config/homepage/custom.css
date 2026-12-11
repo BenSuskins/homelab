@@ -1,174 +1,225 @@
-body,
-* {
-  font-family: ui-rounded, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
+/* Palette and type scale from taste/homelab-ios. */
+:root {
+  --homepage-surface: #fff;
+  --homepage-raised: #e8e7ef;
+  --homepage-ink: #191921;
+  --homepage-secondary: #52525f;
+  --homepage-line: #dedde6;
+  --homepage-accent: #005dbf;
+  --homepage-selection: #e4efff;
+  --homepage-service: #6042a5;
+  --homepage-service-surface: #efecf6;
+  --homepage-bookmark-surface: #e6eff9;
+  --homepage-card-radius: 1.375rem;
+  --homepage-card-gap: 0.625rem;
+  --homepage-section-gap: 1.5rem;
+  --homepage-gutter: clamp(1.25rem, 4vw, 2.25rem);
 }
 
-html,
-body,
-#__next,
-#page_wrapper,
+:root.light {
+  --bg-color: 241 240 246;
+}
+
+:root.dark {
+  --bg-color: 16 16 20;
+  --homepage-surface: #1e1e26;
+  --homepage-raised: #2c2c37;
+  --homepage-ink: #f7f7fc;
+  --homepage-secondary: #c1c1cd;
+  --homepage-line: #353540;
+  --homepage-accent: #78b9ff;
+  --homepage-selection: #20344f;
+  --homepage-service: #c1abff;
+  --homepage-service-surface: #2e2c3c;
+  --homepage-bookmark-surface: #272e3c;
+}
+
 #inner_wrapper {
-  background-color: #f7f1e7 !important;
-  color: #343c31 !important;
+  color: var(--homepage-ink);
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
-h1,
-h2,
-h3,
-h4,
-h5,
-h6,
-.service-group-name,
-.service-name {
-  font-family: ui-rounded, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
+#information-widgets {
+  margin: clamp(1.5rem, 5vw, 3rem) var(--homepage-gutter) var(--homepage-section-gap);
+}
+
+#widgets-wrap {
+  align-items: baseline;
+  gap: 0.375rem 1rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--homepage-line);
 }
 
 .information-widget-greeting span {
-  font-family: ui-rounded, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
-  color: #343c31 !important;
+  margin-inline-end: 0;
+  color: var(--homepage-ink);
+  font-size: clamp(1.625rem, 5vw, 2.125rem);
   font-weight: 700;
+  line-height: 1.2;
+  text-wrap: balance;
+}
+
+#information-widgets-right {
+  margin: 0;
+  flex: 0 1 auto;
 }
 
 .information-widget-datetime span {
-  color: #777568 !important;
+  color: var(--homepage-secondary);
+  font-size: 0.9375rem;
   font-variant-numeric: tabular-nums;
 }
 
-.service-group-icon > div {
-  background: #8b503c !important;
+#services,
+#bookmarks,
+#layout-groups {
+  gap: var(--homepage-section-gap) 0;
+  margin: 0 calc(var(--homepage-gutter) - 0.25rem) var(--homepage-section-gap);
 }
 
-.bookmark-icon {
-  background-color: #e6eddd !important;
-  border-right: 1px solid #e6dfd2;
-  color: #3c654c !important;
-}
-
-.service-group-name {
-  color: #777568 !important;
+.service-group-name,
+.bookmark-group-name {
+  color: var(--homepage-ink);
+  font-size: 1.25rem;
   font-weight: 600;
+  line-height: 1.25;
 }
 
-.service-name {
-  color: #343c31 !important;
-  font-weight: 600;
+.service-group-icon > div,
+.bookmark-group-icon > div {
+  background-color: var(--homepage-accent) !important;
 }
 
-.service-description {
-  color: #777568 !important;
-  font-weight: 400;
+.services-list,
+.bookmark-group ul {
+  column-gap: var(--homepage-card-gap);
+}
+
+.service-card,
+.bookmark > a {
+  background-color: var(--card-surface);
+  border: 1px solid var(--homepage-line);
+  border-radius: var(--homepage-card-radius);
+  box-shadow: none;
+  color: var(--homepage-ink);
 }
 
 .service-card {
-  background-color: #fffcf6 !important;
-  border: 1px solid #e6dfd2;
-  border-radius: 1.25rem;
-  box-shadow: none !important;
-}
+  --card-surface: var(--homepage-service-surface);
+  --icon-color: var(--homepage-service);
 
-.service-card:hover {
-  border-color: #3c654c;
+  padding: 0;
 }
 
 .bookmark > a {
-  background: #fffcf6 !important;
-  border: 1px solid #e6dfd2;
-  border-radius: 0.875rem !important;
-  box-shadow: none !important;
-  color: #343c31 !important;
+  --card-surface: var(--homepage-bookmark-surface);
+  --icon-color: var(--homepage-accent);
 }
 
-.bookmark > a:hover {
-  background: #fffcf6 !important;
-  border-color: #3c654c;
+@media (hover: hover) {
+  .service-card:has(a:hover),
+  .bookmark > a:hover {
+    border-color: var(--homepage-accent);
+  }
 }
 
+.service-title,
+.bookmark > a > div:has(.bookmark-text) {
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 3.75rem;
+  padding: 0.375rem 0.875rem;
+}
+
+.service-title-text,
+.bookmark-text {
+  min-width: 0;
+}
+
+.service-icon,
+.bookmark-icon {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  color: var(--icon-color);
+  background-color: var(--homepage-raised);
+  background-color: color-mix(in srgb, var(--icon-color) 14%, var(--homepage-surface));
+}
+
+.service-icon > :is(img, div) {
+  width: 1.25rem !important;
+  height: 1.25rem !important;
+}
+
+/* Homepage supplies inline colors only for masked glyphs. */
+.service-icon > div[style*="mask"],
+.bookmark-icon > div > div[style*="mask"] {
+  background-color: var(--icon-color) !important;
+}
+
+.bookmark > a > .bookmark-icon {
+  align-self: center;
+  justify-self: center;
+}
+
+.service-name,
 .bookmark-name {
-  color: #343c31 !important;
-  font-size: 0.875rem !important;
+  padding-inline: 0;
+  color: var(--homepage-ink);
+  font-size: 1.0625rem;
   font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
 }
 
+.service-description,
 .bookmark-description {
-  color: #777568 !important;
+  color: var(--homepage-secondary);
+  font-size: 0.875rem;
+  font-weight: 400;
+  line-height: 1.4;
 }
 
-.bookmark > a:focus-visible,
-.service-card:focus-visible {
-  outline: 3px solid #b88642 !important;
-  outline-offset: 3px;
+.service-description:not(:empty) {
+  margin-top: 0.1875rem;
 }
 
-.dark,
-.dark body,
-.dark #__next,
-.dark #page_wrapper,
-.dark #inner_wrapper {
-  background-color: #1e241e !important;
-  color: #eee9dc !important;
+.bookmark-text {
+  flex-wrap: wrap;
+  gap: 0 0.5rem;
+  padding-block: 0.375rem;
 }
 
-.dark .service-card {
-  background-color: #292f28 !important;
-  border-color: #41483d;
-  color: #eee9dc !important;
+.bookmark-text > div {
+  max-width: 100%;
+  padding: 0;
 }
 
-.dark .service-card:hover {
-  border-color: #a6c49b;
+.service-card :is(a, button):focus-visible,
+.bookmark > a:focus-visible {
+  outline: 2px solid var(--homepage-accent);
+  outline-offset: -2px;
 }
 
-.dark .information-widget-greeting span {
-  color: #eee9dc !important;
+.service-card:focus-within,
+.bookmark > a:focus-visible {
+  border-color: var(--homepage-accent);
+  background-color: var(--homepage-selection);
 }
 
-.dark .information-widget-datetime span {
-  color: #b1ae9f !important;
+#style svg {
+  color: var(--homepage-secondary);
 }
 
-.dark .service-group-icon > div {
-  background: #d59a7e !important;
+#style svg:hover {
+  color: var(--homepage-accent);
 }
 
-.dark .bookmark-icon {
-  background-color: #343d32 !important;
-  border-right-color: #41483d;
-  color: #a6c49b !important;
-}
-
-.dark .service-group-name,
-.dark .service-name {
-  color: #eee9dc !important;
-}
-
-.dark .service-group-name {
-  color: #b1ae9f !important;
-}
-
-.dark .service-description {
-  color: #b1ae9f !important;
-}
-
-.dark .bookmark > a {
-  background: #292f28 !important;
-  border-color: #41483d;
-  color: #eee9dc !important;
-}
-
-.dark .bookmark > a:hover {
-  background: #292f28 !important;
-  border-color: #a6c49b;
-}
-
-.dark .bookmark-name {
-  color: #eee9dc !important;
-}
-
-.dark .bookmark-description {
-  color: #b1ae9f !important;
-}
-
-.dark .bookmark > a:focus-visible,
-.dark .service-card:focus-visible {
-  outline-color: #d7b36f !important;
+@media (prefers-reduced-motion: reduce) {
+  .service-card,
+  .bookmark > a {
+    transition: none;
+  }
 }
