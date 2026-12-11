@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Taste · Homelab iOS</title>
+<style>
+  :root {
+    --canvas: #141414;
+    --canvas-ink: #aaa;
+    --canvas-ink-strong: #ededed;
+    --canvas-panel: rgb(28 28 28 / .92);
+    --canvas-line: rgb(255 255 255 / .1);
+  }
+  :root {
+    --taste-ground: #101014;
+    --taste-surface: #1e1e26;
+    --taste-ink: #f7f7fc;
+    --taste-ink-soft: #c1c1cd;
+    --taste-line: #353540;
+    --taste-accent: #78b9ff;
+    --taste-selection: #20344f;
+    --taste-radius: 22px;
+    --taste-gutter: 20px;
+    --taste-section-gap: 24px;
+    --taste-sans: system-ui, sans-serif;
+    --taste-mono: ui-monospace, monospace;
+  }
+</style>
+<script src="canvas.js"></script>
+</head>
+<body>
+<!--
+TASTE · HOMELAB IOS
+Source: SwiftUI at 98f309c and a 402 × 874 pt iOS 26.5 simulator, running the app's demo data.
+Feels: A quiet infrastructure dashboard with soft graphite cards, pastel status cues, and readings you can scan at a glance.
+Rules:
+  - Use a 20 pt phone gutter, a 24 pt section gap and 10 pt within card groups.
+  - Use a 34 pt bold screen title, 20 pt semibold section labels and 22 pt tabular tile values at default text size.
+  - Use a 22 pt continuous card corner, 14 pt tile padding and a 32 pt symbol disc.
+  - Tint the card at 10%, the icon disc at 14% and the status capsule at 12%.
+  - Keep #78B9FF for actions and selection. Pair status color with a word or symbol.
+  - Use an 8 pt activity dot with a ring that expands to 2.2× over 1.4 s. Keep it still with Reduce Motion.
+Swaps: SF Pro and SF Mono → platform system-ui and ui-monospace. Original vector marks stand in for SF Symbols.
+Avoid: Glass on content cards, color-only status, and fixed text sizing in SwiftUI.
+Scale: 1 SwiftUI point per CSS pixel at default text size. Browser line heights, marks and glass are approximations.
+source.png is the reference: not committed, remove it before sharing.
+-->
+
+<template id="source" data-name="Source · Home in iOS Simulator" data-w="426">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink-soft); font: 13px/18px var(--taste-sans); }
+    figure { margin: 0; padding: 12px; }
+    img { display: block; width: 100%; height: auto; }
+    img[hidden] { display: none; }
+    figcaption { padding: 10px 8px 4px; }
+  </style>
+  <figure>
+    <img src="source.png" width="1206" height="2622" alt="Whole screenshot of the iOS app's dark Home tab in demo mode"
+         onerror="this.hidden = true; this.nextElementSibling.textContent = 'Local iOS Simulator reference. Add source.png here to compare.'">
+    <figcaption>iOS 26.5 Simulator · 1206 × 2622 px · 3×</figcaption>
+  </figure>
+</template>
+
+<template id="palette" data-name="Palette · graphite and its light mapping" data-w="532">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font: 13px/18px var(--taste-sans); }
+    .wrap { padding: var(--taste-gutter); }
+    .strip { display: flex; overflow: hidden; height: 46px; border-radius: 12px; outline: 1px solid var(--taste-line); }
+    .strip i { background: var(--swatch); flex: var(--share); }
+    .strip + .strip { margin-top: 6px; }
+    dl { margin: var(--taste-section-gap) 0 0; }
+    dl div { display: grid; grid-template-columns: 1.15fr 1fr 1fr 1.45fr; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--taste-line); }
+    dt, dd { margin: 0; }
+    dt { font-weight: 600; }
+    code { display: inline-flex; align-items: center; gap: 6px; font: 12px/18px var(--taste-mono); color: var(--taste-ink-soft); }
+    code::before { content: ""; width: 10px; height: 10px; border-radius: 3px; background: var(--swatch); outline: 1px solid var(--taste-line); }
+    dd:last-child { color: var(--taste-ink-soft); }
+  </style>
+  <div class="wrap">
+    <!-- Shares are percentages of each Home capture, rounded to one decimal. The final band groups remaining pixels. -->
+    <div class="strip" aria-label="Dark appearance">
+      <i style="--swatch:var(--taste-ground);--share:43.8"></i><i style="--swatch:var(--taste-surface);--share:19.8"></i>
+      <i style="--swatch:#272e3c;--share:5.6"></i><i style="--swatch:#2e2c3c;--share:5.6"></i>
+      <i style="--swatch:#342b2b;--share:5.6"></i><i style="--swatch:#342936;--share:5.6"></i>
+      <i style="--swatch:#141415;--share:4.4"></i><i style="--swatch:var(--taste-ink);--share:1.4"></i>
+      <i style="--swatch:var(--taste-line);--share:8.2"></i>
+    </div>
+    <div class="strip" aria-label="Light appearance">
+      <i style="--swatch:#f1f0f6;--share:38.5"></i><i style="--swatch:#ffffff;--share:20.2"></i>
+      <i style="--swatch:#e6eff9;--share:5.6"></i><i style="--swatch:#efecf6;--share:5.6"></i>
+      <i style="--swatch:#f9eee6;--share:5.6"></i><i style="--swatch:#fde7ed;--share:5.6"></i>
+      <i style="--swatch:#f8f8f9;--share:4.5"></i><i style="--swatch:#191921;--share:1.4"></i>
+      <i style="--swatch:#dedde6;--share:13"></i>
+    </div>
+    <dl>
+      <div><dt>Role</dt><dd>Dark</dd><dd>Light</dd><dd>Use</dd></div>
+      <div><dt>Canvas</dt><dd><code style="--swatch:#101014">#101014</code></dd><dd><code style="--swatch:#F1F0F6">#F1F0F6</code></dd><dd>Screen</dd></div>
+      <div><dt>Surface</dt><dd><code style="--swatch:#1E1E26">#1E1E26</code></dd><dd><code style="--swatch:#FFFFFF">#FFFFFF</code></dd><dd>Cards</dd></div>
+      <div><dt>Raised</dt><dd><code style="--swatch:#2C2C37">#2C2C37</code></dd><dd><code style="--swatch:#E8E7EF">#E8E7EF</code></dd><dd>Grouped control</dd></div>
+      <div><dt>Border</dt><dd><code style="--swatch:#353540">#353540</code></dd><dd><code style="--swatch:#DEDDE6">#DEDDE6</code></dd><dd>Dividers</dd></div>
+      <div><dt>Strong border</dt><dd><code style="--swatch:#777786">#777786</code></dd><dd><code style="--swatch:#838391">#838391</code></dd><dd>Prominent edge</dd></div>
+      <div><dt>Primary text</dt><dd><code style="--swatch:#F7F7FC">#F7F7FC</code></dd><dd><code style="--swatch:#191921">#191921</code></dd><dd>Titles, readings</dd></div>
+      <div><dt>Secondary text</dt><dd><code style="--swatch:#C1C1CD">#C1C1CD</code></dd><dd><code style="--swatch:#52525F">#52525F</code></dd><dd>Supporting lines</dd></div>
+      <div><dt>Tertiary text</dt><dd><code style="--swatch:#A0A0AF">#A0A0AF</code></dd><dd><code style="--swatch:#626270">#626270</code></dd><dd>Quiet metadata</dd></div>
+      <div><dt>Accent</dt><dd><code style="--swatch:#78B9FF">#78B9FF</code></dd><dd><code style="--swatch:#005DBF">#005DBF</code></dd><dd>Actions</dd></div>
+      <div><dt>Muted accent</dt><dd><code style="--swatch:#20344F">#20344F</code></dd><dd><code style="--swatch:#E4EFFF">#E4EFFF</code></dd><dd>Selected range</dd></div>
+      <div><dt>Positive</dt><dd><code style="--swatch:#78D99A">#78D99A</code></dd><dd><code style="--swatch:#21663D">#21663D</code></dd><dd>Up, passed</dd></div>
+      <div><dt>Warning</dt><dd><code style="--swatch:#FFC17B">#FFC17B</code></dd><dd><code style="--swatch:#854900">#854900</code></dd><dd>Strained, awaiting</dd></div>
+      <div><dt>Negative</dt><dd><code style="--swatch:#FF9BA4">#FF9BA4</code></dd><dd><code style="--swatch:#A12F45">#A12F45</code></dd><dd>Down, failed</dd></div>
+      <div><dt>In progress</dt><dd><code style="--swatch:#C1ABFF">#C1ABFF</code></dd><dd><code style="--swatch:#6042A5">#6042A5</code></dd><dd>Queued, running</dd></div>
+    </dl>
+    <dl aria-label="Tile symbol tints and composites">
+      <div><dt>Tile wash</dt><dd>Dark</dd><dd>Light</dd><dd>Use</dd></div>
+      <div><dt>Blue</dt><dd><code style="--swatch:#272E3C">#272E3C</code></dd><dd><code style="--swatch:#E6EFF9">#E6EFF9</code></dd><dd>Host tile</dd></div>
+      <div><dt>Violet</dt><dd><code style="--swatch:#2E2C3C">#2E2C3C</code></dd><dd><code style="--swatch:#EFECF6">#EFECF6</code></dd><dd>Service tile</dd></div>
+      <div><dt>Orange</dt><dd><code style="--swatch:#342B2B">#342B2B</code></dd><dd><code style="--swatch:#F9EEE6">#F9EEE6</code></dd><dd>Workflow tile</dd></div>
+      <div><dt>Pink</dt><dd><code style="--swatch:#342936">#342936</code></dd><dd><code style="--swatch:#FDE7ED">#FDE7ED</code></dd><dd>Review tile</dd></div>
+      <div><dt>Tab material</dt><dd><code style="--swatch:#141415">#141415</code></dd><dd><code style="--swatch:#F8F8F9">#F8F8F9</code></dd><dd>Sampled fill</dd></div>
+    </dl>
+  </div>
+</template>
+
+<template id="fonts" data-name="Fonts · SF Pro and SF Mono" data-w="420">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font-family: var(--taste-sans); }
+    section { padding: var(--taste-gutter); }
+    section + section { border-top: 1px solid var(--taste-line); font-family: var(--taste-mono); }
+    .sample { display: block; font-size: 64px; line-height: 1; }
+    .glyphs { margin: 10px 0 16px; font-size: 15px; line-height: 20px; overflow-wrap: anywhere; }
+    .detail { color: var(--taste-ink-soft); font-size: 13px; line-height: 20px; }
+    .weight { margin: 4px 0; font-size: 17px; line-height: 22px; }
+  </style>
+  <section>
+    <div class="detail">SF Pro · system-ui in the canvas</div>
+    <strong class="sample">Aa</strong>
+    <p class="glyphs">ABCDEFGHIJKLMNOPQRSTUVWXYZ<br>abcdefghijklmnopqrstuvwxyz 0123456789</p>
+    <p class="weight" style="font-weight:700">700 · screen title, dashboard values</p>
+    <p class="weight" style="font-weight:600">600 · section labels, headlines</p>
+    <p class="weight" style="font-weight:500">500 · back links, inline actions</p>
+    <p class="weight">400 · body, supporting text</p>
+  </section>
+  <section>
+    <div class="detail">SF Mono · ui-monospace in the canvas</div>
+    <span class="sample">Mm</span>
+    <p class="glyphs">ABCDEFGHIJKLMNOPQRSTUVWXYZ<br>abcdefghijklmnopqrstuvwxyz 0123456789</p>
+    <p class="weight">400 · logs and codes</p>
+  </section>
+</template>
+
+<template id="type-scale" data-name="Type scale · default Dynamic Type" data-w="548">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font-family: var(--taste-sans); }
+    .wrap { padding: 12px var(--taste-gutter); }
+    .row { display: grid; grid-template-columns: 1fr 210px; gap: 12px; align-items: baseline; padding: 9px 0; }
+    .row + .row { border-top: 1px solid var(--taste-line); }
+    small { color: var(--taste-ink-soft); font-size: 12px; }
+    code { font-family: var(--taste-mono); }
+    .digits { font-variant-numeric: tabular-nums; }
+  </style>
+  <div class="wrap">
+    <div class="row"><span style="font:700 34px/41px var(--taste-sans)">System overview</span><small>Screen · 700 · 34/41 · auto</small></div>
+    <div class="row"><span class="digits" style="font-size:22px;line-height:28px;font-weight:700">18 / 20</span><small>Tile value · 700 · 22/28 · auto</small></div>
+    <div class="row"><span style="font-size:22px;line-height:28px;font-weight:600">Queue summary</span><small>Title · 600 · 22/28 · auto</small></div>
+    <div class="row"><span style="font-size:20px;line-height:25px;font-weight:600">Recent checks</span><small>Section / metric · 600 · 20/25 · auto</small></div>
+    <div class="row"><span style="font-size:17px;line-height:22px;font-weight:600">Edge gateway</span><small>Headline · 600 · 17/22 · auto</small></div>
+    <div class="row"><span style="font-size:17px;line-height:22px">One endpoint is slow</span><small>Body · 400 · 17/22 · auto</small></div>
+    <div class="row"><code style="font-size:16px;line-height:21px">probe finished: 204</code><small>Monospaced · 400 · 16/21 · auto</small></div>
+    <div class="row"><span style="font-size:15px;line-height:20px;font-weight:600">Last day</span><small>Range · 600 · 15/20 · auto</small></div>
+    <div class="row"><span style="font-size:15px;line-height:20px">Checked a minute ago</span><small>Supporting · 400 · 15/20 · auto</small></div>
+    <div class="row"><span style="font-size:13px;line-height:18px;font-weight:500">See all checks</span><small>Inline action · 500 · 13/18 · auto</small></div>
+    <div class="row"><span style="font-size:13px;line-height:18px">Read only</span><small>Footnote · 400 · 13/18 · auto</small></div>
+    <div class="row"><code style="font-size:13px;line-height:18px">worker/queue</code><small>Monospaced small · 400 · 13/18 · auto</small></div>
+    <div class="row"><span style="font-size:10px;line-height:12px;font-weight:500">Library</span><small>Native tab label ≈ 500 · 10/12 · auto</small></div>
+  </div>
+</template>
+
+<template id="signature" data-name="Signature · four readings at a glance" data-w="402">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font: 17px/22px var(--taste-sans); }
+    section { padding: var(--taste-gutter); }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .tile { box-sizing: border-box; min-height: 124px; padding: 14px; border-radius: var(--taste-radius);
+      background: color-mix(in srgb, var(--tint) 10%, var(--taste-surface)); }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 9px; }
+    .disc { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%;
+      background: color-mix(in srgb, var(--tint) 14%, transparent); color: var(--tint); }
+    svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+    strong { font-size: 22px; line-height: 28px; font-variant-numeric: tabular-nums; }
+    h2 { font-size: inherit; line-height: inherit; font-weight: 600; margin: 0 0 9px; }
+    p { margin: 0; color: var(--taste-ink-soft); font-size: 15px; line-height: 20px; }
+  </style>
+  <section class="grid" aria-label="Dashboard readings">
+    <article class="tile" style="--tint:var(--taste-accent)">
+      <header><span class="disc"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2" width="13" height="12" rx="2"/><path d="M2 6h12M2 10h12m-9-6h.1m-.1 4h.1m-.1 4h.1"/></svg></span><strong>4/4</strong></header>
+      <h2>Nodes</h2><p>Reporting</p>
+    </article>
+    <article class="tile" style="--tint:#c1abff">
+      <header><span class="disc"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m8 1.5 6.5 4L8 9.5l-6.5-4zM1.5 8.5 8 12l6.5-3.5M1.5 11.5 8 15l6.5-3.5"/></svg></span><strong>9/9</strong></header>
+      <h2>Endpoints</h2><p>Reachable</p>
+    </article>
+    <article class="tile" style="--tint:#ffa056">
+      <header><span class="disc"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 6a5.7 5.7 0 0 0-10-2m-1 .3v3H5m-2.5 2.7a5.7 5.7 0 0 0 10 2m1-.3v-3H11"/></svg></span><strong>5</strong></header>
+      <h2>Jobs</h2><p>1 queued</p>
+    </article>
+    <article class="tile" style="--tint:#ff8ac4">
+      <header><span class="disc"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3v10M5 6c0 3 6 1 6 5M3 5l2-2 2 2"/><circle cx="11" cy="12" r="1.2"/></svg></span><strong>2</strong></header>
+      <h2>Code reviews</h2><p>1 ready</p>
+    </article>
+  </section>
+</template>
+
+<template id="range" data-name="Filter · selected time range in light appearance" data-w="402">
+  <style>
+    :host { display: block; background: #f1f0f6; color: #52525f; font: 13px/18px var(--taste-sans); }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: var(--taste-gutter); }
+    fieldset { display: flex; align-items: center; gap: 2px; margin: 0; padding: 4px; border: 0; border-radius: 99px; background: #fff; }
+    label { position: relative; cursor: pointer; }
+    input { position: absolute; opacity: 0; }
+    span { display: grid; place-items: center; min-width: 44px; min-height: 44px; border-radius: 99px; font-size: 15px; font-weight: 600; }
+    input:checked + span { background: #e4efff; color: #005dbf; }
+    label:hover span { box-shadow: inset 0 0 0 1px #dedde6; }
+    label:active span { background: #e8e7ef; }
+    input:focus-visible + span { outline: 2px solid #005dbf; outline-offset: -2px; }
+  </style>
+  <div class="row">
+    <fieldset aria-label="Metric history range">
+      <label><input type="radio" name="range" aria-label="1 hour"><span>1h</span></label>
+      <label><input type="radio" name="range" aria-label="6 hours" checked><span>6h</span></label>
+      <label><input type="radio" name="range" aria-label="24 hours"><span>24h</span></label>
+      <label><input type="radio" name="range" aria-label="7 days"><span>7d</span></label>
+    </fieldset>
+    <time>just now</time>
+  </div>
+</template>
+
+<template id="workflow-row" data-name="List row · workflow with a status pill" data-w="402">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font: 17px/22px var(--taste-sans); }
+    .wrap { padding: var(--taste-gutter); }
+    article { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 16px;
+      background: var(--taste-surface); border-radius: var(--taste-radius); --status: #78d99a; }
+    .disc { flex: 0 0 32px; height: 32px; display: grid; place-items: center; border-radius: 50%;
+      color: var(--status); background: color-mix(in srgb, var(--status) 14%, transparent); }
+    .disc svg { width: 16px; }
+    .copy { flex: 1; }
+    h2, p { margin: 0; }
+    h2 { font: 600 17px/22px var(--taste-sans); }
+    p { margin-top: 4px; color: var(--taste-ink-soft); font-size: 15px; line-height: 20px; }
+    .pill { padding: 3px 7px; border-radius: 99px; font: 13px/17px var(--taste-sans); color: var(--status);
+      background: color-mix(in srgb, var(--status) 12%, transparent); }
+  </style>
+  <div class="wrap">
+    <article>
+      <span class="disc"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7.5" fill="currentColor"/><path d="m4.8 8.2 2.1 2.2 4.4-4.7" fill="none" stroke="#204139" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      <div class="copy"><h2>Nightly sync</h2><p>Completed · 18m ago</p></div>
+      <span class="pill">Passed</span>
+    </article>
+  </div>
+</template>
+
+<template id="search" data-name="Input · media search field" data-w="402">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font: 17px/22px var(--taste-sans); }
+    .wrap { padding: var(--taste-gutter); }
+    label { display: flex; align-items: center; gap: 9px; padding: 0 13px; min-height: 48px;
+      background: #2c2c37; border-radius: 99px; }
+    label:hover { box-shadow: inset 0 0 0 1px var(--taste-line); }
+    label:has(input:focus-visible) { outline: 2px solid var(--taste-accent); outline-offset: 2px; }
+    svg { width: 17px; height: 17px; color: #a0a0af; }
+    input { flex: 1; min-width: 0; padding: 0; border: 0; outline: 0; background: transparent; color: inherit; font: inherit; }
+    input::placeholder { color: #a0a0af; }
+  </style>
+  <div class="wrap">
+    <label>
+      <svg viewBox="0 0 17 17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="5"/><path d="m11 11 4 4"/></svg>
+      <input type="search" aria-label="Find a title" placeholder="Find a title" autocomplete="off" spellcheck="false">
+    </label>
+  </div>
+</template>
+
+<template id="workflow-action" data-name="Button · available and disabled workflow action" data-w="402">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font: 13px/18px var(--taste-sans); }
+    article { margin: var(--taste-gutter); display: flex; align-items: center; justify-content: space-between;
+      gap: 12px; padding: 16px; border-radius: var(--taste-radius); background: var(--taste-surface); }
+    span { color: #a0a0af; }
+    article div { display: flex; gap: 8px; }
+    button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 10px; border: 0;
+      border-radius: 99px; background: var(--taste-selection); color: var(--taste-accent);
+      font: 600 13px/18px var(--taste-sans); cursor: pointer; }
+    button:enabled:hover { background: #2b4668; }
+    button:enabled:active { opacity: .72; }
+    button:focus-visible { outline: 2px solid var(--taste-accent); outline-offset: 2px; }
+    button:disabled { opacity: .55; cursor: default; }
+    svg { width: 12px; height: 12px; fill: currentColor; }
+  </style>
+  <article>
+    <span role="status">Last scan · 8m ago</span>
+    <div>
+      <button type="button" aria-label="Scan archive"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 1.4c0-.6.6-.9 1-.6l8 4.6c.5.3.5.9 0 1.2l-8 4.6c-.4.3-1 0-1-.6Z"/></svg>Scan</button>
+      <button type="button" aria-label="Scan mirror, unavailable" disabled><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 1.4c0-.6.6-.9 1-.6l8 4.6c.5.3.5.9 0 1.2l-8 4.6c-.4.3-1 0-1-.6Z"/></svg>Scan</button>
+    </div>
+  </article>
+</template>
+
+<template id="floating-tabs" data-name="Navigation · floating tab bar" data-w="402">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font-family: var(--taste-sans); }
+    .wrap { padding: 20px; }
+    fieldset { display: flex; gap: 2px; margin: 0; padding: 3px; background: rgb(25 25 28 / .75);
+      border: 1px solid rgb(247 247 252 / .09); border-radius: 32px; backdrop-filter: blur(18px); }
+    label { flex: 1; position: relative; cursor: pointer; }
+    input { position: absolute; opacity: 0; }
+    .tab { display: grid; justify-items: center; align-content: center; gap: 3px; min-height: 52px; border-radius: 28px;
+      font-size: 10px; line-height: 12px; font-weight: 500; }
+    svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    input:checked + .tab { background: #343438; color: #b4e3fb; }
+    label:hover .tab { box-shadow: inset 0 0 0 1px var(--taste-line); }
+    label:active .tab { background: #414149; }
+    input:focus-visible + .tab { outline: 2px solid var(--taste-accent); outline-offset: -2px; }
+  </style>
+  <div class="wrap">
+    <fieldset aria-label="Tab selection specimen">
+      <label><input type="radio" name="tab" checked><span class="tab"><svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M3 3h7v7H3zm11 0h7v7h-7zM3 14h7v7H3zm11 0h7v7h-7z" fill="currentColor" stroke-width="0"/></svg>Overview</span></label>
+      <label><input type="radio" name="tab"><span class="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 9a8 8 0 0 0-14-3M4 5v5h5m-5 5a8 8 0 0 0 14 3m2 1v-5h-5"/></svg>Releases</span></label>
+      <label><input type="radio" name="tab"><span class="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l2-7 3 14 3-12 2 5h5"/></svg>Monitor</span></label>
+      <label><input type="radio" name="tab"><span class="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16H3V5h15v3"/><rect x="7" y="9" width="14" height="11" rx="2"/><path d="m12 12 5 2.5-5 2.5z" fill="currentColor" stroke-width="0"/></svg>Library</span></label>
+    </fieldset>
+  </div>
+</template>
+
+<template id="live-dot" data-name="Motion · running workflow indicator" data-w="314">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font: 15px/20px var(--taste-sans); }
+    .wrap { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: var(--taste-gutter); }
+    .state { display: inline-flex; align-items: center; gap: 8px; }
+    .dot { position: relative; background: #c1abff; color: #c1abff; width: 8px; height: 8px; border-radius: 50%; }
+    .dot::after { content: ""; position: absolute; inset: 0; border: 1px solid currentColor; border-radius: inherit;
+      animation: pulse 2s ease-out infinite; }
+    @keyframes pulse {
+      0% { opacity: .8; transform: scale(1); }
+      70%, 100% { opacity: 0; transform: scale(2.2); }
+    }
+    .paused .dot::after { animation-play-state: paused; opacity: 0; }
+    button { border: 0; border-radius: 99px; padding: 0 14px; min-height: 44px; min-width: 88px;
+      background: var(--taste-surface); color: var(--taste-accent); font: 600 15px/20px var(--taste-sans); cursor: pointer; }
+    button:hover { background: #2c2c37; }
+    button:active { background: var(--taste-selection); }
+    button:focus-visible { outline: 2px solid var(--taste-accent); outline-offset: 2px; }
+    @media (prefers-reduced-motion: reduce) { .dot::after { animation: none; opacity: 0; } }
+  </style>
+  <div class="wrap">
+    <span class="state"><span class="dot" aria-hidden="true"></span>Running</span>
+    <button type="button">Pause</button>
+  </div>
+</template>
+
+<template id="application" data-name="Application · backup freshness" data-w="402">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font: 17px/22px var(--taste-sans); }
+    .wrap { padding: var(--taste-gutter); }
+    article { padding: 14px; border-radius: var(--taste-radius); background: color-mix(in srgb, #ffc17b 10%, var(--taste-surface)); }
+    header { display: flex; align-items: center; gap: 8px; }
+    .disc { display: grid; place-items: center; width: 32px; height: 32px; background: rgb(255 193 123 / .14);
+      color: #ffc17b; border-radius: 50%; }
+    strong { margin-left: auto; font-size: 22px; line-height: 28px; font-variant-numeric: tabular-nums; }
+    h2 { margin: 9px 0; font-size: inherit; line-height: inherit; font-weight: 600; }
+    p { margin: 0; font-size: 15px; line-height: 20px; color: var(--taste-ink-soft); }
+    .trend { display: block; color: #ffc17b; width: 100%; height: 30px; margin-top: 9px; }
+  </style>
+  <div class="wrap">
+    <article>
+      <header>
+        <span class="disc"><svg viewBox="0 0 16 16" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5h12v9H2zM1 2h14v3H1zM6 8h4"/></svg></span>
+        <strong>28h</strong>
+      </header>
+      <h2>Backup freshness</h2>
+      <p>4 hours past schedule</p>
+      <svg class="trend" viewBox="0 0 330 30" preserveAspectRatio="none" role="img" aria-label="Time since last backup is rising">
+        <path d="M1 27C35 27 60 20 95 20S135 16 166 16s43-6 70-6 57-8 93-9" fill="none" stroke="currentColor" stroke-width="1.3"/>
+      </svg>
+    </article>
+  </div>
+</template>
+
+<script>
+  taste.setup('workflow-action', (root) => {
+    const button = root.querySelector('button');
+    const status = root.querySelector('[role="status"]');
+    const queue = () => {
+      status.textContent = 'Scan queued';
+      button.disabled = true;
+    };
+    button.addEventListener('click', queue);
+    return () => button.removeEventListener('click', queue);
+  });
+
+  taste.setup('live-dot', (root) => {
+    const row = root.querySelector('.wrap');
+    const button = root.querySelector('button');
+    const toggle = () => {
+      const paused = row.classList.toggle('paused');
+      button.textContent = paused ? 'Resume' : 'Pause';
+    };
+    button.addEventListener('click', toggle);
+    return () => button.removeEventListener('click', toggle);
+  });
+</script>
+</body>
+</html>
