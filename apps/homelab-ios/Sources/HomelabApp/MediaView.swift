@@ -16,7 +16,10 @@ final class MediaStore {
     private(set) var arrivals: [PlexArrival]?
     private(set) var arrivalsFailed = false
     var hasPlexAccess: Bool { plexToken != nil }
-    private(set) var isSignedIn = false
+    private enum Access { case checking, signedOut, signedIn }
+    private var access = Access.checking
+    var isRestoring: Bool { access == .checking }
+    var isSignedIn: Bool { access == .signedIn }
     private(set) var isLoading = false
     private(set) var results: [SeerrSearchResult] = []
     private(set) var searchFailure: String?
@@ -46,7 +49,6 @@ final class MediaStore {
     private var sessionID = UUID()
     private(set) var pinGrant: PlexPINGrant?
     private(set) var failure: String?
-    private var hasRestored = false
 
     init(isDemo: Bool = false) {
         self.isDemo = isDemo
@@ -67,13 +69,14 @@ final class MediaStore {
     }
 
     func restore() async {
-        guard !hasRestored else { return }
-        hasRestored = true
-        isSignedIn = await client.hasSession()
-        if isSignedIn, !isDemo {
-            plexToken = await plexTokens.token()
-        }
-        if isSignedIn { await refreshRequests() }
+        guard isRestoring else { return }
+        let savedSession = await client.hasSession()
+        let savedPlexToken = savedSession && !isDemo ? await plexTokens.token() : nil
+        // If the scene became inactive, the next activation can retry the check.
+        guard !Task.isCancelled, isRestoring else { return }
+        plexToken = savedPlexToken
+        access = savedSession ? .signedIn : .signedOut
+        if savedSession { await refreshRequests() }
     }
 
     func beginLogin() async -> URL? {
@@ -94,7 +97,7 @@ final class MediaStore {
             pinGrant = nil
             try? await plexTokens.save(token)
             plexToken = token
-            isSignedIn = true
+            access = .signedIn
             await refreshRequests()
         } catch {
             failure = error.displayMessage
@@ -465,7 +468,7 @@ final class MediaStore {
     }
 
     private func clearSessionContent() {
-        isSignedIn = false
+        access = .signedOut
         isLoading = false
         suggestions = [:]
         discoveryFailures = [:]
@@ -513,7 +516,9 @@ struct MediaView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
-                if media.isSignedIn {
+                if media.isRestoring {
+                    ProgressView("Restoring media session…")
+                } else if media.isSignedIn {
                     searchField
                     if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         if !media.isDemo {
@@ -998,7 +1003,9 @@ struct MediaDiscoveryView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
-                if !media.isSignedIn {
+                if media.isRestoring {
+                    ProgressView("Restoring media session…")
+                } else if !media.isSignedIn {
                     EmptyState(title: "Seerr is disconnected", message: "Return to Media to sign in with Plex.")
                 } else {
                     let titles = results ?? discoveryTitles
@@ -1036,7 +1043,7 @@ struct MediaDiscoveryView: View {
                 .padding(.bottom, 8)
                 .background(palette.canvas)
         }
-        .task { if results == nil { await load(page: 1) } }
+        .task(id: media.isSignedIn) { if results == nil { await load(page: 1) } }
         .refreshable { await load(page: 1) }
         .sheet(item: $selection) { result in
             NavigationStack { MediaDetailView(result: result, media: media) }
@@ -1247,7 +1254,9 @@ struct MediaRequestsView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Metrics.cardSpacing) {
-                if !media.isSignedIn {
+                if media.isRestoring {
+                    ProgressView("Restoring media session…")
+                } else if !media.isSignedIn {
                     EmptyState(title: "Seerr is disconnected", message: "Return to Media to sign in with Plex.")
                 } else {
                     if media.viewer?.canManageRequests == true {
