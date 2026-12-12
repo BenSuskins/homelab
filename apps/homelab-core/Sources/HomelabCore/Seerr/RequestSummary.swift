@@ -115,3 +115,11 @@ extension SeerrRequest {
         return Transfer(stage: stage, fraction: (size - left) / size, remaining: validETA)
     }
 }
+
+extension SeerrRequest {
+    /// A refreshed copy supersedes its original without dropping other seasons or qualities.
+    public static func forTitle(refreshed: Self?, original: Self?, related: [Self]) -> [Self] {
+        var seen = Set<Int>()
+        return ([refreshed, original].compactMap { $0 } + related).filter { seen.insert($0.id).inserted }
+    }
+}
