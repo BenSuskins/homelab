@@ -50,7 +50,7 @@
   ansible.builtin.set_fact:
     pubgolf_backend_entry:
       name: pubgolf-backend
-      host: api.pubgolf.me
+      host: "pubgolf.{{ domain }}"
       ip: "{{ inventory_hostname }}"
       friendly_name: "{{ friendly_name }}"
       port: 8080
@@ -59,7 +59,6 @@
       healthcheck: true
       healthcheck_path: "/actuator/health"
       proxied: true
-      public: true
       path_prefix: /api/v1
       metrics: true
       metrics_port: 8080

@@ -7,8 +7,8 @@
     all_services:
       - {name: private, host: hub.suskins.co.uk, ip: 192.168.0.202, port: 8081, scheme: http, secured: false, proxied: true}
       - {name: authelia, host: authelia.suskins.co.uk, ip: 192.168.0.204, port: 9091, scheme: http, secured: false, proxied: true, public: true}
-      - {name: pubgolf, host: pubgolf.me, ip: 192.168.0.202, port: 3003, scheme: http, secured: false, proxied: true, public: true}
-      - {name: pubgolf-backend, host: api.pubgolf.me, ip: 192.168.0.202, port: 8080, scheme: http, secured: false, proxied: true, public: true}
+      - {name: pubgolf, host: pubgolf.suskins.co.uk, ip: 192.168.0.202, port: 3003, scheme: http, secured: false, proxied: true}
+      - {name: pubgolf-backend, host: pubgolf.suskins.co.uk, ip: 192.168.0.202, port: 8080, scheme: http, secured: false, proxied: true, path_prefix: /api/v1}
       - {name: seerr, host: seerr.suskins.co.uk, ip: 192.168.0.201, port: 5055, scheme: http, secured: true, proxied: true, authelia_bypass_path_prefix: /api/v1}
       - {name: qbittorrent, host: qbittorrent.suskins.co.uk, ip: 192.168.0.201, port: 9091, scheme: http, secured: true, proxied: true, authelia_bypass_path_prefix: /api/v2}
   tasks:
@@ -21,7 +21,6 @@
         that:
           - "'private-network' in routes.http.routers.private.middlewares"
           - "'private-network' not in routes.http.routers.authelia.middlewares"
-          - "'private-network' not in routes.http.routers.pubgolf.middlewares"
           - routes.http.middlewares['private-network'].ipAllowList.sourceRange == traefik_private_networks
           - "'authelia' in routes.http.routers.seerr.middlewares"
           - routes.http.routers['seerr-api'].rule == 'Host(`seerr.suskins.co.uk`) && (Path(`/api/v1`) || PathPrefix(`/api/v1/`))'
@@ -30,6 +29,17 @@
           - "'authelia' not in routes.http.routers['seerr-api'].middlewares"
           - "'ratelimit' in routes.http.routers['seerr-api'].middlewares"
           - "'security-headers' in routes.http.routers['seerr-api'].middlewares"
+    - name: Verify private Pub Golf frontend and API on one host
+      vars:
+        frontend: "{{ routes.http.routers.pubgolf }}"
+        backend: "{{ routes.http.routers['pubgolf-backend'] }}"
+      ansible.builtin.assert:
+        that:
+          - frontend.rule == 'Host(`pubgolf.suskins.co.uk`)'
+          - backend.rule == 'Host(`pubgolf.suskins.co.uk`) && PathPrefix(`/api/v1`)'
+          - frontend.middlewares == ['private-network', 'ratelimit', 'security-headers']
+          - backend.middlewares == frontend.middlewares
+          - frontend.tls and backend.tls
     - name: Verify private qBittorrent API and protected Web UI
       vars:
         api: "{{ routes.http.routers['qbittorrent-api'] }}"
