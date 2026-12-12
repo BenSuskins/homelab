@@ -141,3 +141,16 @@ Two things about this screen were broken and are worth not re-breaking:
 - `/loki/api/v1/tail` answers with `{"streams": [...]}`, not the `status`/`data`
   envelope the query endpoints use. Decoding a tail frame as a query response
   fails on every frame, which is what made Live light up and show nothing.
+
+### Request progress
+
+Pull to refresh Media, the request list or an individual requested title.
+When Seerr includes queue data, request posters and details show the transfer
+stage and, where sizes are known, the percentage of queued bytes downloaded.
+The figure covers the current queue for the requested quality and seasons.
+A downloaded file can still be waiting for library import. Only a single
+downloading item with a reported time remaining gets an ETA.
+
+This uses the existing Seerr session. No additional server, API keys or
+background polling are required. Without queue data, request and availability
+badges remain available.

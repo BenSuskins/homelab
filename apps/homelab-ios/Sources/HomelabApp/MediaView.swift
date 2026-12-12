@@ -554,10 +554,11 @@ struct MediaView: View {
         .task(id: media.hasPlexAccess) { await media.refreshArrivals(onlyMissing: true) }
         .refreshable {
             if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                async let requests: Void = media.refreshRequests(all: false)
                 async let arrivals: Void = media.refreshArrivals()
                 async let suggestions: Void = media.refreshSuggestions()
                 async let discovery: Void = media.refreshHomeDiscovery()
-                await arrivals
+                _ = await (arrivals, requests)
                 _ = await (suggestions, discovery)
             } else {
                 await media.search(query)
@@ -675,9 +676,16 @@ struct MediaView: View {
                         .foregroundStyle(palette.accent)
                         .frame(width: 36, height: 36)
                         .background(palette.accentMuted, in: Circle())
-                    Text("Your requests")
-                        .font(Typeface.headline)
-                        .foregroundStyle(palette.textPrimary)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Your requests")
+                            .font(Typeface.headline)
+                            .foregroundStyle(palette.textPrimary)
+                        if let requests = media.requestSummaryRequests, !requests.isEmpty {
+                            Text(SeerrRequest.summary(requests))
+                                .font(Typeface.caption)
+                                .foregroundStyle(palette.textSecondary)
+                        }
+                    }
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.right")
                         .font(Typeface.footnote.weight(.semibold))
@@ -1362,7 +1370,18 @@ private struct RequestPosterTile: View {
     private var title: String { details?.title ?? request.media?.displayTitle ?? "Media request" }
 
     private var badge: MediaCoverBadge {
-        mediaCoverBadge(
+        if let transfer = request.transfer {
+            let symbol = switch transfer.stage {
+            case .failed: "exclamationmark"
+            case .completed: "arrow.down.to.line"
+            case .paused: "pause.fill"
+            case .downloading: "arrow.down"
+            case .queued, .processing: "clock"
+            }
+            return MediaCoverBadge(symbol: symbol, label: transfer.stage.rawValue,
+                                   tint: transfer.stage == .failed ? palette.negative : palette.inProgress)
+        }
+        return mediaCoverBadge(
             mediaStatus: request.availabilityStatus,
             requestStatus: request.status, hasRequest: true, accent: palette.accent,
             positive: palette.positive, warning: palette.warning, negative: palette.negative
@@ -1370,12 +1389,13 @@ private struct RequestPosterTile: View {
     }
 
     var body: some View {
-        PosterTile(title: title) {
+        let subtitle = request.transfer.map { (request.is4k == true ? "4K · " : "") + $0.label }
+        PosterTile(title: title, subtitle: subtitle) {
             MediaArtwork(path: details?.posterPath, aspectRatio: 2.0 / 3)
                 .overlay { MediaCoverBadgeView(badge: badge) }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(title), \(badge.label)")
+        .accessibilityLabel([title, badge.label, subtitle].compactMap { $0 }.joined(separator: ", "))
     }
 }
 
@@ -1427,16 +1447,30 @@ private struct RequestStatusRow: View {
     let request: SeerrRequest
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 6) { badges }
-            VStack(alignment: .leading, spacing: 6) { badges }
+        VStack(alignment: .leading, spacing: 8) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) { badges }
+                VStack(alignment: .leading, spacing: 6) { badges }
+            }
+            if let transfer = request.transfer {
+                Text(transfer.label)
+                    .font(Typeface.caption.monospacedDigit())
+                    .foregroundStyle(palette.textSecondary)
+                if let fraction = transfer.fraction {
+                    ProgressView(value: fraction)
+                        .tint(palette.inProgress)
+                        .accessibilityHidden(true)
+                }
+            }
         }
     }
 
     @ViewBuilder private var badges: some View {
         Pill(text: requestStatus(request.status), tint: requestTint(request.status))
         let status = request.availabilityStatus
-        Pill(text: availability(status), tint: availabilityTint(status))
+        if request.transfer == nil || status == 4 {
+            Pill(text: availability(status), tint: availabilityTint(status))
+        }
     }
 
     private func requestStatus(_ status: Int) -> String {
@@ -1490,8 +1524,11 @@ private struct MediaDetailView: View {
     var request: SeerrRequest? = nil
     var arrival: PlexArrival? = nil
 
+    @State private var refreshedRequest: SeerrRequest?
+    @State private var requestRefreshFailed = false
+
     private var displayedRequest: SeerrRequest? {
-        request ?? relatedRequests.first(where: { $0.is4k != true }) ?? relatedRequests.first
+        refreshedRequest ?? request ?? relatedRequests.first(where: { $0.is4k != true }) ?? relatedRequests.first
     }
 
     private var titleRequests: [SeerrRequest] {
@@ -1515,7 +1552,14 @@ private struct MediaDetailView: View {
             VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
                 hero
                 if let arrival { arrivalInformation(arrival) }
-                if let displayedRequest { RequestStatusRow(request: displayedRequest) }
+                if let displayedRequest {
+                    RequestStatusRow(request: displayedRequest)
+                    if requestRefreshFailed {
+                        Text("Showing the last request reading. Pull to retry.")
+                            .font(Typeface.caption)
+                            .foregroundStyle(palette.warning)
+                    }
+                }
                 if let displayedRequest, result.mediaType == .tv {
                     requestedSeasonSummary(titleRequests, availableSeasons: details?.seasons ?? [])
                 }
@@ -1578,6 +1622,18 @@ private struct MediaDetailView: View {
         .interactiveDismissDisabled(isManaging)
         .screenBackground()
         .task(id: result.id) { await loadDetails() }
+        .refreshable {
+            guard let id = displayedRequest?.id, !isManaging else { return }
+            do {
+                let updated = try await media.request(id: id)
+                guard !Task.isCancelled, updated.id == id else { return }
+                refreshedRequest = updated
+                requestRefreshFailed = false
+                await loadQualitySummary(for: updated)
+            } catch {
+                if !Task.isCancelled { requestRefreshFailed = true }
+            }
+        }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Done") { dismiss() }
