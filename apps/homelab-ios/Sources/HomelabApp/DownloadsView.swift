@@ -1,0 +1,202 @@
+import HomelabCore
+import SwiftUI
+import WebKit
+
+struct DownloadsView: View {
+    @Environment(MediaStore.self) private var media
+    @Environment(\.palette) private var palette
+    @Environment(\.scenePhase) private var phase
+    @State private var client: DownloadClient?
+    @State private var items: [Torrent] = []
+    @State private var busy = false
+    @State private var message: String?
+    @State private var signingIn = false
+    @State private var removal: Torrent?
+    @State private var deletion: Torrent?
+    @State private var restored = false
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: Metrics.cardSpacing) {
+                if let message {
+                    Text(message).font(Typeface.caption).foregroundStyle(palette.warning)
+                }
+                if client != nil {
+                    HStack {
+                        Text("qBittorrent").font(Typeface.headline)
+                        Spacer()
+                        Button("Disconnect") { Task { await disconnect() } }
+                    }
+                    if items.isEmpty && !busy && message == nil { Text("No downloads") }
+                    ForEach(items) { item in row(item) }
+                } else if restored {
+                    Button("Sign in to qBittorrent") { signingIn = true }
+                }
+                if busy { ProgressView() }
+            }
+            .disabled(busy)
+            .padding(Metrics.gutter)
+        }
+        .navigationTitle("Downloads")
+        .screenBackground()
+        .sheet(isPresented: $signingIn) {
+            DownloadLogin { cookies in
+                signingIn = false
+                Task { await connect(cookies) }
+            }
+        }
+        .confirmationDialog("Remove download?", isPresented: presented($removal), presenting: removal) { item in
+            Button("Remove and keep files", role: .destructive) { perform(.remove, item) }
+            Button("Remove and delete files…", role: .destructive) { deletion = item }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text($0.name) }
+        .alert("Permanently delete files?", isPresented: presented($deletion), presenting: deletion) { item in
+            Button("Delete files", role: .destructive) { perform(.deleteFiles, item) }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("Remove \($0.name) and its downloaded files from the server. This cannot be undone.") }
+        .refreshable { await refresh() }
+        .task(id: phase) {
+            guard phase == .active else { return }
+            if !restored {
+                if let cookie = await media.downloadTokens.token() { client = DownloadClient(session: cookie) }
+                restored = true
+            }
+            while !Task.isCancelled {
+                await refresh()
+                do { try await Task.sleep(for: .seconds(8)) } catch { return }
+            }
+        }
+    }
+
+    private func presented(_ item: Binding<Torrent?>) -> Binding<Bool> {
+        Binding(get: { item.wrappedValue != nil }, set: { if !$0 { item.wrappedValue = nil } })
+    }
+
+    private func row(_ item: Torrent) -> some View {
+        Card {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text(item.name).font(Typeface.headline).lineLimit(3)
+                    Spacer()
+                    Menu {
+                        Button(item.stopped ? "Resume" : "Pause") {
+                            perform(item.stopped ? .resume : .pause, item)
+                        }
+                        if item.problem {
+                            Button(item.state == "stalledDL" ? "Retry tracker" : "Recheck files") {
+                                perform(.retry, item)
+                            }
+                        }
+                        Button("Remove…", role: .destructive) { removal = item }
+                    } label: {
+                        Image(systemName: "ellipsis.circle").frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("Actions for \(item.name)")
+                }
+                ProgressView(value: item.progress)
+                    .tint(item.problem ? palette.warning : palette.inProgress)
+                Text(item.progress.formatted(.percent) + " · " + item.detail)
+                    .font(Typeface.caption).foregroundStyle(palette.textSecondary)
+                if let status = item.libraryStatus(in: media.requestSummaryRequests ?? []) {
+                    Text("Last Seerr reading · \(status)").font(Typeface.footnote)
+                }
+            }
+        }
+    }
+
+    private func connect(_ cookies: [HTTPCookie]) async {
+        busy = true
+        defer { busy = false }
+        do {
+            let session = try DownloadClient.session(from: cookies)
+            let candidate = DownloadClient(session: session)
+            let downloads = try await candidate.list()
+            guard media.isSignedIn else { return }
+            try await media.downloadTokens.save(session)
+            items = downloads
+            client = candidate
+            message = nil
+        } catch {
+            message = "Complete both sign-ins and check your private network connection."
+        }
+    }
+
+    private func disconnect() async {
+        client = nil
+        items = []
+        do {
+            try await media.downloadTokens.clear()
+            message = nil
+        } catch { message = "Could not clear the saved session." }
+    }
+
+    private func perform(_ action: DownloadClient.Action, _ item: Torrent) {
+        Task { await refresh(action: (action, item)) }
+    }
+
+    private func refresh(action: (DownloadClient.Action, Torrent)? = nil) async {
+        guard let client, !busy else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            if let (command, item) = action { try await client.perform(command, on: item) }
+            items = try await client.list()
+            message = nil
+        } catch DownloadClient.Failure.signIn {
+            await disconnect()
+            message = "Session expired. Sign in again."
+        } catch {
+            if !Task.isCancelled {
+                message = action == nil ? "Refresh failed. Showing last reading." : "Could not verify the action. Refresh before retrying."
+            }
+        }
+    }
+}
+
+private struct DownloadLogin: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var store = WKWebsiteDataStore.nonPersistent()
+    let connect: ([HTTPCookie]) -> Void
+
+    var body: some View {
+        NavigationStack {
+            VStack {
+                Text("Complete Authelia and qBittorrent sign-in, then tap Connect.")
+                    .font(Typeface.caption).padding()
+                LoginBrowser(store: store)
+            }
+            .navigationTitle("qBittorrent")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Connect") { Task { connect(await store.httpCookieStore.allCookies()) } }
+                }
+            }
+        }
+    }
+}
+
+private struct LoginBrowser: UIViewRepresentable {
+    let store: WKWebsiteDataStore
+
+    func makeUIView(context: Context) -> WKWebView {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = store
+        let view = WKWebView(frame: .zero, configuration: configuration)
+        view.navigationDelegate = context.coordinator
+        view.load(URLRequest(url: DownloadClient.site))
+        return view
+    }
+
+    func updateUIView(_ view: WKWebView, context: Context) {}
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    final class Coordinator: NSObject, WKNavigationDelegate {
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+            let url = action.request.url
+            return url?.scheme == "https" && ["authelia.suskins.co.uk", "qbittorrent.suskins.co.uk"].contains(url?.host ?? "")
+                ? .allow : .cancel
+        }
+    }
+}
