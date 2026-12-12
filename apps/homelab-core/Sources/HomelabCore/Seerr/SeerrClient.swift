@@ -309,6 +309,8 @@ public struct SeerrRequest: Decodable, Identifiable, Sendable, Equatable {
         public let id: Int?
         public let tvdbId: Int?
         public let status4k: Int?
+        public let downloadStatus: [QueueItem]?
+        public let downloadStatus4k: [QueueItem]?
         public let serviceId: Int?
         public let serviceId4k: Int?
         public let externalServiceId: Int?
