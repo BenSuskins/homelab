@@ -6,17 +6,15 @@ This repository manages the homelab with Ansible and Terraform. It also contains
 
 Follow the existing code and configuration style. Keep changes scoped. Preserve unrelated work. Prefer clear names and self-documenting code. Explain why in comments when needed.
 
+## Deployment
+
+Use the repository's reviewed CI/CD workflows for every live Homelab change, including deployments, rollbacks, and changes to private services. Open a pull request and leave it for the user to merge. Trigger a deployment only when requested.
+
+Direct access to live systems is for read-only diagnosis. Never use SSH, Docker, Ansible, Terraform, an admin UI, or an API to change live state outside CI/CD. If a workflow cannot make the change, propose a workflow update in a pull request and stop at review.
+
 ## Ansible
 
-All playbooks need the Ansible Vault password. Hosts use passwordless sudo; do not add `-K`.
-
-```sh
-ansible-playbook plays/setup.yml --ask-vault-pass
-ansible-playbook plays/deploy-containers.yml --ask-vault-pass
-ansible-playbook plays/update.yml --ask-vault-pass
-ansible-playbook plays/clean.yml --ask-vault-pass
-ansible-vault edit vault.yml
-```
+Use the Ansible Vault password for local validation when required. Hosts use passwordless sudo. Omit the Ansible become password prompt (`-K`).
 
 The inventory defines `mediaserver`, `docker`, `gateway`, and `monitor` groups. Shared variables live in `group_vars/all.yml`; host-group variables and container registrations live in `group_vars/`.
 
@@ -26,7 +24,7 @@ Service entries drive Homepage, Traefik, Gatus, and Prometheus. Check existing e
 
 ## Terraform
 
-Terraform has separate roots in `terraform/cloudflare/`, `terraform/proxmox/`, and `terraform/tailscale/`. Each root has independent state. Proxmox VMs use one `<host>.tf` file each. The Terraform workflow plans each root and gates applies. Do not apply infrastructure changes outside the repository's reviewed workflow unless the user explicitly asks.
+Terraform has separate roots in `terraform/cloudflare/`, `terraform/proxmox/`, and `terraform/tailscale/`. Each root has independent state. Proxmox VMs use one `<host>.tf` file each. The Terraform workflow plans each root and gates applies.
 
 ## Grafana
 
@@ -51,6 +49,6 @@ Never merge a pull request. Leave it open for the user to merge.
 
 For Ansible, Terraform, and other infrastructure changes, verify with the relevant syntax, validation, or plan command before applying anything. Do not expose vault values, tokens, or other secrets in output.
 
-For Swift changes, use the package or Xcode command for the affected target. Do not claim that a build or workflow proves installed-device behavior. Do not trigger deployment or production infrastructure changes unless requested.
+For Swift changes, use the package or Xcode command for the affected target. Do not claim that a build or workflow proves installed-device behavior.
 
 The `update.yml` workflow runs Ansible against hosts on pushes to `main`, excluding app-only changes. Keep its path filter intact when changing app-only code.
