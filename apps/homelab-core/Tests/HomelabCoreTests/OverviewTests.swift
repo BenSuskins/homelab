@@ -1,0 +1,100 @@
+import Foundation
+import Testing
+@testable import HomelabCore
+
+struct OverviewTests {
+    let now = Date(timeIntervalSince1970: 100000)
+    var health: HealthSnapshot {
+        HealthSnapshot(services: [.init(name: "Plex", host: "Media", isUp: true)],
+                       hosts: [.init(host: "Media", load1: 0.1)], lastRefreshedAt: now)
+    }
+    var workflows: StatusSnapshot {
+        .make(runs: [:], pullRequests: [], lastRefreshedAt: now)
+    }
+
+    @Test func priority() {
+        var runs = workflows
+        var lab = health
+        func status() -> LabOverview {
+            LabOverview(health: lab, workflows: runs, healthFailed: false, now: now)
+        }
+        #expect(status() == .healthy)
+        let row = RunRow(workflow: .update, status: .failed, run: nil)
+        runs.runRows[0] = row
+        #expect(status() == .workflow(row))
+        let host = HostHealth(host: "Media", cpuUsedFraction: 0.99)
+        lab.hosts = [host]
+        #expect(status() == .host(host, 1))
+        let down = ServiceHealth(name: "Plex", host: "Media", isUp: false)
+        lab.services = [down]
+        #expect(status() == .service(down, 1))
+        #expect(LabOverview(health: lab, workflows: runs, healthFailed: true, now: now) == .workflow(row))
+    }
+
+    @Test func missingReadings() {
+        var lab = health
+        lab.hosts = []
+        #expect(lab.hostDetail == "Unavailable")
+        #expect(LabOverview(health: lab, workflows: workflows, healthFailed: false, now: now) == .missingHosts)
+        lab.hosts = health.hosts + [.init(host: "Docker")]
+        #expect(lab.hostDetail == "1 not reporting")
+        #expect(LabOverview(health: lab, workflows: workflows, healthFailed: false, now: now) == .missingHosts)
+        lab = health
+        lab.services = []
+        #expect(LabOverview(health: lab, workflows: workflows, healthFailed: false, now: now) == .missingServices)
+    }
+
+    @Test func freshness() {
+        #expect(StatusSnapshot.placeholder.freshness(at: now) == .unknown)
+        #expect(workflows.freshness(at: now.addingTimeInterval(600)) == .stale)
+        var runs = workflows
+        runs.errorMessage = "Offline"
+        #expect(runs.freshness(at: now) == .stale)
+        #expect(LabOverview(health: health, workflows: runs, healthFailed: false, now: now) == .missingWorkflows)
+        #expect(LabOverview(health: health, workflows: workflows, healthFailed: true, now: now) == .stale)
+        #expect(LabOverview(health: health, workflows: workflows, healthFailed: false,
+                            now: now.addingTimeInterval(600)) == .stale)
+    }
+
+    @Test(arguments: MetricWindow.allCases)
+    func historicalPointsAreNotLive(window: MetricWindow) {
+        let old = MetricSeries(labels: ["host": "Media"], points: [
+            .init(date: now.addingTimeInterval(-window.step), value: 0.98)
+        ])
+        let history = HealthHistory(window: window, cpu: [old], lastRefreshedAt: now)
+        #expect(history.currentHosts.first?.isReporting == false)
+        #expect(history.peak(.cpu) == nil)
+        #expect(history.cpu.first?.latest == 0.98)
+    }
+}
+
+extension OverviewTests {
+    @Test func independentWidgetCache() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cache = HealthCache(fileURL: directory.appendingPathComponent("health.json"))
+        cache.save(health)
+        let widget = HealthSnapshot(services: health.services, lastRefreshedAt: now.addingTimeInterval(60))
+        cache.servicesOnly.save(widget)
+        #expect(cache.load() == health)
+        #expect(cache.latestForWidget() == widget)
+        var refreshed = health
+        refreshed.lastRefreshedAt = now.addingTimeInterval(120)
+        cache.save(refreshed)
+        #expect(cache.latestForWidget() == refreshed)
+    }
+
+    @Test func requestCounts() throws {
+        let data = Data("""
+        [{"id":1,"status":1,"media":{"status":2}},
+         {"id":2,"status":2,"is4k":true,"media":{"status":5,"status4k":3}},
+         {"id":3,"status":2,"media":{"status":5}},
+         {"id":4,"status":2,"media":{"status":7}},
+         {"id":5,"status":4,"media":{"status":5}},
+         {"id":6,"status":99}]
+        """.utf8)
+        let requests = try JSONDecoder().decode([SeerrRequest].self, from: data)
+        #expect(SeerrRequest.summary(requests) == "1 pending · 1 processing · 1 ready · 2 need attention · 1 unknown")
+        #expect(requests.filter(SeerrRequestStatusFilter.issues.includes).map(\.id) == [4, 5])
+    }
+}

@@ -41,6 +41,13 @@ struct SignedInMenu: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                Text(healthSummary(at: context.date))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 4)
+            }
             Divider().padding(.vertical, 6)
 
             if state.snapshot.lastRefreshedAt == nil {
@@ -77,10 +84,29 @@ struct SignedInMenu: View {
             Divider().padding(.vertical, 6)
             footer
         }
-        .task { state.start() }
+        .task {
+            state.start()
+            let monitor = session.healthMonitor
+            if monitor.failure != nil || (monitor.snapshot.lastRefreshedAt ?? .distantPast).timeIntervalSinceNow < -60 {
+                await monitor.refresh()
+            }
+        }
         // A grant revoked on github.com surfaces as a 401 on the next poll.
         .onChange(of: state.lastFailure) { _, failure in
             Task { await session.handleIfUnauthenticated(failure) }
+        }
+    }
+
+    private func healthSummary(at date: Date) -> String {
+        let monitor = session.healthMonitor
+        let lab = monitor.snapshot
+        switch ReadingFreshness(updated: lab.lastRefreshedAt, failed: monitor.failure != nil, now: date) {
+        case .unknown: return monitor.isRefreshing ? "Checking health…" : "Health unavailable"
+        case .stale: return "Health data out of date"
+        case .current:
+            let hosts = lab.strainedHosts.isEmpty && !lab.hosts.isEmpty
+                ? "\(lab.reportingCount)/\(lab.hosts.count) reporting" : lab.hostDetail
+            return "Hosts \(hosts) · Services \(lab.serviceCountLabel)"
         }
     }
 
@@ -164,8 +190,13 @@ struct SignedInMenu: View {
             }
             Spacer()
             Button("Refresh") {
-                Task { await state.refresh() }
+                Task {
+                    async let runs: Void = state.refresh()
+                    async let health: Void = session.healthMonitor.refresh()
+                    _ = await (runs, health)
+                }
             }
+            .disabled(state.isRefreshing || session.healthMonitor.isRefreshing)
             .buttonStyle(.plain)
             .font(.caption2)
             .foregroundStyle(.secondary)

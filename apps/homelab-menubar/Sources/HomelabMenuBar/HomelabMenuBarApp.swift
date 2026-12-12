@@ -20,10 +20,14 @@ struct HomelabMenuBarApp: App {
         MenuBarExtra {
             MenuView()
                 .environment(session)
-                .task { await session.restore() }
         } label: {
-            Image(systemName: glyphName)
-                .symbolRenderingMode(isFailed ? .multicolor : .monochrome)
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                let glyph = glyphName(at: context.date)
+                Image(systemName: glyph)
+                    .symbolRenderingMode(glyph == GlyphState.failed.symbolName ? .multicolor : .monochrome)
+            }
+            .task { await session.restore() }
+            .task(id: session.isSignedIn) { session.appState?.start() }
         }
         .menuBarExtraStyle(.window)
 
@@ -46,12 +50,12 @@ struct HomelabMenuBarApp: App {
 
     /// Signed out, the glyph is the app's own state rather than the lab's —
     /// there is nothing to report until there is a token.
-    private var glyphName: String {
+    private func glyphName(at date: Date) -> String {
         guard let state = session.appState else { return "server.rack" }
-        return state.snapshot.glyph.symbolName
-    }
-
-    private var isFailed: Bool {
-        session.appState?.snapshot.glyph == .failed
+        switch state.snapshot.freshness(at: date) {
+        case .unknown: return "questionmark.circle"
+        case .stale: return "clock.badge.exclamationmark"
+        case .current: return state.snapshot.glyph.symbolName
+        }
     }
 }

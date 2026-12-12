@@ -41,11 +41,11 @@ struct HealthProvider: TimelineProvider {
     }
 
     func getSnapshot(in context: Context, completion: @escaping (HealthEntry) -> Void) {
-        let cached = WidgetData.healthCache.load()
+        let cached = WidgetData.healthCache.latestForWidget()
         completion(HealthEntry(
             date: Date(),
             snapshot: cached ?? HealthSnapshot(),
-            isStale: cached == nil
+            isStale: ReadingFreshness(updated: cached?.lastRefreshedAt, failed: false, now: Date()) != .current
         ))
     }
 
@@ -54,18 +54,25 @@ struct HealthProvider: TimelineProvider {
 
         Task {
             let entry = await Self.makeEntry()
+            var entries = [entry]
+            if !entry.isStale, let updated = entry.snapshot.lastRefreshedAt {
+                entries.append(HealthEntry(
+                    date: updated.addingTimeInterval(ReadingFreshness.lifetime),
+                    snapshot: entry.snapshot, isStale: true
+                ))
+            }
             handler.value(Timeline(
-                entries: [entry],
+                entries: entries,
                 policy: .after(WidgetData.nextRefresh(active: entry.snapshot.downCount > 0))
             ))
         }
     }
 
     private static func makeEntry() async -> HealthEntry {
-        let cached = WidgetData.healthCache.load()
+        let cached = WidgetData.healthCache.latestForWidget()
         let fetched = await WidgetData.fetchHealth()
 
-        if let fetched { WidgetData.healthCache.save(fetched) }
+        if let fetched { WidgetData.healthCache.servicesOnly.save(fetched) }
 
         return HealthEntry(
             date: Date(),
@@ -83,7 +90,12 @@ struct HealthWidgetView: View {
 
     private var hasReading: Bool { !entry.snapshot.services.isEmpty }
     private var isHealthy: Bool { hasReading && entry.snapshot.downCount == 0 }
-    private var tint: Color { hasReading ? (isHealthy ? palette.positive : palette.negative) : palette.textSecondary }
+    private var serviceLabel: String {
+        if !hasReading { return "" }
+        if entry.isStale { return "Last known" }
+        return isHealthy ? "all up" : "\(entry.snapshot.downCount) down"
+    }
+    private var tint: Color { hasReading && !entry.isStale ? (isHealthy ? palette.positive : palette.negative) : palette.textSecondary }
 
     var body: some View {
         switch family {
@@ -113,9 +125,9 @@ struct HealthWidgetView: View {
                 Text(entry.snapshot.serviceCountLabel)
                     .font(.system(size: 26, weight: .semibold).monospacedDigit())
                     .foregroundStyle(palette.textPrimary)
-                Text(isHealthy ? "all up" : (hasReading ? "\(entry.snapshot.downCount) down" : "No reading"))
+                Text(serviceLabel)
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(isHealthy ? palette.textSecondary : palette.negative)
+                    .foregroundStyle(isHealthy ? palette.textSecondary : tint)
             }
 
             Spacer(minLength: 0)
@@ -149,9 +161,9 @@ struct HealthWidgetView: View {
                             Text(entry.snapshot.serviceReadIssue?.message ?? "Open the app on the tailnet").font(.caption2).foregroundStyle(palette.textSecondary)
                         }
                     }
-                    Text(isHealthy ? "all up" : (hasReading ? "\(entry.snapshot.downCount) down" : ""))
+                    Text(serviceLabel)
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(isHealthy ? palette.textSecondary : palette.negative)
+                        .foregroundStyle(isHealthy ? palette.textSecondary : tint)
                 }
 
                 VStack(alignment: .leading, spacing: 3) {
@@ -159,7 +171,7 @@ struct HealthWidgetView: View {
                         ForEach(entry.snapshot.servicesByHost.prefix(4), id: \.host) { group in
                             HStack(spacing: 5) {
                                 Circle()
-                                    .fill(palette.positive)
+                                    .fill(tint)
                                     .frame(width: 5, height: 5)
                                 Text(group.host)
                                     .font(.system(size: 11))
@@ -203,7 +215,7 @@ struct HealthWidgetView: View {
     private var rectangular: some View {
         VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 4) {
-                Image(systemName: !hasReading ? "questionmark.circle" : (isHealthy ? "checkmark.circle" : "exclamationmark.triangle.fill"))
+                Image(systemName: !hasReading || entry.isStale ? "questionmark.circle" : (isHealthy ? "checkmark.circle" : "exclamationmark.triangle.fill"))
                     .font(.system(size: 11, weight: .medium))
                 Text("Services")
                     .font(.system(size: 12, weight: .semibold))
@@ -221,6 +233,7 @@ struct HealthWidgetView: View {
 
     private var inlineText: String {
         guard !entry.snapshot.services.isEmpty else { return "Services · no reading" }
+        if entry.isStale { return "Last known · \(entry.snapshot.serviceCountLabel)" }
         return isHealthy
             ? "\(entry.snapshot.services.count) services up"
             : "\(entry.snapshot.downCount) of \(entry.snapshot.services.count) down"

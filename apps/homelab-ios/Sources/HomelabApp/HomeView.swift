@@ -17,9 +17,17 @@ struct HomeView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
-                if let alert { attention(alert) }
-                overview
-                summaryGrid
+                TimelineView(.periodic(from: .now, by: 60)) { context in
+                    let status = LabOverview(health: health.snapshot, workflows: state.snapshot,
+                                             healthFailed: health.failure != nil, now: context.date)
+                    let fresh = ReadingFreshness(updated: health.snapshot.lastRefreshedAt,
+                                                 failed: health.failure != nil, now: context.date)
+                    VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
+                        attention(status)
+                        overview(status, freshness: fresh)
+                        summaryGrid(stale: fresh == .stale, runs: state.snapshot.freshness(at: context.date))
+                    }
+                }
                 VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
                     SectionHeader("Latest workflow") {
                         Button {
@@ -66,43 +74,44 @@ struct HomeView: View {
         .sheet(isPresented: $isShowingProfile) { ProfileView() }
     }
 
-    private var summaryGrid: some View {
+    private func summaryGrid(stale: Bool, runs: ReadingFreshness) -> some View {
         let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: textSize.isAccessibilitySize ? 1 : 2)
+        let fallback = runs == .unknown ? "Unavailable" : "Last known"
         return LazyVGrid(columns: columns, spacing: 12) {
             summaryTile(
-                "Hosts", value: "\(health.snapshot.hosts.filter(\.isReporting).count)/\(health.snapshot.hosts.count)",
-                detail: health.snapshot.strainedHosts.isEmpty ? "Healthy" : "\(health.snapshot.strainedHosts.count) need attention",
+                "Hosts", value: "\(health.snapshot.reportingCount)/\(health.snapshot.hosts.count)",
+                detail: stale ? "Last known" : health.snapshot.hostDetail,
                 symbol: "server.rack", tint: palette.accent
             ) { navigation.openHealth() }
             summaryTile(
                 "Services", value: health.snapshot.serviceCountLabel,
-                detail: health.snapshot.services.isEmpty ? "Unavailable" : (health.snapshot.downCount == 0 ? "All up" : "\(health.snapshot.downCount) need attention"),
+                detail: stale ? "Last known" : health.snapshot.services.isEmpty ? "Unavailable" : (health.snapshot.downCount == 0 ? "All up" : "\(health.snapshot.downCount) need attention"),
                 symbol: "square.stack.3d.up", tint: palette.inProgress
             ) { navigation.openHealth() }
             summaryTile(
-                "Workflows", value: "\(state.snapshot.runRows.count)",
-                detail: "\(state.snapshot.runRows.filter { $0.status.isActive }.count) active",
+                "Workflows", value: runs == .unknown ? "—" : "\(state.snapshot.runRows.count)",
+                detail: runs == .current ? "\(state.snapshot.runRows.filter { $0.status.isActive }.count) active" : fallback,
                 symbol: "arrow.triangle.2.circlepath", tint: .orange
             ) { navigation.openDeployments() }
             summaryTile(
-                "Pull requests", value: "\(state.snapshot.pullRequests.count)",
-                detail: "\(state.mergeablePullRequests.count) ready",
+                "Pull requests", value: runs == .unknown ? "—" : "\(state.snapshot.pullRequests.count)",
+                detail: runs == .current ? "\(state.mergeablePullRequests.count) ready" : fallback,
                 symbol: "arrow.trianglehead.pull", tint: .pink
             ) { navigation.openDeployments() }
         }
     }
 
-    private var overview: some View {
+    private func overview(_ status: LabOverview, freshness: ReadingFreshness) -> some View {
         Card {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 12) {
-                    DashboardIcon(symbol: "waveform.path.ecg", tint: overviewTint)
+                    DashboardIcon(symbol: "waveform.path.ecg", tint: overviewTint(status))
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(overviewTitle)
+                        Text(status == .unknown && health.isRefreshing ? "Loading homelab…" : status.title)
                             .font(Typeface.headline)
                             .foregroundStyle(palette.textPrimary)
                         if let refreshed = health.snapshot.lastRefreshedAt {
-                            Text("Updated \(RelativeTime.ago(refreshed))")
+                            Text(freshness == .stale ? "Last health reading \(RelativeTime.ago(refreshed))" : "Updated \(RelativeTime.ago(refreshed))")
                                 .font(Typeface.caption)
                                 .foregroundStyle(palette.textSecondary)
                         }
@@ -111,6 +120,9 @@ struct HomeView: View {
                     if state.isRefreshing || health.isRefreshing { ProgressView().controlSize(.mini) }
                 }
                 .frame(minHeight: 44)
+                if let failure = health.failure {
+                    RequestFailure(message: failure.displayMessage) { await health.refresh() }
+                }
                 if let error = state.snapshot.errorMessage, state.actionFailure == nil {
                     RequestFailure(message: error) { await state.refresh() }
                 }
@@ -129,61 +141,45 @@ struct HomeView: View {
         }
     }
 
-    private var overviewTitle: String {
-        if !health.snapshot.downServices.isEmpty { return "\(health.snapshot.downServices.count) services need attention" }
-        if !health.snapshot.strainedHosts.isEmpty { return "\(health.snapshot.strainedHosts.count) hosts need attention" }
-        if state.snapshot.runRows.contains(where: { $0.status == .failed }) { return "A workflow needs attention" }
-        if health.snapshot.isEmpty { return health.isRefreshing ? "Loading homelab…" : "Health status unavailable" }
-        if health.snapshot.services.isEmpty { return "Hosts healthy · services unavailable" }
-        return "All systems healthy"
+    private func overviewTint(_ status: LabOverview) -> Color {
+        switch status {
+        case .service, .workflow: palette.negative
+        case .host: palette.warning
+        case .healthy: palette.positive
+        case .unknown, .stale, .missingHosts, .missingServices, .missingWorkflows: palette.textTertiary
+        }
     }
 
-    private var overviewTint: Color {
-        if !health.snapshot.downServices.isEmpty { return palette.negative }
-        if !health.snapshot.strainedHosts.isEmpty { return palette.warning }
-        return health.snapshot.services.isEmpty ? palette.textTertiary : palette.positive
+    @ViewBuilder private func attention(_ status: LabOverview) -> some View {
+        switch status {
+        case .service(let service, _):
+            attentionCard("\(service.name) is down", detail: service.host, button: "Logs") {
+                navigation.openHealth(.logs(service.host))
+            }
+        case .host(let host, _):
+            attentionCard("\(host.host) needs attention", detail: "Review host readings and services", button: "Details") {
+                navigation.openHealth(.host(host.host))
+            }
+        case .workflow(let row):
+            attentionCard("\(row.workflow.displayName) failed", detail: row.subtitle(), button: "Open") {
+                navigation.openDeployments()
+            }
+        case .unknown, .stale, .missingHosts, .missingServices, .missingWorkflows, .healthy:
+            EmptyView()
+        }
     }
 
-    private enum Attention {
-        case service(ServiceHealth)
-        case host(HostHealth)
-        case workflow(RunRow)
-    }
-
-    private var alert: Attention? {
-        if let service = health.snapshot.downServices.first { return .service(service) }
-        if let host = health.snapshot.strainedHosts.first { return .host(host) }
-        if let workflow = state.snapshot.runRows.first(where: { $0.status == .failed }) { return .workflow(workflow) }
-        return nil
-    }
-
-    @ViewBuilder private func attention(_ alert: Attention) -> some View {
+    private func attentionCard(_ title: String, detail: String, button: String, action: @escaping () -> Void) -> some View {
         section("Needs attention") {
             Card {
                 HStack(alignment: .center, spacing: 12) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(palette.warning)
                     VStack(alignment: .leading, spacing: 3) {
-                        switch alert {
-                        case .service(let service):
-                            Text("\(service.name) is down").font(Typeface.body).foregroundStyle(palette.textPrimary)
-                            Text(service.host).font(Typeface.caption).foregroundStyle(palette.textSecondary)
-                        case .host(let host):
-                            Text("\(host.host) needs attention").font(Typeface.body).foregroundStyle(palette.textPrimary)
-                            Text("Review host readings and services").font(Typeface.caption).foregroundStyle(palette.textSecondary)
-                        case .workflow(let row):
-                            Text("\(row.workflow.displayName) failed").font(Typeface.body).foregroundStyle(palette.textPrimary)
-                            Text(row.subtitle()).font(Typeface.caption).foregroundStyle(palette.textSecondary)
-                        }
+                        Text(title).font(Typeface.body).foregroundStyle(palette.textPrimary)
+                        Text(detail).font(Typeface.caption).foregroundStyle(palette.textSecondary)
                     }
                     Spacer(minLength: 4)
-                    switch alert {
-                    case .service(let service):
-                        Button("Logs") { navigation.openHealth(.logs(service.host)) }.font(Typeface.caption.weight(.semibold))
-                    case .host(let host):
-                        Button("Details") { navigation.openHealth(.host(host.host)) }.font(Typeface.caption.weight(.semibold))
-                    case .workflow:
-                        Button("Open") { navigation.openDeployments() }.font(Typeface.caption.weight(.semibold))
-                    }
+                    Button(button, action: action).font(Typeface.caption.weight(.semibold))
                 }
                 .frame(minHeight: 44)
             }
@@ -241,39 +237,20 @@ struct HomeView: View {
         }
     }
 
-    private var activeMediaRequests: [SeerrRequest] {
-        media.requestSummaryRequests.filter { $0.status == 1 || $0.status == 2 }
-    }
-
     private var mediaSummary: String {
         guard media.isSignedIn else { return "Seerr is not connected" }
-        guard !media.requestSummaryRequests.isEmpty else { return "No requests yet" }
-        return "\(media.requestSummaryRequests.count) requests"
+        guard let requests = media.requestSummaryRequests else {
+            return media.isLoadingRequests ? "Loading requests…" : "Requests unavailable"
+        }
+        if requests.isEmpty { return "No requests yet" }
+        return requests.count == 1 ? "1 recent request" : "\(requests.count) recent requests"
     }
 
     private var mediaDetail: String {
         guard media.isSignedIn else { return "Sign in to search and request media" }
-        guard !media.requestSummaryRequests.isEmpty else { return "Search Seerr to find something to watch" }
-        let readyCount = media.requestSummaryRequests.filter {
-            $0.media?.status == SeerrMediaAvailability.available.rawValue || $0.status == 5
-        }.count
-        let processingCount = activeMediaRequests.filter { request in
-            let availability = request.media?.status.flatMap { SeerrMediaAvailability(rawValue: $0) }
-            return availability == .queued || availability == .downloading || availability == .partlyAvailable
-                || request.status == 2 && availability != .available
-        }.count
-        let pendingCount = activeMediaRequests.filter { $0.status == 1 }.count
-        let issueCount = media.requestSummaryRequests.filter {
-            $0.status == 3 || $0.status == 4
-                || $0.media?.status == SeerrMediaAvailability.blocklisted.rawValue
-                || $0.media?.status == SeerrMediaAvailability.deleted.rawValue
-        }.count
-        return [
-            pendingCount > 0 ? "\(pendingCount) pending" : nil,
-            processingCount > 0 ? "\(processingCount) processing" : nil,
-            readyCount > 0 ? "\(readyCount) ready" : nil,
-            issueCount > 0 ? "\(issueCount) need attention" : nil,
-        ].compactMap { $0 }.joined(separator: " · ")
+        guard let requests = media.requestSummaryRequests else { return "Open Media to view requests" }
+        guard !requests.isEmpty else { return "Search Seerr to find something to watch" }
+        return SeerrRequest.summary(requests)
     }
 
     @ViewBuilder private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {

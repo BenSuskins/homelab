@@ -48,7 +48,7 @@ public enum SeerrRequestStatusFilter: String, CaseIterable, Codable, Hashable, S
 
     public func includes(_ request: SeerrRequest) -> Bool {
         switch self {
-        case .issues: request.status == 3 || request.status == 4
+        case .issues: request.needsAttention
         case .all, .pending, .processing, .ready: true
         }
     }

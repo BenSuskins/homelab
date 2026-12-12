@@ -31,6 +31,18 @@ public struct HealthCache: Sendable {
         }
     }
 
+    // The widget fetches services only. Its timestamp must never refresh or
+    // replace the app's host readings.
+    public var servicesOnly: HealthCache {
+        HealthCache(fileURL: fileURL.deletingLastPathComponent().appendingPathComponent("services.json"))
+    }
+
+    public func latestForWidget() -> HealthSnapshot? {
+        [load(), servicesOnly.load()].compactMap { $0 }.max {
+            ($0.lastRefreshedAt ?? .distantPast) < ($1.lastRefreshedAt ?? .distantPast)
+        }
+    }
+
     public func load() -> HealthSnapshot? {
         guard let data = try? Data(contentsOf: fileURL) else { return nil }
         return try? JSONCoding.decoder.decode(HealthSnapshot.self, from: data)

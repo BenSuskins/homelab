@@ -7,7 +7,7 @@ import WidgetKit
 /// the number this widget leads with.
 struct HomelabPullRequestsWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "HomelabPullRequests", provider: PullRequestProvider()) { entry in
+        StaticConfiguration(kind: "HomelabPullRequests", provider: StatusProvider()) { entry in
             WidgetSurface(route: "pull-requests") { PullRequestWidgetView(entry: entry) }
         }
         .configurationDisplayName("Pull requests")
@@ -21,67 +21,20 @@ struct HomelabPullRequestsWidget: Widget {
     }
 }
 
-struct PullRequestEntry: TimelineEntry {
-    let date: Date
-    let pullRequests: [PullRequestSummary]
-    let isStale: Bool
-    let refreshedAt: Date?
-
+private extension StatusEntry {
+    var pullRequests: [PullRequestSummary] { snapshot.pullRequests }
+    var refreshedAt: Date? { snapshot.lastRefreshedAt }
     var mergeable: [PullRequestSummary] { pullRequests.filter(\.canMerge) }
 }
 
-struct PullRequestProvider: TimelineProvider {
-    func placeholder(in context: Context) -> PullRequestEntry {
-        PullRequestEntry(date: Date(), pullRequests: [], isStale: true, refreshedAt: nil)
-    }
-
-    func getSnapshot(in context: Context, completion: @escaping (PullRequestEntry) -> Void) {
-        completion(PullRequestEntry(
-            date: WidgetData.snapshotCache.load()?.lastRefreshedAt ?? Date(),
-            pullRequests: WidgetData.snapshotCache.load()?.pullRequests ?? [],
-            isStale: WidgetData.snapshotCache.load()?.lastRefreshedAt == nil,
-            refreshedAt: WidgetData.snapshotCache.load()?.lastRefreshedAt
-        ))
-    }
-
-    func getTimeline(
-        in context: Context,
-        completion: @escaping (Timeline<PullRequestEntry>) -> Void
-    ) {
-        let handler = UncheckedSendable(completion)
-
-        Task {
-            let entry = await Self.makeEntry()
-            handler.value(Timeline(
-                entries: [entry],
-                policy: .after(WidgetData.nextRefresh(active: false))
-            ))
-        }
-    }
-
-    private static func makeEntry() async -> PullRequestEntry {
-        let cached = WidgetData.snapshotCache.load()
-        let fetched = await WidgetData.fetchStatus()
-
-        if let fetched { WidgetData.snapshotCache.save(fetched) }
-
-        return PullRequestEntry(
-            date: Date(),
-            pullRequests: fetched?.pullRequests ?? cached?.pullRequests ?? [],
-            isStale: fetched == nil,
-            refreshedAt: (fetched ?? cached)?.lastRefreshedAt
-        )
-    }
-}
-
 struct PullRequestWidgetView: View {
-    let entry: PullRequestEntry
+    let entry: StatusEntry
 
     @Environment(\.widgetFamily) private var family
     @Environment(\.palette) private var palette
 
     private var tint: Color {
-        entry.mergeable.isEmpty ? palette.textSecondary : palette.accent
+        entry.isStale || entry.mergeable.isEmpty ? palette.textSecondary : palette.accent
     }
 
     var body: some View {
@@ -111,7 +64,7 @@ struct PullRequestWidgetView: View {
 
             Text(entry.refreshedAt == nil ? "" : (entry.pullRequests.isEmpty ? "none open" : "\(entry.mergeable.count) ready"))
                 .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(entry.mergeable.isEmpty ? palette.textSecondary : palette.accent)
+                .foregroundStyle(entry.isStale || entry.mergeable.isEmpty ? palette.textSecondary : palette.accent)
 
             Spacer(minLength: 0)
 
@@ -200,6 +153,7 @@ struct PullRequestWidgetView: View {
 
     private var inlineText: String {
         guard entry.refreshedAt != nil else { return "Pull requests · status unknown" }
+        if entry.isStale { return "Last known · \(entry.pullRequests.count) open" }
         return entry.pullRequests.isEmpty
             ? "No open pull requests"
             : "\(entry.pullRequests.count) open · \(entry.mergeable.count) ready"
