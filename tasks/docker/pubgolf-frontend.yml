@@ -19,13 +19,13 @@
     ports:
       - "3003:3000"
     env:
-      NEXT_PUBLIC_API_URL: "https://api.pubgolf.me"
+      API_SERVER_URL: "http://pubgolf-backend:8080"
 
 - name: PUBGOLF - Define service entry
   ansible.builtin.set_fact:
     pubgolf_entry:
       name: pubgolf
-      host: pubgolf.me
+      host: "pubgolf.{{ domain }}"
       ip: "{{ inventory_hostname }}"
       friendly_name: "{{ friendly_name }}"
       port: 3003
@@ -33,7 +33,6 @@
       secured: false
       healthcheck: true
       proxied: true
-      public: true
 
 - name: PUBGOLF - Append to docker_services
   ansible.builtin.set_fact:
