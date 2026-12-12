@@ -154,3 +154,16 @@ downloading item with a reported time remaining gets an ETA.
 This uses the existing Seerr session. No additional server, API keys or
 background polling are required. Without queue data, request and availability
 badges remain available.
+
+### Downloads
+
+On the private network, open Media → Downloads. Complete Authelia and
+qBittorrent sign-in in the temporary web view, then tap Connect. Only the
+session cookies for this integration are persisted in device-only Keychain.
+Disconnect clears the local session. The queue includes all torrents visible
+to the signed-in qBittorrent account, including other users' downloads.
+
+The queue refreshes every eight seconds while visible. A Seerr label reflects
+the last matching personal request reading, not proof of a successful import.
+Retry asks stalled trackers to reannounce or rechecks files on errors.
+Removing a torrent keeps files unless you separately confirm deletion.

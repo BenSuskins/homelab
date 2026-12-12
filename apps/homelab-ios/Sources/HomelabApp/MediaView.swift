@@ -10,6 +10,7 @@ final class MediaStore {
     private let plex: PlexPINClient
     private let plexLibrary: PlexLibraryClient
     private let plexTokens: any TokenStoring
+    let downloadTokens = KeychainTokenStore(account: "qbittorrent-session")
     private var plexToken: String?
     private var arrivalLoad: UUID?
     private(set) var arrivals: [PlexArrival]?
@@ -431,6 +432,7 @@ final class MediaStore {
     func signOut() async {
         failure = nil
         do {
+            try await downloadTokens.clear()
             try await client.signOut()
             clearSessionContent()
             try? await plexTokens.clear()
@@ -496,6 +498,12 @@ struct MediaView: View {
                 if media.isSignedIn {
                     searchField
                     if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        if !media.isDemo {
+                            NavigationLink { DownloadsView() } label: {
+                                DashboardLinkLabel(title: "Downloads", detail: "Manage qBittorrent", symbol: "arrow.down.circle")
+                            }
+                            .buttonStyle(.plain)
+                        }
                         if media.hasPlexAccess { arrivalsSection }
                         discoverySection("Popular movies", feed: .popular(.movie))
                         discoverySection("Popular TV shows", feed: .popular(.tv))
