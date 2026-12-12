@@ -1,44 +1,15 @@
 # Homelab (iOS)
 
-The phone half of [`../homelab-menubar`](../homelab-menubar): the same three
-Dispatchable Workflows, the same pull request list, plus service health, logs,
-and three home-screen widgets.
+Home, Deployments, Health and Media share one app. Home shows the first
+actionable problem, then the latest workflow and personal media requests.
+A failed refresh immediately marks the previous reading as old. Otherwise
+Home and the widgets mark readings stale after ten minutes.
 
-```
-┌──────────────────────────────┐   Widgets
-│ Homelab                   ◍  │   ┌──────────────┐ ┌──────────────┐
-│ ┌──────────────────────────┐ │   │ ● Homelab    │ │ ● Services   │
-│ │ ● All workflows green    │ │   │ Update       │ │ 27/27        │
-│ │ Updated 2m · 7 deploys   │ │▶  │ passed · 2h  │ │ all up       │
-│ └──────────────────────────┘ │   └──────────────┘ └──────────────┘
-│ [96% pass][7 deploys][3 PRs] │
-│ WORKFLOWS                    │   Workflows · Service health ·
-│ ┌ ● Update      passed  ▶ ┐  │   Pull requests, each at several
-│ │ ▁▃▂▅▂▁▃▂▁▄▂▁▃  96% · 4m │  │   sizes plus the lock screen.
-│ └─────────────────────────┘  │
-│ RECENT ACTIVITY              │
-├──────────────────────────────┤
-│  Home · PRs · Health · Logs  │
-└──────────────────────────────┘
-```
-
-## What is on each screen
-
-- **Home** — the status hero (is anything wrong), a strip of numbers, then one
-  card per workflow carrying its last twenty runs as duration bars, its pass
-  rate and its median duration. Underneath, the runs of all three interleaved
-  into one timeline. The trigger and cancel buttons are on the cards.
-- **Pull requests** — split into what will merge cleanly and what will not, with
-  the squash button on the row rather than behind an invisible swipe. The label
-  says what merging does: it deploys.
-- **Health** — a window picker (1H/6H/24H/7D) scoping every chart at once, the
-  status strip, how many endpoints were failing over that window, then one card
-  per host. Tapping a host opens its CPU, memory, disk and load charts.
-- **Logs** — host and container filters as menus, a level filter carrying its
-  own counts, a search field, an explicit live-tail toggle, and lines shown
-  taken apart rather than printed: the level, the container's own timestamp,
-  the message, then the remaining fields as chips. Tapping a line opens every
-  field, every stream label, both timestamps and the raw line.
+- **Deployments** combines workflow actions, run history and pull requests.
+- **Health** groups services, host charts and logs. Only readings at the end
+  of a chart window count toward current host status.
+- **Media** supports discovery, search, requests and recent arrivals.
+  Home counts each loaded personal request once, using its requested quality.
 - **Account** — behind the avatar in the top right, on every screen. Sign-out
   lives here rather than under the deploy buttons.
 
@@ -59,7 +30,7 @@ any window or filter change that occurs during the request.
    button stays disabled until you replace the placeholder.
 2. **An Apple Developer Programme membership**, for the App Group and a
    provisioning profile that lasts a year rather than a week.
-3. **Tailscale on the device**, for the Health and Logs tabs. Runs and pull
+3. **Tailscale on the device**, for Health and logs. Runs and pull
    requests work from anywhere.
 
 ## Build
@@ -104,7 +75,7 @@ Three of them, each in the gallery under its own name:
 | Service health | How many endpoints are up, and which are not | small, medium, rectangular, inline |
 | Pull requests | Open count, how many are ready, the top three | small, medium, rectangular, inline |
 
-They share one App Group snapshot, so every refresh writes back both the runs
+The GitHub widgets share one App Group snapshot, so every refresh writes back both the runs
 and the pull requests — a fetch that saved only its own half would delete the
 other widget's data.
 
@@ -121,7 +92,8 @@ timeline actually refreshes.
 
 Service health is the exception that cannot fetch at all most of the time:
 Prometheus is tailnet-only, so that widget is drawing what the app last read
-unless the phone happens to be on the tailnet when iOS wakes it.
+unless the phone happens to be on the tailnet when iOS wakes it. The widget
+keeps service-only results separate from the app’s full host readings.
 
 ## The Health tab
 
@@ -130,19 +102,16 @@ Reads Prometheus directly on `192.168.0.203:9090` over the tailnet, not through
 `gatus_results_endpoint_success` — the same series the `gatus-endpoint-down`
 alert rule uses — and the host charts from `node_*`.
 
-Every number on the screen is the last point of a line drawn directly
-underneath it. That is one fetch rather than two, and it makes a tile
-disagreeing with the chart beside it impossible rather than merely unlikely.
+Charts retain older samples when a host stops reporting.
 The window picker owns the Prometheus `step` and `rate()` interval for each
 span, so a 7-day chart is not sampled as if it were an hour.
 
 It groups by the Host Label, never `instance`, and never uses `up` for liveness,
 because those series are Remote-Written by Alloy and produce no `up`.
 
-GitHub and Prometheus are independent failure domains, so off the tailnet the
-Health and Logs tabs alone say "not connected" and the other two keep working.
+GitHub remains available when the phone cannot reach Prometheus.
 
-## The Logs tab
+## Logs under Health
 
 Reads container logs from Loki directly on `192.168.0.203:3100` over the
 tailnet. It supports a one-hour history by default, host and container filters,

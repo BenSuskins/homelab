@@ -61,41 +61,26 @@ enum WidgetData {
     static func fetchStatus() async -> StatusSnapshot? {
         guard let client = await client() else { return nil }
 
-        var runs: [DispatchableWorkflow: WorkflowRunSummary] = [:]
-        for workflow in DispatchableWorkflow.allCases {
-            guard let run = try? await client.latestRun(for: workflow) else { continue }
-            runs[workflow] = run
+        do {
+            var runs: [DispatchableWorkflow: WorkflowRunSummary] = [:]
+            for workflow in DispatchableWorkflow.allCases {
+                runs[workflow] = try await client.latestRun(for: workflow)
+            }
+            let pullRequests = try await client.openPullRequests()
+            return StatusSnapshot.make(runs: runs, pullRequests: pullRequests, lastRefreshedAt: Date())
+        } catch {
+            // Preserve the last complete snapshot if any GitHub read failed.
+            return nil
         }
-
-        let pullRequests = (try? await client.openPullRequests()) ?? []
-
-        guard !runs.isEmpty || !pullRequests.isEmpty else { return nil }
-
-        return StatusSnapshot.make(
-            runs: runs,
-            pullRequests: pullRequests,
-            lastRefreshedAt: Date()
-        )
     }
 
-    /// Health comes from Prometheus, which is tailnet-only, so this usually
-    /// fails and the cache is what gets drawn. Worth attempting anyway: a phone
-    /// at home is on the tailnet, which is exactly when the number matters.
     static func fetchHealth() async -> HealthSnapshot? {
         let client = PrometheusClient()
         guard let samples = try? await client.instantQuery(HealthQuery.serviceSuccess),
               !samples.isEmpty else { return nil }
 
-        let services = samples.compactMap { sample -> ServiceHealth? in
-            guard let name = sample["name"] else { return nil }
-            return ServiceHealth(
-                name: name,
-                host: sample["group"] ?? "Unknown",
-                isUp: sample.value == 1
-            )
-        }
-        .sorted { ($0.host, $0.name) < ($1.host, $1.name) }
-
+        let services = HealthMonitor.services(from: samples)
+        guard !services.isEmpty else { return nil }
         return HealthSnapshot(services: services, hosts: [], lastRefreshedAt: Date())
     }
 }

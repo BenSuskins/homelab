@@ -61,8 +61,7 @@ public struct HostHealth: Sendable, Equatable, Identifiable, Codable {
         return .nominal
     }
 
-    /// True when nothing reported at all — a host in the list because another
-    /// query saw it, with no numbers of its own.
+    /// True when at least one metric has a current reading.
     public var isReporting: Bool {
         MetricKind.allCases.contains { reading($0) != nil }
     }

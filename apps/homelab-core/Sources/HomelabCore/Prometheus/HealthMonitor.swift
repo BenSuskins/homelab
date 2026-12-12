@@ -14,7 +14,7 @@ public final class HealthMonitor {
     public private(set) var snapshot: HealthSnapshot = HealthSnapshot()
     public private(set) var history: HealthHistory = HealthHistory()
     public private(set) var isRefreshing = false
-    /// Non-nil means the health screen alone is degraded. Nothing else reads it.
+    /// A failed refresh leaves the last successful snapshot available for reference.
     public private(set) var failure: PrometheusFailure?
 
     /// How far back the charts look. Setting it does not fetch — the view calls
@@ -135,7 +135,7 @@ public final class HealthMonitor {
 
     /// `nonisolated` because it is a pure function of its argument — the class
     /// is `@MainActor` for its observable state, not for this.
-    nonisolated static func services(from samples: [PrometheusSample]) -> [ServiceHealth] {
+    public nonisolated static func services(from samples: [PrometheusSample]) -> [ServiceHealth] {
         samples.compactMap { sample -> ServiceHealth? in
             guard sample["__name__"] != "up", let name = sample["name"],
                   sample.value == 0 || sample.value == 1 else { return nil }

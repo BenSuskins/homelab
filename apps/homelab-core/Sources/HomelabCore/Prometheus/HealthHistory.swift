@@ -153,11 +153,19 @@ public struct HealthHistory: Sendable, Equatable {
         return seen.sorted()
     }
 
+    // Every window ends on a query step. Allow for Unix-second rounding,
+    // but keep earlier samples in the chart only.
+    private func currentValue(_ entry: MetricSeries) -> Double? {
+        guard let point = entry.points.last else { return nil }
+        if let end = lastRefreshedAt, end.timeIntervalSince(point.date) > 1 { return nil }
+        return point.value
+    }
+
     /// The worst reading of this kind across all hosts, for the status strip.
     public func peak(_ kind: MetricKind) -> (host: String, value: Double)? {
         series(kind)
             .compactMap { entry -> (host: String, value: Double)? in
-                guard let host = entry.host, let value = entry.latest else { return nil }
+                guard let host = entry.host, let value = currentValue(entry) else { return nil }
                 return (host: host, value: value)
             }
             .max { $0.value < $1.value }
@@ -169,7 +177,7 @@ public struct HealthHistory: Sendable, Equatable {
         func latest(_ kind: MetricKind) -> [String: Double] {
             var result: [String: Double] = [:]
             for entry in series(kind) {
-                guard let host = entry.host, let value = entry.latest else { continue }
+                guard let host = entry.host, let value = currentValue(entry) else { continue }
                 result[host] = value
             }
             return result

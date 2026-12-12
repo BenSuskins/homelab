@@ -154,7 +154,7 @@ struct HealthView: View {
     private var reportingTile: some View {
         DashboardTile(
             title: "Hosts reporting",
-            value: "\(monitor.snapshot.hosts.filter(\.isReporting).count)/\(monitor.snapshot.hosts.count)",
+            value: "\(monitor.snapshot.reportingCount)/\(monitor.snapshot.hosts.count)",
             symbol: "server.rack",
             tint: monitor.snapshot.strainedHosts.isEmpty ? palette.inProgress : palette.warning
         )

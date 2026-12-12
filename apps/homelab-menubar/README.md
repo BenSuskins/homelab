@@ -4,6 +4,11 @@ A macOS menu bar app for this repository: see the state of the three
 dispatchable workflows, start or cancel them, see and squash-merge open pull
 requests, and jump to Homepage / Actions / the repo.
 
+The icon shows a question mark until the first GitHub reading and a clock
+after a failed refresh or ten minutes without an update. Opening the menu
+checks hosts and services over the tailnet, reusing readings for one minute.
+Refresh checks both GitHub and health.
+
 ```
 ⚙  ← glyph: worst-of (⚠ failed > ◐ running > ⚙ ok)
 ┌──────────────────────────────┐

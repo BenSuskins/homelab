@@ -25,8 +25,7 @@ struct HomelabStatusWidget: Widget {
 struct StatusEntry: TimelineEntry {
     let date: Date
     let snapshot: StatusSnapshot
-    /// True when the snapshot came from the cache because a fetch was not
-    /// possible — a locked device, or no network.
+    /// A refresh failed or the timeline has passed the freshness limit.
     let isStale: Bool
 }
 
@@ -36,10 +35,11 @@ struct StatusProvider: TimelineProvider {
     }
 
     func getSnapshot(in context: Context, completion: @escaping (StatusEntry) -> Void) {
+        let cached = WidgetData.snapshotCache.load() ?? .placeholder
         completion(StatusEntry(
             date: Date(),
-            snapshot: WidgetData.snapshotCache.load() ?? .placeholder,
-            isStale: WidgetData.snapshotCache.load()?.lastRefreshedAt == nil
+            snapshot: cached,
+            isStale: cached.freshness(at: Date()) != .current
         ))
     }
 
@@ -48,8 +48,15 @@ struct StatusProvider: TimelineProvider {
 
         Task {
             let entry = await Self.makeEntry()
+            var entries = [entry]
+            if !entry.isStale, let updated = entry.snapshot.lastRefreshedAt {
+                entries.append(StatusEntry(
+                    date: updated.addingTimeInterval(ReadingFreshness.lifetime),
+                    snapshot: entry.snapshot, isStale: true
+                ))
+            }
             handler.value(Timeline(
-                entries: [entry],
+                entries: entries,
                 policy: .after(WidgetData.nextRefresh(active: entry.snapshot.hasActiveRun))
             ))
         }
@@ -81,7 +88,7 @@ struct StatusWidgetView: View {
 
     private var glyph: GlyphState { entry.snapshot.glyph }
     private var tint: Color {
-        entry.snapshot.lastRefreshedAt == nil ? palette.textSecondary : palette.color(for: glyph)
+        entry.isStale || entry.snapshot.lastRefreshedAt == nil ? palette.textSecondary : palette.color(for: glyph)
     }
 
     /// The worst row is the one worth showing: the widget answers "do I need to
@@ -116,7 +123,7 @@ struct StatusWidgetView: View {
                     .font(.body.weight(.medium))
                     .foregroundStyle(palette.textSecondary)
             } else if let headline {
-                Text(headline.workflow.displayName)
+                Text(entry.isStale ? "Last known · \(headline.workflow.displayName)" : headline.workflow.displayName)
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(palette.textPrimary)
                 Text(headline.subtitle(now: entry.date))
@@ -134,7 +141,7 @@ struct StatusWidgetView: View {
             HStack(spacing: 4) {
                 ForEach(entry.snapshot.runRows) { row in
                     Capsule()
-                        .fill(palette.color(for: row.status))
+                        .fill(entry.isStale ? palette.textSecondary : palette.color(for: row.status))
                         .frame(height: 3)
                 }
             }
@@ -160,7 +167,7 @@ struct StatusWidgetView: View {
                 ForEach(entry.snapshot.runRows) { row in
                     HStack(spacing: 8) {
                         Circle()
-                            .fill(palette.color(for: row.status))
+                            .fill(entry.isStale ? palette.textSecondary : palette.color(for: row.status))
                             .frame(width: 7, height: 7)
                         Text(row.workflow.displayName)
                             .font(.system(size: 13, weight: .medium))
@@ -207,7 +214,7 @@ struct StatusWidgetView: View {
         ZStack {
             AccessoryWidgetBackground()
             VStack(spacing: 1) {
-                Image(systemName: entry.snapshot.lastRefreshedAt == nil ? "questionmark.circle" : glyph.symbolName)
+                Image(systemName: entry.isStale || entry.snapshot.lastRefreshedAt == nil ? "questionmark.circle" : glyph.symbolName)
                     .font(.system(size: 14, weight: .medium))
                 Text(shortStatus)
                     .font(.system(size: 9, weight: .semibold))
@@ -218,7 +225,7 @@ struct StatusWidgetView: View {
     private var rectangular: some View {
         VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 4) {
-                Image(systemName: glyph.symbolName)
+                Image(systemName: entry.isStale ? "questionmark.circle" : glyph.symbolName)
                     .font(.system(size: 11, weight: .medium))
                 Text("Homelab")
                     .font(.system(size: 12, weight: .semibold))
@@ -226,7 +233,7 @@ struct StatusWidgetView: View {
             if entry.snapshot.lastRefreshedAt == nil {
                 Text("Status unknown").font(.body).foregroundStyle(palette.textSecondary)
             } else if let headline {
-                Text(headline.workflow.displayName)
+                Text(entry.isStale ? "Last known · \(headline.workflow.displayName)" : headline.workflow.displayName)
                     .font(.system(size: 12))
                 Text(headline.subtitle(now: entry.date))
                     .font(.system(size: 11))
@@ -238,6 +245,7 @@ struct StatusWidgetView: View {
 
     private var inlineText: String {
         guard entry.snapshot.lastRefreshedAt != nil, let headline else { return "Homelab · status unknown" }
+        if entry.isStale { return "Homelab · out of date" }
         return "\(headline.workflow.displayName) · \(RunStatusPresentation(headline.status).label)"
     }
 
@@ -245,6 +253,7 @@ struct StatusWidgetView: View {
 
     private var headlineText: String {
         guard entry.snapshot.lastRefreshedAt != nil else { return "Status unknown" }
+        if entry.isStale { return "Last known status" }
         return switch glyph {
         case .ok: "All green"
         case .running: "Running"
@@ -254,6 +263,7 @@ struct StatusWidgetView: View {
 
     private var shortStatus: String {
         guard entry.snapshot.lastRefreshedAt != nil else { return "WAIT" }
+        if entry.isStale { return "OLD" }
         return switch glyph {
         case .ok: "OK"
         case .running: "RUN"

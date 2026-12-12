@@ -32,7 +32,7 @@ final class MediaStore {
     private(set) var hasLoadedRequests = false
     private(set) var requestsFailure: String?
     private(set) var requests: [SeerrRequest] = []
-    private(set) var requestSummaryRequests: [SeerrRequest] = []
+    private(set) var requestSummaryRequests: [SeerrRequest]?
     private(set) var viewer: SeerrClient.Viewer?
     private(set) var allRequests = false
     private(set) var hasMoreRequests = false
@@ -150,22 +150,20 @@ final class MediaStore {
             request.media?.tmdbId == result.id
                 && (request.media?.mediaType ?? request.type) == result.mediaType
         }
-        var found = (requests + requestSummaryRequests).filter(matches)
-        var knownIDs = Set(found.map(\.id))
+        var knownIDs = Set<Int>()
+        var found = (requests + (requestSummaryRequests ?? [])).filter {
+            matches($0) && knownIDs.insert($0.id).inserted
+        }
         for id in (details.mediaInfo?.requests ?? []).compactMap(\.id) where knownIDs.insert(id).inserted {
             if let request = try? await client.request(id: id), matches(request) {
                 found.append(request)
             }
         }
-        var seen = Set<Int>()
-        return found.filter { seen.insert($0.id).inserted }
-            .sorted {
-                if $0.is4k != $1.is4k { return $0.is4k != true }
-                let leftStatus = requestPriority($0.status)
-                let rightStatus = requestPriority($1.status)
-                if leftStatus != rightStatus { return leftStatus < rightStatus }
-                return $0.id < $1.id
-            }
+        return found.sorted {
+            let left = ($0.is4k == true ? 1 : 0, requestPriority($0.status), $0.id)
+            let right = ($1.is4k == true ? 1 : 0, requestPriority($1.status), $1.id)
+            return left < right
+        }
     }
 
     private func requestPriority(_ status: Int) -> Int {
@@ -384,6 +382,7 @@ final class MediaStore {
         let scope = all ?? allRequests
         var offset = append ? requestOffset : 0
         var updatedRequests = append ? requests : []
+        var knownIDs = Set(updatedRequests.map(\.id))
         var more = false
         var total = 0
         isLoadingRequests = true
@@ -408,9 +407,8 @@ final class MediaStore {
                 )
                 guard isSignedIn, session == sessionID, requestLoad == load, !Task.isCancelled else { return }
                 total = page.pageInfo?.results ?? offset + page.results.count
-                let matches = page.results.filter { status.includes($0) }
-                let existing = Set(updatedRequests.map(\.id))
-                updatedRequests.append(contentsOf: matches.filter { !existing.contains($0.id) })
+                let matches = page.results.filter { status.includes($0) && knownIDs.insert($0.id).inserted }
+                updatedRequests.append(contentsOf: matches)
                 offset += page.results.count
                 more = !page.results.isEmpty && offset < total
                 if status != .issues || !matches.isEmpty || !more { break }
@@ -463,7 +461,7 @@ final class MediaStore {
         hasLoadedRequests = false
         searchFailure = nil
         requests = []
-        requestSummaryRequests = []
+        requestSummaryRequests = nil
         viewer = nil
         allRequests = false
         hasMoreRequests = false
@@ -1365,7 +1363,7 @@ private struct RequestPosterTile: View {
 
     private var badge: MediaCoverBadge {
         mediaCoverBadge(
-            mediaStatus: request.media?.status(is4k: request.is4k == true),
+            mediaStatus: request.availabilityStatus,
             requestStatus: request.status, hasRequest: true, accent: palette.accent,
             positive: palette.positive, warning: palette.warning, negative: palette.negative
         ) ?? MediaCoverBadge(symbol: "exclamationmark", label: "Needs attention", tint: palette.negative)
@@ -1437,7 +1435,7 @@ private struct RequestStatusRow: View {
 
     @ViewBuilder private var badges: some View {
         Pill(text: requestStatus(request.status), tint: requestTint(request.status))
-        let status = request.media?.status(is4k: request.is4k == true)
+        let status = request.availabilityStatus
         Pill(text: availability(status), tint: availabilityTint(status))
     }
 
