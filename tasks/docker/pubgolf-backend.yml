@@ -45,7 +45,6 @@
       - "8080:8080"
     env:
       DATABASE_PATH: /data/pubgolf-go.db
-      ALLOWED_ORIGINS: "https://pubgolf.{{ domain }}"
 
 - name: PUBGOLF-BACKEND - Define service entry
   ansible.builtin.set_fact:
