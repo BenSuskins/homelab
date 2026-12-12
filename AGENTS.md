@@ -8,13 +8,13 @@ Follow the existing code and configuration style. Keep changes scoped. Preserve 
 
 ## Deployment
 
-Use the repository's reviewed CI/CD workflows for every live Homelab change, including deployments, rollbacks, and changes to private services. Open a pull request and leave it for the user to merge.
+Use the repository's reviewed CI/CD workflows for every live Homelab change, including deployments, rollbacks, and changes to private services. Open a pull request and leave it for the user to merge. Trigger a deployment only when requested.
 
 Direct access to live systems is for read-only diagnosis. Never use SSH, Docker, Ansible, Terraform, an admin UI, or an API to change live state outside CI/CD. If a workflow cannot make the change, propose a workflow update in a pull request and stop at review.
 
 ## Ansible
 
-Use the Ansible Vault password for local validation when required. Hosts use passwordless sudo.
+Use the Ansible Vault password for local validation when required. Hosts use passwordless sudo. Omit the Ansible become password prompt (`-K`).
 
 The inventory defines `mediaserver`, `docker`, `gateway`, and `monitor` groups. Shared variables live in `group_vars/all.yml`; host-group variables and container registrations live in `group_vars/`.
 
