@@ -16,6 +16,7 @@
     that:
       - item.secured | default(false)
       - not (item.public | default(false))
+      - item.name != 'qbittorrent' or item.authelia_bypass_path_prefix == '/api/v2'
       - item.authelia_bypass_path_prefix is match('^/api(/|$)')
     fail_msg: >-
       An Authelia bypass must use a secured, non-public service and an API path.

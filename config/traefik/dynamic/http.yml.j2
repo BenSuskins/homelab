@@ -30,7 +30,14 @@ http:
       tls: true
 {% if svc.authelia_bypass_path_prefix is defined %}
     {{ svc.name }}-api:
+{% if svc.name == 'qbittorrent' %}
+      rule: >-
+        Host(`{{ svc.host }}`) &&
+        ((Method(`GET`) && PathRegexp(`^/api/v2/(app/version|torrents/info)$`)) ||
+        (Method(`POST`) && PathRegexp(`^/api/v2/(auth/login|torrents/(pause|resume|stop|start|reannounce|recheck|delete))$`)))
+{% else %}
       rule: "Host(`{{ svc.host }}`) && (Path(`{{ svc.authelia_bypass_path_prefix }}`) || PathPrefix(`{{ svc.authelia_bypass_path_prefix }}/`))"
+{% endif %}
       priority: 100
       service: "{{ svc.name }}"
       entryPoints:

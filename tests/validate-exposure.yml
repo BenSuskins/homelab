@@ -10,6 +10,7 @@
       - {name: pubgolf, host: pubgolf.me, ip: 192.168.0.202, port: 3003, scheme: http, secured: false, proxied: true, public: true}
       - {name: pubgolf-backend, host: api.pubgolf.me, ip: 192.168.0.202, port: 8080, scheme: http, secured: false, proxied: true, public: true}
       - {name: seerr, host: seerr.suskins.co.uk, ip: 192.168.0.201, port: 5055, scheme: http, secured: true, proxied: true, authelia_bypass_path_prefix: /api/v1}
+      - {name: qbittorrent, host: qbittorrent.suskins.co.uk, ip: 192.168.0.201, port: 9091, scheme: http, secured: true, proxied: true, authelia_bypass_path_prefix: /api/v2}
   tasks:
     - include_tasks: ../tasks/core/validate_public_web.yml
     - name: Render routes
@@ -29,3 +30,18 @@
           - "'authelia' not in routes.http.routers['seerr-api'].middlewares"
           - "'ratelimit' in routes.http.routers['seerr-api'].middlewares"
           - "'security-headers' in routes.http.routers['seerr-api'].middlewares"
+    - name: Verify private qBittorrent API and protected Web UI
+      vars:
+        api: "{{ routes.http.routers['qbittorrent-api'] }}"
+      ansible.builtin.assert:
+        that:
+          - "'authelia' in routes.http.routers.qbittorrent.middlewares"
+          - "'private-network' in routes.http.routers.qbittorrent.middlewares"
+          - api.middlewares == ['private-network', 'ratelimit', 'security-headers']
+          - api.entryPoints == ['websecure']
+          - api.tls and api.priority == 100
+          - api.service == 'qbittorrent'
+          - >-
+            api.rule == 'Host(`qbittorrent.suskins.co.uk`) &&
+            ((Method(`GET`) && PathRegexp(`^/api/v2/(app/version|torrents/info)$`)) ||
+            (Method(`POST`) && PathRegexp(`^/api/v2/(auth/login|torrents/(pause|resume|stop|start|reannounce|recheck|delete))$`)))'

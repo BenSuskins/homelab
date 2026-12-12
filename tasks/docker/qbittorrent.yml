@@ -46,6 +46,8 @@
       port: 9091
       scheme: http
       secured: true
+      # Only the iOS client's exact methods and paths are routed without Authelia.
+      authelia_bypass_path_prefix: /api/v2
       healthcheck: true
       homepage: true
       proxied: true
