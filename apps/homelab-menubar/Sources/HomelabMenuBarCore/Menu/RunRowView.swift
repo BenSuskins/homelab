@@ -4,21 +4,22 @@ import SwiftUI
 struct RunRowView: View {
     let row: RunRow
 
+    @Environment(\.palette) private var palette
     @Environment(AppState.self) private var state
     @Environment(\.openURL) private var openURL
 
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: row.presentation.symbolName)
-                .foregroundStyle(row.presentation.tint)
+                .foregroundStyle(palette.color(for: row.status))
                 .frame(width: 16)
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(row.workflow.displayName)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(Typeface.body.weight(.medium))
                 Text(row.subtitle())
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .font(Typeface.footnote)
+                    .foregroundStyle(palette.textSecondary)
             }
 
             Spacer()

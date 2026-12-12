@@ -29,7 +29,7 @@ struct HomeView: View {
                     }
                 }
                 VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
-                    SectionHeader("Latest workflow") {
+                    SectionHeader("Workflow activity") {
                         Button {
                             navigation.openDeployments()
                         } label: {
@@ -44,8 +44,12 @@ struct HomeView: View {
                         }
                         .buttonStyle(.plain)
                     }
-                    if let row = state.snapshot.runRows.first(where: { $0.workflow == .update }) {
+                    if let row = state.snapshot.featuredWorkflow {
                         latestWorkflow(row)
+                    } else if state.snapshot.lastRefreshedAt != nil && state.snapshot.errorMessage == nil {
+                        Text("No workflow runs yet")
+                            .font(Typeface.caption)
+                            .foregroundStyle(palette.textSecondary)
                     }
                 }
                 mediaPreview
@@ -105,7 +109,7 @@ struct HomeView: View {
         Card {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 12) {
-                    DashboardIcon(symbol: "waveform.path.ecg", tint: overviewTint(status))
+                    DashboardIcon(symbol: "waveform.path.ecg", tint: palette.color(for: status))
                     VStack(alignment: .leading, spacing: 4) {
                         Text(status == .unknown && health.isRefreshing ? "Loading homelab…" : status.title)
                             .font(Typeface.headline)
@@ -141,27 +145,18 @@ struct HomeView: View {
         }
     }
 
-    private func overviewTint(_ status: LabOverview) -> Color {
-        switch status {
-        case .service, .workflow: palette.negative
-        case .host: palette.warning
-        case .healthy: palette.positive
-        case .unknown, .stale, .missingHosts, .missingServices, .missingWorkflows: palette.textTertiary
-        }
-    }
-
     @ViewBuilder private func attention(_ status: LabOverview) -> some View {
         switch status {
         case .service(let service, _):
-            attentionCard("\(service.name) is down", detail: service.host, button: "Logs") {
+            attentionCard(status.headline, detail: service.host, button: "Logs") {
                 navigation.openHealth(.logs(service.host))
             }
         case .host(let host, _):
-            attentionCard("\(host.host) needs attention", detail: "Review host readings and services", button: "Details") {
+            attentionCard(status.headline, detail: host.pressureDetail, button: "Details") {
                 navigation.openHealth(.host(host.host))
             }
         case .workflow(let row):
-            attentionCard("\(row.workflow.displayName) failed", detail: row.subtitle(), button: "Open") {
+            attentionCard(status.headline, detail: row.subtitle(), button: "Open") {
                 navigation.openDeployments()
             }
         case .unknown, .stale, .missingHosts, .missingServices, .missingWorkflows, .healthy:
