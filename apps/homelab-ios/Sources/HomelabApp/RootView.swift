@@ -203,8 +203,10 @@ private struct SignedInView: View {
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
             state.start()
-            await session.refresh()
+            // Keychain restoration must not wait for GitHub, Prometheus or Loki.
+            async let refresh: Void = session.refresh()
             await media.restore()
+            await refresh
         }
         // A grant revoked on github.com shows up as a 401 on the next poll;
         // drop to sign-in rather than sitting behind a permanent error.

@@ -233,6 +233,7 @@ struct HomeView: View {
     }
 
     private var mediaSummary: String {
+        if media.isRestoring { return "Restoring media session…" }
         guard media.isSignedIn else { return "Seerr is not connected" }
         guard let requests = media.requestSummaryRequests else {
             return media.isLoadingRequests ? "Loading requests…" : "Requests unavailable"
@@ -242,6 +243,7 @@ struct HomeView: View {
     }
 
     private var mediaDetail: String {
+        if media.isRestoring { return "Checking saved sign-in" }
         guard media.isSignedIn else { return "Sign in to search and request media" }
         guard let requests = media.requestSummaryRequests else { return "Open Media to view requests" }
         guard !requests.isEmpty else { return "Search Seerr to find something to watch" }
