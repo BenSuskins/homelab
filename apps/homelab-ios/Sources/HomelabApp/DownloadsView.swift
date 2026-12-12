@@ -1,6 +1,5 @@
 import HomelabCore
 import SwiftUI
-import WebKit
 
 struct DownloadsView: View {
     @Environment(MediaStore.self) private var media
@@ -10,7 +9,8 @@ struct DownloadsView: View {
     @State private var items: [Torrent] = []
     @State private var busy = false
     @State private var message: String?
-    @State private var signingIn = false
+    @State private var username = ""
+    @State private var password = ""
     @State private var removal: Torrent?
     @State private var deletion: Torrent?
     @State private var restored = false
@@ -30,7 +30,27 @@ struct DownloadsView: View {
                     if items.isEmpty && !busy && message == nil { Text("No downloads") }
                     ForEach(items) { item in row(item) }
                 } else if restored {
-                    Button("Sign in to qBittorrent") { signingIn = true }
+                    Card {
+                        VStack(alignment: .leading, spacing: Metrics.rowSpacing) {
+                            Text("Sign in to qBittorrent").font(Typeface.headline)
+                            Text("Use your qBittorrent Web UI credentials on the private network. They’ll be saved in this device’s Keychain.")
+                                .font(Typeface.caption)
+                                .foregroundStyle(palette.textSecondary)
+                            TextField("Username", text: $username)
+                                .textContentType(.username)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                            Divider()
+                            SecureField("Password", text: $password)
+                                .textContentType(.password)
+                            Button("Connect") {
+                                busy = true
+                                Task { await connect() }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(username.isEmpty || password.isEmpty)
+                        }
+                    }
                 }
                 if busy { ProgressView() }
             }
@@ -39,12 +59,6 @@ struct DownloadsView: View {
         }
         .navigationTitle("Downloads")
         .screenBackground()
-        .sheet(isPresented: $signingIn) {
-            DownloadLogin { cookies in
-                signingIn = false
-                Task { await connect(cookies) }
-            }
-        }
         .confirmationDialog("Remove download?", isPresented: presented($removal), presenting: removal) { item in
             Button("Remove and keep files", role: .destructive) { perform(.remove, item) }
             Button("Remove and delete files…", role: .destructive) { deletion = item }
@@ -58,7 +72,11 @@ struct DownloadsView: View {
         .task(id: phase) {
             guard phase == .active else { return }
             if !restored {
-                if let cookie = await media.downloadTokens.token() { client = DownloadClient(session: cookie) }
+                do {
+                    if let saved = try await DownloadClient.Credentials.restore(from: media.downloadTokens) {
+                        client = DownloadClient(credentials: saved)
+                    }
+                } catch { message = "Could not read the saved qBittorrent sign-in." }
                 restored = true
             }
             while !Task.isCancelled {
@@ -104,20 +122,27 @@ struct DownloadsView: View {
         }
     }
 
-    private func connect(_ cookies: [HTTPCookie]) async {
-        busy = true
+    private func connect() async {
         defer { busy = false }
         do {
-            let session = try DownloadClient.session(from: cookies)
-            let candidate = DownloadClient(session: session)
+            let credentials = DownloadClient.Credentials(username: username, password: password)
+            let candidate = DownloadClient(credentials: credentials)
             let downloads = try await candidate.list()
             guard media.isSignedIn else { return }
-            try await media.downloadTokens.save(session)
+            try await credentials.save(to: media.downloadTokens)
+            password = ""
+            username = ""
             items = downloads
             client = candidate
             message = nil
+        } catch DownloadClient.Failure.route {
+            message = "The private qBittorrent API route is unavailable. Check the Traefik configuration."
+        } catch DownloadClient.Failure.signIn {
+            message = "Sign-in failed. Check your qBittorrent credentials and private network access."
+        } catch is KeychainFailure {
+            message = "Could not save your qBittorrent sign-in in Keychain."
         } catch {
-            message = "Complete both sign-ins and check your private network connection."
+            message = "Could not load downloads. Check your private network connection."
         }
     }
 
@@ -144,59 +169,15 @@ struct DownloadsView: View {
             message = nil
         } catch DownloadClient.Failure.signIn {
             await disconnect()
-            message = "Session expired. Sign in again."
+            message = "qBittorrent rejected the saved sign-in. Check your credentials and network."
+        } catch DownloadClient.Failure.expired {
+            message = "Session expired. Refresh the queue before retrying the action."
+        } catch DownloadClient.Failure.route {
+            message = "The private qBittorrent API route is unavailable."
         } catch {
             if !Task.isCancelled {
                 message = action == nil ? "Refresh failed. Showing last reading." : "Could not verify the action. Refresh before retrying."
             }
-        }
-    }
-}
-
-private struct DownloadLogin: View {
-    @Environment(\.dismiss) private var dismiss
-    @State private var store = WKWebsiteDataStore.nonPersistent()
-    let connect: ([HTTPCookie]) -> Void
-
-    var body: some View {
-        NavigationStack {
-            VStack {
-                Text("Complete Authelia and qBittorrent sign-in, then tap Connect.")
-                    .font(Typeface.caption).padding()
-                LoginBrowser(store: store)
-            }
-            .navigationTitle("qBittorrent")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Connect") { Task { connect(await store.httpCookieStore.allCookies()) } }
-                }
-            }
-        }
-    }
-}
-
-private struct LoginBrowser: UIViewRepresentable {
-    let store: WKWebsiteDataStore
-
-    func makeUIView(context: Context) -> WKWebView {
-        let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = store
-        let view = WKWebView(frame: .zero, configuration: configuration)
-        view.navigationDelegate = context.coordinator
-        view.load(URLRequest(url: DownloadClient.site))
-        return view
-    }
-
-    func updateUIView(_ view: WKWebView, context: Context) {}
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    final class Coordinator: NSObject, WKNavigationDelegate {
-        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
-            let url = action.request.url
-            return url?.scheme == "https" && ["authelia.suskins.co.uk", "qbittorrent.suskins.co.uk"].contains(url?.host ?? "")
-                ? .allow : .cancel
         }
     }
 }

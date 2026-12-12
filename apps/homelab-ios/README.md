@@ -157,11 +157,16 @@ badges remain available.
 
 ### Downloads
 
-On the private network, open Media → Downloads. Complete Authelia and
-qBittorrent sign-in in the temporary web view, then tap Connect. Only the
-session cookies for this integration are persisted in device-only Keychain.
-Disconnect clears the local session. The queue includes all torrents visible
-to the signed-in qBittorrent account, including other users' downloads.
+After the [private API route](../../docs/TROUBLESHOOTING.md#qbittorrent-downloads) is
+deployed, connect to the LAN or its Tailscale subnet route. Open Media →
+Downloads and enter the qBittorrent Web UI username and password. The app
+discards the old web session on first use. It verifies queue access before
+saving credentials in device-only Keychain. The session cookie stays in memory.
+Disconnect removes the saved credentials. Web UI access still requires Authelia.
+
+The app renews an expired session on a read. If an action fails, check the
+queue before trying again. The queue includes all torrents visible to the
+signed-in qBittorrent account, including other users' downloads.
 
 The queue refreshes every eight seconds while visible. A Seerr label reflects
 the last matching personal request reading, not proof of a successful import.
