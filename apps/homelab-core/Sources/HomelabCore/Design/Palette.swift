@@ -113,6 +113,15 @@ public struct Palette: Sendable, Equatable {
 
     /// One place where a run state becomes a colour, so the row, the bar chart,
     /// the timeline and the widget cannot disagree about what amber means.
+    public func color(for status: LabOverview) -> Color {
+        switch status {
+        case .service, .workflow: negative
+        case .host: warning
+        case .healthy: positive
+        case .unknown, .stale, .missingHosts, .missingServices, .missingWorkflows: textTertiary
+        }
+    }
+
     public func color(for status: RunStatus) -> Color {
         switch status {
         case .succeeded: positive

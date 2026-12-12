@@ -69,3 +69,36 @@ public enum LabOverview: Equatable, Sendable {
         }
     }
 }
+
+extension LabOverview {
+    public var headline: String {
+        switch self {
+        case .service(let service, _): "\(service.name) is down"
+        case .host(let host, _): "\(host.host) needs attention"
+        case .workflow(let row): "\(row.workflow.displayName) failed"
+        default: title
+        }
+    }
+}
+
+extension HostHealth {
+    public var pressureDetail: String {
+        MetricKind.allCases.compactMap { kind -> String? in
+            guard let value = reading(kind), value.isFinite,
+                  kind.severity(for: value) != .nominal else { return nil }
+            return "\(kind.title) \(kind.format(value))"
+        }.joined(separator: " · ")
+    }
+}
+
+extension StatusSnapshot {
+    /// Prefer work awaiting a decision, then live work, then the most recent result.
+    public var featuredWorkflow: RunRow? {
+        func activity(_ row: RunRow) -> Date {
+            row.run?.finishedAt ?? row.run?.startedAt ?? .distantPast
+        }
+        let recent = runRows.filter { $0.status != .never }.sorted { activity($0) > activity($1) }
+        return recent.first { $0.status == .awaitingApproval }
+            ?? recent.first { $0.status.isActive } ?? recent.first
+    }
+}

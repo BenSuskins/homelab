@@ -1,7 +1,7 @@
 # Homelab (iOS)
 
 Home, Deployments, Health and Media share one app. Home shows the first
-actionable problem, then the latest workflow and personal media requests.
+actionable problem, then workflow activity and personal media requests. Approvals come first, followed by active runs and then the most recent result.
 A failed refresh immediately marks the previous reading as old. Otherwise
 Home and the widgets mark readings stale after ten minutes.
 

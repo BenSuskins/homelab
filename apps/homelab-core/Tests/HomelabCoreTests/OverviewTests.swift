@@ -98,3 +98,28 @@ extension OverviewTests {
         #expect(requests.filter(SeerrRequestStatusFilter.issues.includes).map(\.id) == [4, 5])
     }
 }
+
+extension OverviewTests {
+    @Test func contextualStatus() {
+        let host = HostHealth(host: "Media", memoryUsedFraction: 0.92, rootDiskUsedFraction: 0.5, cpuUsedFraction: 0.81)
+        #expect(host.pressureDetail == "CPU 81% · Memory 92%")
+        #expect(LabOverview.host(host, 1).headline == "Media needs attention")
+        #expect(LabOverview.stale.headline == "Health data out of date")
+    }
+
+    @Test func featuredWorkflowPriority() {
+        var snapshot = workflows
+        #expect(snapshot.featuredWorkflow == nil)
+        func row(_ workflow: DispatchableWorkflow, _ offset: TimeInterval) -> RunRow {
+            RunRow(workflow: workflow, run: WorkflowRunSummary(
+                identifier: 1, status: .succeeded, url: URL(fileURLWithPath: "/"),
+                startedAt: now.addingTimeInterval(offset), finishedAt: nil))
+        }
+        snapshot.runRows = [row(.update, -30), row(.clean, -10)]
+        #expect(snapshot.featuredWorkflow?.workflow == .clean)
+        snapshot.runRows.append(RunRow(workflow: .update, status: .queued, run: nil))
+        #expect(snapshot.featuredWorkflow?.status == .queued)
+        snapshot.runRows.append(RunRow(workflow: .terraform, status: .awaitingApproval, run: nil))
+        #expect(snapshot.featuredWorkflow?.workflow == .terraform)
+    }
+}

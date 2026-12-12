@@ -7,7 +7,7 @@ requests, and jump to Homepage / Actions / the repo.
 The icon shows a question mark until the first GitHub reading and a clock
 after a failed refresh or ten minutes without an update. Opening the menu
 checks hosts and services over the tailnet, reusing readings for one minute.
-Refresh checks both GitHub and health.
+Refresh checks both GitHub and health. The menu shares the iOS status headline and palette, including the affected host or service. Media stays on iOS.
 
 ```
 ⚙  ← glyph: worst-of (⚠ failed > ◐ running > ⚙ ok)

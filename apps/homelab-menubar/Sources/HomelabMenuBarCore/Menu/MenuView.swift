@@ -7,6 +7,8 @@ import SwiftUI
 public struct MenuView: View {
     @Environment(Session.self) private var session
 
+    @Environment(\.colorScheme) private var scheme
+
     public init() {}
 
     public var body: some View {
@@ -23,7 +25,7 @@ public struct MenuView: View {
                 DeviceCodePanel(grant: grant)
             case .signedIn:
                 if let state = session.appState {
-                    SignedInMenu().environment(state)
+                    SignedInMenu().environment(state).homelabPalette(scheme)
                 }
             }
         }
@@ -34,6 +36,7 @@ public struct MenuView: View {
 }
 
 struct SignedInMenu: View {
+    @Environment(\.palette) private var palette
     @Environment(AppState.self) private var state
     @Environment(Session.self) private var session
     @Environment(\.openURL) private var openURL
@@ -42,11 +45,7 @@ struct SignedInMenu: View {
         VStack(alignment: .leading, spacing: 0) {
             header
             TimelineView(.periodic(from: .now, by: 60)) { context in
-                Text(healthSummary(at: context.date))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 12)
-                    .padding(.top, 4)
+                overview(at: context.date)
             }
             Divider().padding(.vertical, 6)
 
@@ -71,7 +70,7 @@ struct SignedInMenu: View {
                 Divider().padding(.vertical, 6)
                 Label(errorMessage, systemImage: "exclamationmark.triangle")
                     .font(.caption)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(palette.negative)
                     .lineLimit(2)
                     .padding(.horizontal, 10)
                     .padding(.bottom, 4)
@@ -84,6 +83,7 @@ struct SignedInMenu: View {
             Divider().padding(.vertical, 6)
             footer
         }
+        .tint(palette.accent)
         .task {
             state.start()
             let monitor = session.healthMonitor
@@ -97,17 +97,41 @@ struct SignedInMenu: View {
         }
     }
 
-    private func healthSummary(at date: Date) -> String {
+    private func overview(at date: Date) -> some View {
         let monitor = session.healthMonitor
         let lab = monitor.snapshot
-        switch ReadingFreshness(updated: lab.lastRefreshedAt, failed: monitor.failure != nil, now: date) {
-        case .unknown: return monitor.isRefreshing ? "Checking health…" : "Health unavailable"
-        case .stale: return "Health data out of date"
-        case .current:
-            let hosts = lab.strainedHosts.isEmpty && !lab.hosts.isEmpty
-                ? "\(lab.reportingCount)/\(lab.hosts.count) reporting" : lab.hostDetail
-            return "Hosts \(hosts) · Services \(lab.serviceCountLabel)"
+        let status = LabOverview(health: lab, workflows: state.snapshot,
+                                 healthFailed: monitor.failure != nil, now: date)
+        let fresh = ReadingFreshness(updated: lab.lastRefreshedAt, failed: monitor.failure != nil, now: date)
+        return HStack(spacing: Metrics.cardSpacing) {
+            Image(systemName: "waveform.path.ecg")
+                .foregroundStyle(palette.color(for: status))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(status == .unknown && monitor.isRefreshing ? "Checking health…" : status.headline)
+                    .font(Typeface.headline)
+                    .foregroundStyle(palette.textPrimary)
+                Group {
+                    if fresh == .current {
+                        if case .host(let host, _) = status {
+                            Text(host.pressureDetail)
+                        } else {
+                            Text("Hosts \(lab.reportingCount)/\(lab.hosts.count) · Services \(lab.serviceCountLabel)")
+                        }
+                    } else if let updated = lab.lastRefreshedAt {
+                        Text("Last health reading \(RelativeTime.ago(updated))")
+                    } else if case .workflow = status {
+                        Text("Health unavailable")
+                    }
+                }
+                .font(Typeface.footnote)
+                .foregroundStyle(palette.textSecondary)
+            }
+            Spacer(minLength: 0)
         }
+        .padding(Metrics.rowPadding)
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: Metrics.innerCorner))
+        .padding(.horizontal, Metrics.rowPadding)
+        .padding(.top, 6)
     }
 
     private var header: some View {
@@ -115,7 +139,7 @@ struct SignedInMenu: View {
             Text("Homelab")
                 .font(.headline)
             Spacer()
-            if state.isRefreshing {
+            if state.isRefreshing || session.healthMonitor.isRefreshing {
                 ProgressView().controlSize(.small)
             }
         }
@@ -184,7 +208,7 @@ struct SignedInMenu: View {
     private var footer: some View {
         HStack {
             if let lastRefreshedAt = state.snapshot.lastRefreshedAt {
-                Text("Updated \(RelativeTime.ago(lastRefreshedAt))")
+                Text("GitHub \(RelativeTime.ago(lastRefreshedAt))")
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
             }
