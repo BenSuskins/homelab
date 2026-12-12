@@ -43,11 +43,15 @@ public struct PlexLibraryClient: Sendable {
         transport = URLSessionSeerrTransport(session: URLSession(configuration: configuration, delegate: NoRedirects(), delegateQueue: nil))
     }
 
-    public func recent(using token: String) async throws -> [PlexArrival] {
+    private func servers(using token: String) async throws -> [Resource] {
         let url = URL(string: "https://clients.plex.tv/api/v2/resources?includeHttps=1&includeRelay=1&includeIPv6=1")!
         let data = try await fetch(url, token: token)
         let resources = try JSONDecoder().decode([Resource].self, from: data)
-        let servers = resources.filter { $0.provides.split(separator: ",").contains("server") }
+        return resources.filter { $0.provides.split(separator: ",").contains("server") }
+    }
+
+    public func recent(using token: String) async throws -> [PlexArrival] {
+        let servers = try await servers(using: token)
         let arrivals = await withTaskGroup(of: [PlexArrival]?.self) { group in
             for server in servers {
                 group.addTask { await recent(from: server) }
@@ -108,6 +112,55 @@ public struct PlexLibraryClient: Sendable {
             for try await section in group { items.append(contentsOf: section) }
             return items
         }
+    }
+
+    // Library metadata is scoped to the signed-in Plex user. Never query
+    // the admin session history, which includes other household members.
+    struct Viewed: Decodable {
+        struct Identifier: Decodable { let id: String }
+        let Guid: [Identifier]?
+        let lastViewedAt: TimeInterval?
+        let viewCount: Int?
+        let viewedLeafCount: Int?
+
+        func seed(_ type: SeerrMediaType) -> RecommendationSeed? {
+            guard (viewCount ?? 0) > 0 || (viewedLeafCount ?? 0) > 0,
+                  let guid = Guid?.first(where: { $0.id.hasPrefix("tmdb://") }),
+                  let id = Int(guid.id.dropFirst(7)), id > 0 else { return nil }
+            return RecommendationSeed(type: type, id: id)
+        }
+    }
+
+    private struct History: Decodable { let Metadata: [Viewed]? }
+
+    func watched(using token: String) async throws -> [RecommendationSeed] {
+        var readings: [(TimeInterval, RecommendationSeed)] = []
+        for server in try await servers(using: token) {
+            guard let access = server.accessToken else { continue }
+            for candidate in server.connections.sorted(by: { $0.priority < $1.priority }) {
+                try Task.checkCancellation()
+                guard let url = URL(string: candidate.uri), url.scheme == "https", url.host != nil,
+                      url.user == nil, url.password == nil,
+                      let path = endpoint("/library/sections", on: url),
+                      let data = try? await fetch(path, token: access),
+                      let sections = try? JSONDecoder().decode(Envelope<Sections>.self, from: data) else { continue }
+                for section in sections.MediaContainer.Directory ?? [] where ["movie", "show"].contains(section.type) {
+                    try Task.checkCancellation()
+                    let type: SeerrMediaType = section.type == "movie" ? .movie : .tv
+                    guard let path = endpoint("/library/sections/\(section.key)/all", on: url, query: [
+                        URLQueryItem(name: "type", value: type == .movie ? "1" : "2"),
+                        URLQueryItem(name: "sort", value: "lastViewedAt:desc"),
+                        URLQueryItem(name: "includeGuids", value: "1")
+                    ]), let data = try? await fetch(path, token: access, limit: 40),
+                    let history = try? JSONDecoder().decode(Envelope<History>.self, from: data) else { continue }
+                    for row in history.MediaContainer.Metadata ?? [] {
+                        if let seed = row.seed(type) { readings.append((row.lastViewedAt ?? 0, seed)) }
+                    }
+                }
+                break
+            }
+        }
+        return readings.sorted { $0.0 > $1.0 }.map(\.1)
     }
 
     private func endpoint(_ path: String, on connection: URL, query: [URLQueryItem] = []) -> URL? {

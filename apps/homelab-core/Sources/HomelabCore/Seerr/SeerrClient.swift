@@ -165,11 +165,15 @@ public struct SeerrSearchResult: Decodable, Identifiable, Sendable, Equatable {
     public let releaseDate: String?
     public let mediaStatus: Int?
     public let hasRequest: Bool
+    let voteAverage: Double?
+    let voteCount: Int?
+    let status4k: Int?
     public let requestStatus: Int?
     public var stableID: String { "\(mediaType.rawValue)-\(id)" }
 
     enum CodingKeys: String, CodingKey {
         case id, mediaType, title, name, overview, posterPath, releaseDate, firstAirDate, mediaInfo
+        case voteAverage, voteCount
     }
 
     fileprivate static let discoveryMediaType = CodingUserInfoKey(rawValue: "seerr.discoveryMediaType")!
@@ -186,6 +190,9 @@ public struct SeerrSearchResult: Decodable, Identifiable, Sendable, Equatable {
         self.mediaStatus = mediaStatus
         self.hasRequest = hasRequest
         self.requestStatus = requestStatus
+        voteAverage = nil
+        voteCount = nil
+        status4k = nil
     }
 
     public init(from decoder: Decoder) throws {
@@ -204,12 +211,16 @@ public struct SeerrSearchResult: Decodable, Identifiable, Sendable, Equatable {
         releaseDate = try container.decodeIfPresent(String.self, forKey: .releaseDate)
             ?? container.decodeIfPresent(String.self, forKey: .firstAirDate)
 
+        voteAverage = try? container.decode(Double.self, forKey: .voteAverage)
+        voteCount = try? container.decode(Int.self, forKey: .voteCount)
         if let info = try container.decodeIfPresent(SearchMediaInfo.self, forKey: .mediaInfo) {
+            status4k = info.status4k
             mediaStatus = info.status
             hasRequest = !(info.requests ?? []).isEmpty
             let statuses = Set((info.requests ?? []).compactMap(\.status))
             requestStatus = [1, 2, 5, 4, 3].first(where: statuses.contains)
         } else {
+            status4k = nil
             mediaStatus = nil
             hasRequest = false
             requestStatus = nil
@@ -218,6 +229,7 @@ public struct SeerrSearchResult: Decodable, Identifiable, Sendable, Equatable {
 }
 
 private struct SearchMediaInfo: Decodable {
+    let status4k: Int?
     let status: Int?
     let requests: [SearchRequestInfo]?
 }
@@ -442,6 +454,12 @@ public struct SeerrClient: Sendable {
         }
         let data = try await get(path, query: [URLQueryItem(name: "page", value: String(page))])
         return try decodeDiscoveryPage(data, mediaType: mediaType)
+    }
+
+    func recommendations(for type: SeerrMediaType, id: Int) async throws -> [SeerrSearchResult] {
+        guard type != .person else { return [] }
+        let data = try await get("\(type.rawValue)/\(id)/recommendations", query: [URLQueryItem(name: "page", value: "1")])
+        return try decodeDiscoveryPage(data, mediaType: type).results
     }
 
     private func decodeDiscoveryPage(_ data: Data, mediaType: SeerrMediaType) throws(SeerrFailure) -> SeerrDiscoveryPage {

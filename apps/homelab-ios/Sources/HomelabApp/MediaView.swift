@@ -41,6 +41,8 @@ final class MediaStore {
     private var requestLoad: UUID?
     private var lastSearch = ""
     private var requestDetails: [String: SeerrMediaDetails] = [:]
+    private(set) var personalShelves: [RecommendationShelf] = []
+    private(set) var picksRevision = 0
     private var sessionID = UUID()
     private(set) var pinGrant: PlexPINGrant?
     private(set) var failure: String?
@@ -187,6 +189,18 @@ final class MediaStore {
                 .trimmingCharacters(in: .whitespacesAndNewlines)
         }
         return matches.first { $0.mediaType == expectedType && normalized($0.title) == normalized(title) }
+    }
+
+    func refreshPicks() async {
+        guard isSignedIn, !isDemo else { return }
+        let session = sessionID
+        let requests = (requestSummaryRequests ?? []).filter {
+            $0.requestedBy == nil || $0.requestedBy?.id == viewer?.id
+        }
+        let rows = await client.personalPicks(plex: plexLibrary, token: plexToken,
+                                              requests: requests, genres: genreOptions)
+        guard sessionID == session, isSignedIn, !Task.isCancelled else { return }
+        personalShelves = rows
     }
 
     func refreshArrivals(onlyMissing: Bool = false) async {
@@ -420,7 +434,10 @@ final class MediaStore {
             requests = updatedRequests
             requestOffset = offset
             hasMoreRequests = more
-            if !scope && status == .all && mediaType == .all { requestSummaryRequests = updatedRequests }
+            if !scope && status == .all && mediaType == .all {
+                requestSummaryRequests = updatedRequests
+                picksRevision += 1
+            }
             hasLoadedRequests = true
         } catch {
             guard isSignedIn, session == sessionID, requestLoad == load, !Task.isCancelled else { return }
@@ -463,6 +480,7 @@ final class MediaStore {
         hasLoadedRequests = false
         searchFailure = nil
         requests = []
+        personalShelves = []
         requestSummaryRequests = nil
         viewer = nil
         allRequests = false
@@ -505,6 +523,12 @@ struct MediaView: View {
                             .buttonStyle(.plain)
                         }
                         if media.hasPlexAccess { arrivalsSection }
+                        ForEach(media.personalShelves) { shelf in
+                            VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
+                                SectionHeader(shelf.title)
+                                posterStrip(shelf.titles)
+                            }
+                        }
                         discoverySection("Popular movies", feed: .popular(.movie))
                         discoverySection("Popular TV shows", feed: .popular(.tv))
                         discoverySection("Trending movies", feed: .trending(.movie))
@@ -558,6 +582,10 @@ struct MediaView: View {
         .task(id: media.isSignedIn) {
             await media.refreshSuggestions(onlyMissing: true)
             await media.refreshHomeDiscovery(onlyMissing: true)
+        }
+        .task(id: [media.picksRevision, media.genreOptions.count, media.hasPlexAccess ? 1 : 0]) {
+            do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
+            await media.refreshPicks()
         }
         .task(id: media.hasPlexAccess) { await media.refreshArrivals(onlyMissing: true) }
         .refreshable {
@@ -777,23 +805,27 @@ struct MediaView: View {
                         .font(Typeface.caption)
                         .foregroundStyle(palette.textSecondary)
                 } else {
-                    ScrollView(.horizontal) {
-                        LazyHStack(alignment: .top, spacing: 12) {
-                            ForEach(titles) { result in
-                                Button { selection = result } label: {
-                                    MediaPosterTile(result: result)
-                                        .frame(width: 112)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-                    .scrollIndicators(.hidden)
+                    posterStrip(titles)
                 }
             } else if failure == nil {
                 ProgressView("Loading suggestions…")
             }
         }
+    }
+
+    private func posterStrip(_ titles: [SeerrSearchResult]) -> some View {
+        ScrollView(.horizontal) {
+            LazyHStack(alignment: .top, spacing: 12) {
+                ForEach(titles, id: \.stableID) { result in
+                    Button { selection = result } label: {
+                        MediaPosterTile(result: result)
+                            .frame(width: 112)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
     }
 
     private func discoveryTitles(for feed: MediaDiscoveryFeed) -> [SeerrSearchResult]? {
