@@ -1532,8 +1532,7 @@ private struct MediaDetailView: View {
     }
 
     private var titleRequests: [SeerrRequest] {
-        var seen = Set<Int>()
-        return ([request].compactMap { $0 } + relatedRequests).filter { seen.insert($0.id).inserted }
+        SeerrRequest.forTitle(refreshed: refreshedRequest, original: request, related: relatedRequests)
     }
 
     private var requestedSeasonNumbers: Set<Int> {
