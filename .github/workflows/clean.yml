@@ -33,7 +33,7 @@ jobs:
 
       - name: Run Ansible
         run: |
-          ansible-playbook plays/clean.yml --vault-password-file ~/.ansible_vault_pass 2>&1 | tee /tmp/ansible_output.txt
+          bash scripts/ansible-with-deploy-metrics.sh plays/clean.yml --vault-password-file ~/.ansible_vault_pass 2>&1 | tee /tmp/ansible_output.txt
 
       - name: Post to job summary
         if: always()

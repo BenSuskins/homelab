@@ -104,6 +104,18 @@
           target_label = "host"
           replacement  = "{{ friendly_name }}"
         }
+
+        // Deploy metrics are collected here but describe the target host.
+        rule {
+          source_labels = ["ansible_target_host"]
+          regex        = "(.+)"
+          target_label = "host"
+          replacement  = "$1"
+        }
+        rule {
+          action = "labeldrop"
+          regex  = "ansible_target_host"
+        }
       }
 
       prometheus.remote_write "default" {

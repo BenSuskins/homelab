@@ -206,3 +206,19 @@ See [SECURITY.md](SECURITY.md) for vulnerability reporting.
 ## License
 
 [MIT](../LICENSE)
+
+### Ansible run metrics
+
+The **Monitoring → Ansible Deploys** dashboard shows the latest result and
+completion time for each playbook and inventory host. The Update and Clean
+workflows publish Ansible's final host recap to the monitoring host's Alloy
+textfile collector, including failed and unreachable hosts. Alloy forwards the
+metrics to Prometheus on its normal 60-second scrape cycle.
+
+From a controller with the homelab SSH key and access to the monitoring host,
+use `bash scripts/ansible-with-deploy-metrics.sh <playbook> [args...]` to publish
+an ad hoc run. For a local test, set `HOMELAB_DEPLOY_METRICS_DIR` to an existing
+writable directory and run `ansible-playbook` directly. Metrics reflect completed
+host recaps, so runs that stop before a recap may leave the previous result
+visible. Each playbook and host pair keeps one textfile. Remove the corresponding
+file from the Alloy textfile directory when retiring a playbook or host.
