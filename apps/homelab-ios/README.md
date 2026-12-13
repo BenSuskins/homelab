@@ -159,12 +159,16 @@ badges remain available.
 
 After the [private API route](../../docs/TROUBLESHOOTING.md#qbittorrent-downloads) is
 deployed, connect to the LAN or its Tailscale subnet route. Open Media →
-Downloads and enter the qBittorrent Web UI username and password. The app
-discards the old web session on first use. It verifies queue access before
-saving credentials in device-only Keychain. The session cookie stays in memory.
-Disconnect removes the saved credentials. Web UI access still requires Authelia.
+Downloads. In qBittorrent → Options → WebUI → Authentication, use the copy
+button for the API key. Paste the complete key into Downloads and tap Connect.
+Never paste the key into a URL, issue or log.
 
-The app renews an expired session on a read. If an action fails, check the
+Opening Downloads removes old cookie and password entries. The app verifies
+queue access before saving the key in device-only Keychain. Each request uses
+the X-API-Key header. Disconnect removes the local key. To revoke the key on
+the server, rotate it in qBittorrent and update any other clients sharing it.
+
+If an action fails, check the
 queue before trying again. The queue includes all torrents visible to the
 signed-in qBittorrent account, including other users' downloads.
 

@@ -7,9 +7,6 @@ struct DownloadTests {
         var sent: [URLRequest] = []
         func send(_ request: URLRequest) async throws -> SeerrHTTPResponse {
             sent.append(request)
-            if request.url?.lastPathComponent == "login" {
-                return .init(statusCode: 200, headers: ["Set-Cookie": "SID=test; Path=/; HttpOnly"], data: Data("Ok.".utf8))
-            }
             return .init(statusCode: 200, headers: [:], data: Data("v5.1.0".utf8))
         }
     }
@@ -23,7 +20,7 @@ struct DownloadTests {
 
     @Test func singleTargetOnly() async throws {
         let stub = Stub()
-        let client = DownloadClient(credentials: .init(username: "user", password: "test"), transport: stub)
+        let client = DownloadClient(key: key, transport: stub)
         for value in ["all", "", String(repeating: "a", count: 39) + "|"] {
             do {
                 try await client.perform(.deleteFiles, on: torrent(value))
@@ -38,11 +35,14 @@ struct DownloadTests {
         let hash = String(repeating: "a", count: 40)
         let item = try torrent(hash)
         #expect(item.problem && !item.detail.contains("ETA"))
-        let client = DownloadClient(credentials: .init(username: "user", password: "test"), transport: stub)
+        let client = DownloadClient(key: key, transport: stub)
         for action in [DownloadClient.Action.pause, .resume, .retry, .remove, .deleteFiles] {
             try await client.perform(action, on: item)
         }
-        let posts = await stub.sent.filter { $0.httpMethod == "POST" && $0.url?.lastPathComponent != "login" }
+        let calls = await stub.sent
+        #expect(calls.allSatisfy { $0.value(forHTTPHeaderField: "X-API-Key") == fixture })
+        #expect(calls.allSatisfy { $0.value(forHTTPHeaderField: "Cookie") == nil })
+        let posts = calls.filter { $0.httpMethod == "POST" }
         #expect(posts.map { $0.url!.lastPathComponent } == ["stop", "start", "reannounce", "delete", "delete"])
         #expect(posts[3].httpBody == Data("hashes=\(hash)&deleteFiles=false".utf8))
         #expect(posts[4].httpBody == Data("hashes=\(hash)&deleteFiles=true".utf8))
@@ -61,65 +61,65 @@ extension DownloadTests {
         }
     }
 
-    private var credentials: DownloadClient.Credentials {
-        .init(username: "user+name", password: "a&b =%£")
-    }
+    private var fixture: String { "qbt_" + String(repeating: "x", count: 28) }
+    private var key: DownloadClient.APIKey { DownloadClient.APIKey(fixture)! }
 
-    private func login(_ value: String) -> SeerrHTTPResponse {
-        .init(statusCode: 200, headers: ["Set-Cookie": "QBT_SID_9091=\(value); Path=/; HttpOnly; Secure"], data: Data("Ok.".utf8))
-    }
-
-    @Test func renewsOnceAndEncodesCredentials() async throws {
-        let stub = Script([login("one"), .init(statusCode: 403, headers: [:], data: Data()),
-                           login("two"), .init(statusCode: 200, headers: [:], data: Data("[]".utf8))])
-        let client = DownloadClient(credentials: credentials, transport: stub)
+    @Test func loadsQueueWithoutLoginOrCookies() async throws {
+        let stub = Script([.init(statusCode: 200, headers: [:], data: Data("[]".utf8))])
+        let pasted = try #require(DownloadClient.APIKey(" \(fixture)\n"))
+        let client = DownloadClient(key: pasted, transport: stub)
         let items = try await client.list()
         #expect(items.isEmpty)
         let calls = await stub.sent
-        #expect(calls.map { $0.url!.lastPathComponent } == ["login", "info", "login", "info"])
-        #expect(calls[0].url?.absoluteString == "https://qbittorrent.suskins.co.uk/api/v2/auth/login")
-        #expect(calls[0].httpBody == Data("username=user%2Bname&password=a%26b%20%3D%25%C2%A3".utf8))
-        #expect(calls[1].value(forHTTPHeaderField: "Cookie") == "QBT_SID_9091=one")
-        #expect(calls[2].value(forHTTPHeaderField: "Cookie") == nil)
-        #expect(calls[3].value(forHTTPHeaderField: "Cookie") == "QBT_SID_9091=two")
+        #expect(calls.count == 1)
+        let request = try #require(calls.first)
+        #expect(request.url?.absoluteString == "https://qbittorrent.suskins.co.uk/api/v2/torrents/info")
+        #expect(request.value(forHTTPHeaderField: "X-API-Key") == fixture)
+        #expect(request.value(forHTTPHeaderField: "Cookie") == nil)
+        #expect(request.httpBody == nil)
     }
 
-    @Test func loginRejectsRedirectsAndMissingSession() async throws {
-        for response in [
-            SeerrHTTPResponse(statusCode: 302, headers: ["Location": "https://example.org"], data: Data()),
-            SeerrHTTPResponse(statusCode: 200, headers: ["Set-Cookie": "authelia_session=test; Path=/"], data: Data("Fails.".utf8))
-        ] {
-            let stub = Script([response])
-            let client = DownloadClient(credentials: credentials, transport: stub)
+    @Test func rejectsMalformedKeys() {
+        for input in ["", "qbt_short", "qbt_" + String(repeating: "•", count: 28),
+                      "qbt_\r\n" + String(repeating: "a", count: 26)] {
+            #expect(DownloadClient.APIKey(input) == nil)
+        }
+    }
+
+    @Test func distinguishesNetworkDenialFromInvalidKey() async throws {
+        for code in [302, 401, 403] {
+            let stub = Script([.init(statusCode: code, headers: [:], data: Data())])
+            let client = DownloadClient(key: key, transport: stub)
             do {
                 _ = try await client.list()
-                Issue.record("Unexpected login")
-            } catch DownloadClient.Failure.route {
-                #expect(response.statusCode == 302)
-            } catch DownloadClient.Failure.signIn {
-                #expect(response.statusCode == 200)
-            }
+                Issue.record("Unexpected success")
+            } catch DownloadClient.Failure.route { #expect(code == 302) }
+            catch DownloadClient.Failure.unauthorized { #expect(code == 401) }
+            catch DownloadClient.Failure.forbidden { #expect(code == 403) }
             #expect(await stub.sent.count == 1)
         }
     }
 
-    @Test func expiredMutationIsNeverReplayed() async throws {
-        let stub = Script([login("one"), .init(statusCode: 401, headers: [:], data: Data())])
-        let client = DownloadClient(credentials: credentials, transport: stub)
+    @Test func rejectedMutationIsNeverReplayed() async throws {
+        let stub = Script([.init(statusCode: 401, headers: [:], data: Data())])
+        let client = DownloadClient(key: key, transport: stub)
         do {
             try await client.perform(.deleteFiles, on: torrent(String(repeating: "a", count: 40)))
-            Issue.record("Expected expiry")
-        } catch DownloadClient.Failure.expired {}
-        #expect(await stub.sent.count == 2)
+            Issue.record("Expected rejection")
+        } catch DownloadClient.Failure.unauthorized {}
+        #expect(await stub.sent.count == 1)
     }
 
-    @Test func replacesOldBrowserCookies() async throws {
-        let store = InMemoryTokenStore(token: "authelia_session=old; SID=test")
-        let old = try await DownloadClient.Credentials.restore(from: store)
-        #expect(old == nil)
-        #expect(await store.token() == nil)
-        try await credentials.save(to: store)
-        let saved = try await DownloadClient.Credentials.restore(from: store)
-        #expect(saved != nil)
+    @Test func clearsLegacyCredentialsAndRestoresOnlyKeys() async throws {
+        for legacy in ["authelia_session=old; SID=test", #"{"username":"old","password":"old"}"#] {
+            let store = InMemoryTokenStore(token: legacy)
+            let old = try await DownloadClient.APIKey.restore(from: store)
+            #expect(old == nil)
+            #expect(await store.token() == nil)
+            try await key.save(to: store)
+            let saved = try await DownloadClient.APIKey.restore(from: store)
+            #expect(saved != nil)
+            #expect(await store.token() == fixture)
+        }
     }
 }
