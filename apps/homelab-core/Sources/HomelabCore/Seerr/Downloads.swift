@@ -55,7 +55,7 @@ public struct Torrent: Decodable, Identifiable, Sendable {
 public actor DownloadClient {
     public static let site = URL(string: "https://qbittorrent.suskins.co.uk")!
     public enum Action: Sendable { case pause, resume, retry, remove, deleteFiles }
-    public enum Failure: Error { case unauthorized, forbidden, route, invalid, rejected }
+    public enum Failure: Error { case unauthorized, forbidden, route, invalid, rejected, modeChanged }
 
     public struct APIKey: Sendable {
         fileprivate let value: String
@@ -114,11 +114,7 @@ public actor DownloadClient {
         let operation: String
         switch action {
         case .pause, .resume:
-            let version = try await call("app/version")
-            guard let major = Int(String(decoding: version, as: UTF8.self).drop(while: { $0 == "v" }).prefix(while: \.isNumber)) else {
-                throw Failure.invalid
-            }
-            operation = action == .pause ? (major >= 5 ? "stop" : "pause") : (major >= 5 ? "start" : "resume")
+            operation = try await queueOperation(for: action == .pause ? .pause : .resume)
         case .retry:
             operation = item.state == "stalledDL" ? "reannounce" : "recheck"
         case .remove, .deleteFiles:
@@ -126,6 +122,74 @@ public actor DownloadClient {
             body += "&deleteFiles=" + (action == .deleteFiles ? "true" : "false")
         }
         _ = try await call("torrents/" + operation, body: body)
+    }
+
+    // Only these two operations can address the entire queue.
+    public enum QueueAction: Sendable { case pause, resume }
+
+    private func queueOperation(for action: QueueAction) async throws -> String {
+        let version = try await call("app/version")
+        guard let major = Int(String(decoding: version, as: UTF8.self)
+            .drop(while: { $0 == "v" }).prefix(while: \.isNumber)) else { throw Failure.invalid }
+        return action == .pause ? (major >= 5 ? "stop" : "pause") : (major >= 5 ? "start" : "resume")
+    }
+
+    public func performAll(_ action: QueueAction) async throws {
+        let name = try await queueOperation(for: action)
+        _ = try await call("torrents/" + name, body: "hashes=all")
+    }
+
+    public enum Direction: Sendable { case download, upload }
+
+    public struct Limits: Sendable {
+        public let turtle: Bool
+        public let download: Int
+        public let upload: Int
+
+        public func label(_ direction: Direction) -> String {
+            let bytes = direction == .download ? download : upload
+            if bytes <= 0 { return "Unlimited" }
+            if bytes % 1024 != 0 { return "\(bytes) B/s" }
+            return "\(bytes / 1024) KiB/s"
+        }
+    }
+
+    private func readSetting(_ name: String) async throws -> Int {
+        let data = try await call("transfer/" + name)
+        guard let value = Int(String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)),
+              value >= -1 else { throw Failure.invalid }
+        return value
+    }
+
+    private func turtleMode() async throws -> Bool {
+        switch try await readSetting("speedLimitsMode") {
+        case 0: return false
+        case 1: return true
+        default: throw Failure.invalid
+        }
+    }
+
+    public func limits() async throws -> Limits {
+        async let turtle = turtleMode()
+        async let download = readSetting("downloadLimit")
+        async let upload = readSetting("uploadLimit")
+        return try await Limits(turtle: turtle, download: download, upload: upload)
+    }
+
+    public func setTurtleMode(_ enabled: Bool) async throws {
+        _ = try await call("transfer/setSpeedLimitsMode", body: enabled ? "mode=1" : "mode=0")
+    }
+
+    public static func validLimit(_ kib: Int) -> Bool {
+        (0...Int(Int32.max) / 1024).contains(kib)
+    }
+
+    public func setLimit(_ direction: Direction, kib: Int, turtle: Bool) async throws {
+        guard Self.validLimit(kib) else { throw Failure.invalid }
+        // The setters target whichever profile is active, including scheduled changes.
+        guard try await turtleMode() == turtle else { throw Failure.modeChanged }
+        let path = direction == .download ? "transfer/setDownloadLimit" : "transfer/setUploadLimit"
+        _ = try await call(path, body: "limit=\(kib * 1024)")
     }
 
     private func call(_ path: String, body: String? = nil) async throws -> Data {

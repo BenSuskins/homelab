@@ -13,6 +13,22 @@ struct DownloadsView: View {
     @State private var removal: Torrent?
     @State private var deletion: Torrent?
     @State private var restored = false
+    @State private var limits: DownloadClient.Limits?
+    @State private var bulk: DownloadClient.QueueAction?
+    @State private var editing: LimitEdit?
+
+    private enum Change {
+        case torrent(DownloadClient.Action, Torrent)
+        case queue(DownloadClient.QueueAction)
+        case turtle(Bool)
+        case limit(LimitEdit, Int)
+    }
+
+    private struct LimitEdit: Identifiable {
+        let id = UUID()
+        let direction: DownloadClient.Direction
+        let limits: DownloadClient.Limits
+    }
 
     var body: some View {
         ScrollView {
@@ -26,6 +42,7 @@ struct DownloadsView: View {
                         Spacer()
                         Button("Disconnect") { Task { await disconnect() } }
                     }
+                    controls
                     if items.isEmpty && !busy && message == nil { Text("No downloads") }
                     ForEach(items) { item in row(item) }
                 } else if restored {
@@ -63,6 +80,11 @@ struct DownloadsView: View {
             Button("Delete files", role: .destructive) { perform(.deleteFiles, item) }
             Button("Cancel", role: .cancel) {}
         } message: { Text("Remove \($0.name) and its downloaded files from the server. This cannot be undone.") }
+        .sheet(item: $editing) { edit in
+            LimitEditor(edit: edit) { value in
+                Task { await refresh(action: .limit(edit, value)) }
+            }
+        }
         .refreshable { await refresh() }
         .task(id: phase) {
             guard phase == .active else { return }
@@ -75,14 +97,120 @@ struct DownloadsView: View {
                 restored = true
             }
             while !Task.isCancelled {
-                await refresh()
+                if editing == nil && bulk == nil && removal == nil && deletion == nil {
+                    await refresh()
+                }
                 do { try await Task.sleep(for: .seconds(8)) } catch { return }
             }
         }
     }
 
-    private func presented(_ item: Binding<Torrent?>) -> Binding<Bool> {
+    private func presented<T>(_ item: Binding<T?>) -> Binding<Bool> {
         Binding(get: { item.wrappedValue != nil }, set: { if !$0 { item.wrappedValue = nil } })
+    }
+
+    private var controls: some View {
+        Card {
+            VStack(alignment: .leading, spacing: Metrics.rowSpacing) {
+                HStack {
+                    Button { bulk = .pause } label: { Label("Pause all", systemImage: "pause.fill") }
+                        .disabled(!items.contains { !$0.stopped })
+                    Spacer()
+                    Button { bulk = .resume } label: { Label("Resume all", systemImage: "play.fill") }
+                        .disabled(!items.contains { $0.stopped })
+                }
+                .buttonStyle(.bordered)
+                .confirmationDialog("Change the whole queue?", isPresented: presented($bulk),
+                                    titleVisibility: .visible, presenting: bulk) { action in
+                    Button(action == .pause ? "Pause all" : "Resume all") {
+                        Task { await refresh(action: .queue(action)) }
+                    }
+                    Button("Cancel", role: .cancel) {}
+                } message: { action in
+                    Text(action == .pause
+                         ? "Pause every torrent on this server, including uploads and seeds."
+                         : "Resume every torrent on this server, including manually paused torrents.")
+                }
+                Divider()
+                if let limits {
+                    Toggle(isOn: Binding(get: { limits.turtle }, set: { enabled in
+                        Task { await refresh(action: .turtle(enabled)) }
+                    })) {
+                        Label("Turtle mode", systemImage: "tortoise.fill")
+                            .font(Typeface.headline)
+                    }
+                    Text(limits.turtle ? "Alternative speed limits" : "Normal speed limits")
+                        .font(Typeface.caption).foregroundStyle(palette.textSecondary)
+                    limitButton(.download, limits)
+                    limitButton(.upload, limits)
+                } else if !busy {
+                    Text("Speed limits unavailable. Pull to refresh.")
+                        .font(Typeface.caption).foregroundStyle(palette.textSecondary)
+                }
+            }
+        }
+    }
+
+    private func limitButton(_ direction: DownloadClient.Direction, _ limits: DownloadClient.Limits) -> some View {
+        Button {
+            editing = LimitEdit(direction: direction, limits: limits)
+        } label: {
+            HStack {
+                Text(direction == .download ? "Download" : "Upload")
+                    .foregroundStyle(palette.textPrimary)
+                Spacer()
+                Text(limits.label(direction)).monospacedDigit()
+                Image(systemName: "chevron.right").font(Typeface.footnote)
+            }
+            .frame(minHeight: 44)
+        }
+    }
+
+    private struct LimitEditor: View {
+        @Environment(\.dismiss) private var dismiss
+        let edit: LimitEdit
+        let save: (Int) -> Void
+        @State private var input = ""
+
+        private var value: Int? {
+            guard let kib = Int(input), DownloadClient.validLimit(kib) else { return nil }
+            return kib
+        }
+
+        var body: some View {
+            NavigationStack {
+                VStack(alignment: .leading, spacing: Metrics.rowSpacing) {
+                    Text(edit.limits.turtle ? "Turtle mode" : "Normal mode").font(Typeface.headline)
+                    Text("Current limit · \(edit.limits.label(edit.direction))").font(Typeface.caption)
+                    HStack {
+                        TextField("New limit", text: $input)
+                            .keyboardType(.numberPad)
+                            .textFieldStyle(.roundedBorder)
+                        Text("KiB/s")
+                    }
+                    Text("Applies to the entire server. Enter 0 for unlimited.").font(Typeface.caption)
+                    if !input.isEmpty && value == nil {
+                        Text("Enter a whole number from 0 to 2,097,151.").font(Typeface.caption)
+                    }
+                    Spacer()
+                }
+                .padding(Metrics.gutter)
+                .screenBackground()
+                .navigationTitle(edit.direction == .download ? "Download limit" : "Upload limit")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Save") {
+                            guard let value else { return }
+                            dismiss()
+                            save(value)
+                        }.disabled(value == nil)
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
+        }
     }
 
     private func row(_ item: Torrent) -> some View {
@@ -131,6 +259,7 @@ struct DownloadsView: View {
             apiKey = ""
             items = downloads
             client = candidate
+            limits = try? await candidate.limits()
             message = nil
         } catch DownloadClient.Failure.route {
             message = "The private qBittorrent API route is unavailable. Check the Traefik configuration."
@@ -147,6 +276,7 @@ struct DownloadsView: View {
 
     private func disconnect() async {
         client = nil
+        limits = nil
         items = []
         do {
             try await media.downloadTokens.clear()
@@ -155,17 +285,30 @@ struct DownloadsView: View {
     }
 
     private func perform(_ action: DownloadClient.Action, _ item: Torrent) {
-        Task { await refresh(action: (action, item)) }
+        Task { await refresh(action: .torrent(action, item)) }
     }
 
-    private func refresh(action: (DownloadClient.Action, Torrent)? = nil) async {
+    private func refresh(action: Change? = nil) async {
         guard let client, !busy else { return }
         busy = true
         defer { busy = false }
         do {
-            if let (command, item) = action { try await client.perform(command, on: item) }
+            switch action {
+            case .torrent(let command, let item): try await client.perform(command, on: item)
+            case .queue(let command): try await client.performAll(command)
+            case .turtle(let enabled): try await client.setTurtleMode(enabled)
+            case .limit(let edit, let value):
+                try await client.setLimit(edit.direction, kib: value, turtle: edit.limits.turtle)
+            case nil: break
+            }
+            // A missing speed route must not prevent the queue from loading.
+            async let settings = try? client.limits()
             items = try await client.list()
+            limits = await settings
             message = nil
+        } catch DownloadClient.Failure.modeChanged {
+            limits = try? await client.limits()
+            message = "Speed mode changed. Check the current limits and try again."
         } catch DownloadClient.Failure.unauthorized {
             await disconnect()
             message = "The saved API key was rejected. Enter the current key from qBittorrent."
