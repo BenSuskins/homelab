@@ -33,8 +33,8 @@ http:
 {% if svc.name == 'qbittorrent' %}
       rule: >-
         Host(`{{ svc.host }}`) &&
-        ((Method(`GET`) && PathRegexp(`^/api/v2/(app/version|torrents/info)$`)) ||
-        (Method(`POST`) && PathRegexp(`^/api/v2/(auth/login|torrents/(pause|resume|stop|start|reannounce|recheck|delete))$`)))
+        HeaderRegexp(`X-API-Key`, `^qbt_[!-~]{28}$`) && ((Method(`GET`) && PathRegexp(`^/api/v2/(app/version|torrents/info)$`)) ||
+        (Method(`POST`) && PathRegexp(`^/api/v2/torrents/(pause|resume|stop|start|reannounce|recheck|delete)$`)))
 {% else %}
       rule: "Host(`{{ svc.host }}`) && (Path(`{{ svc.authelia_bypass_path_prefix }}`) || PathPrefix(`{{ svc.authelia_bypass_path_prefix }}/`))"
 {% endif %}
