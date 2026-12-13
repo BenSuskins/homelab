@@ -9,8 +9,7 @@ struct DownloadsView: View {
     @State private var items: [Torrent] = []
     @State private var busy = false
     @State private var message: String?
-    @State private var username = ""
-    @State private var password = ""
+    @State private var apiKey = ""
     @State private var removal: Torrent?
     @State private var deletion: Torrent?
     @State private var restored = false
@@ -32,23 +31,19 @@ struct DownloadsView: View {
                 } else if restored {
                     Card {
                         VStack(alignment: .leading, spacing: Metrics.rowSpacing) {
-                            Text("Sign in to qBittorrent").font(Typeface.headline)
-                            Text("Use your qBittorrent Web UI credentials on the private network. They’ll be saved in this device’s Keychain.")
+                            Text("Connect to qBittorrent").font(Typeface.headline)
+                            Text("Copy the API key from qBittorrent → Options → WebUI. It will be saved in this device’s Keychain.")
                                 .font(Typeface.caption)
                                 .foregroundStyle(palette.textSecondary)
-                            TextField("Username", text: $username)
-                                .textContentType(.username)
+                            SecureField("API key", text: $apiKey)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
-                            Divider()
-                            SecureField("Password", text: $password)
-                                .textContentType(.password)
                             Button("Connect") {
                                 busy = true
                                 Task { await connect() }
                             }
                             .buttonStyle(.borderedProminent)
-                            .disabled(username.isEmpty || password.isEmpty)
+                            .disabled(apiKey.isEmpty)
                         }
                     }
                 }
@@ -73,10 +68,10 @@ struct DownloadsView: View {
             guard phase == .active else { return }
             if !restored {
                 do {
-                    if let saved = try await DownloadClient.Credentials.restore(from: media.downloadTokens) {
-                        client = DownloadClient(credentials: saved)
+                    if let saved = try await DownloadClient.APIKey.restore(from: media.downloadTokens) {
+                        client = DownloadClient(key: saved)
                     }
-                } catch { message = "Could not read the saved qBittorrent sign-in." }
+                } catch { message = "Could not read the saved qBittorrent API key." }
                 restored = true
             }
             while !Task.isCancelled {
@@ -125,22 +120,26 @@ struct DownloadsView: View {
     private func connect() async {
         defer { busy = false }
         do {
-            let credentials = DownloadClient.Credentials(username: username, password: password)
-            let candidate = DownloadClient(credentials: credentials)
+            guard let key = DownloadClient.APIKey(apiKey) else {
+                message = "Copy the full 32-character key beginning with qbt_ using the copy button."
+                return
+            }
+            let candidate = DownloadClient(key: key)
             let downloads = try await candidate.list()
             guard media.isSignedIn else { return }
-            try await credentials.save(to: media.downloadTokens)
-            password = ""
-            username = ""
+            try await key.save(to: media.downloadTokens)
+            apiKey = ""
             items = downloads
             client = candidate
             message = nil
         } catch DownloadClient.Failure.route {
             message = "The private qBittorrent API route is unavailable. Check the Traefik configuration."
-        } catch DownloadClient.Failure.signIn {
-            message = "Sign-in failed. Check your qBittorrent credentials and private network access."
+        } catch DownloadClient.Failure.unauthorized {
+            message = "qBittorrent rejected the API key. Copy the current key from WebUI."
+        } catch DownloadClient.Failure.forbidden {
+            message = "Access denied. Check your private network connection and qBittorrent permissions."
         } catch is KeychainFailure {
-            message = "Could not save your qBittorrent sign-in in Keychain."
+            message = "Could not save your qBittorrent API key in Keychain."
         } catch {
             message = "Could not load downloads. Check your private network connection."
         }
@@ -152,7 +151,7 @@ struct DownloadsView: View {
         do {
             try await media.downloadTokens.clear()
             message = nil
-        } catch { message = "Could not clear the saved session." }
+        } catch { message = "Could not clear the saved API key." }
     }
 
     private func perform(_ action: DownloadClient.Action, _ item: Torrent) {
@@ -167,11 +166,11 @@ struct DownloadsView: View {
             if let (command, item) = action { try await client.perform(command, on: item) }
             items = try await client.list()
             message = nil
-        } catch DownloadClient.Failure.signIn {
+        } catch DownloadClient.Failure.unauthorized {
             await disconnect()
-            message = "qBittorrent rejected the saved sign-in. Check your credentials and network."
-        } catch DownloadClient.Failure.expired {
-            message = "Session expired. Refresh the queue before retrying the action."
+            message = "The saved API key was rejected. Enter the current key from qBittorrent."
+        } catch DownloadClient.Failure.forbidden {
+            message = "Access denied. Check your private network connection and qBittorrent permissions."
         } catch DownloadClient.Failure.route {
             message = "The private qBittorrent API route is unavailable."
         } catch {
