@@ -38,25 +38,26 @@ List edge redirects or other names that do not route through Traefik as
 
 ## qBittorrent Downloads
 
-Before rolling out the private API router, check that qBittorrent requires Web UI
-authentication for requests from Traefik. Disable authentication exemptions for
-the proxy and its subnet. A trusted proxy IP exemption would give clients on the
-private network access to the queue and file deletion without a password.
+Update the iOS client to the API key build before switching the private route.
+The old password login will return to Authelia. Traefik only checks the format
+of the X-API-Key header. **qBittorrent must validate the actual key.** Use a
+version supporting API keys and disable Web UI authentication exemptions for
+the proxy and its LAN subnet. This also protects direct access to port 9091.
 
-The existing private hostname uses HTTPS from iOS to Traefik. Traefik forwards
-to the media server over HTTP on port 9091. Credentials and cookies cross that
-internal link in cleartext. Use this configuration only on a trusted LAN.
-No public DNS or new port forward is needed.
+HTTPS terminates at Traefik. The API key travels over HTTP from there to the
+media server on port 9091. Use only on a trusted LAN. Do not log request headers.
+No public DNS or port forwarding changes are needed.
 
-After deployment, verify these behaviours before connecting the app.
+After deployment, verify these behaviours.
 
-- The browser root still requires Authelia, as do API endpoints outside the
-  exact method and path list in the router.
-- From the LAN or Tailscale subnet route, a signed-out GET to
-  `https://qbittorrent.suskins.co.uk/api/v2/torrents/info` should return
-  qBittorrent's 401 or 403. A redirect to Authelia means the API router is
-  missing. A successful response with queue data means the backend is allowing
-  anonymous access. Roll back the route and correct Web UI authentication.
+- Browser access and requests without a key still require Authelia, including
+  the old password login path. Only the Downloads methods and paths with a
+  key-shaped header qualify for the private API route.
+- On the LAN or Tailscale subnet route, connect from Media → Downloads using
+  the current key copied from qBittorrent WebUI. Confirm the queue loads.
+  A redirect to Authelia on a keyed request indicates a route mismatch.
 - The private hostname remains inaccessible outside the trusted network.
-- Connect from Downloads with qBittorrent credentials and verify the queue.
-  For rollback, revert the route change and redeploy through the usual workflow.
+
+If anonymous access is possible, disable the API exception through a reviewed
+change and correct Web UI authentication. Reverting to the previous router
+alone restores the broader password-login exception.
