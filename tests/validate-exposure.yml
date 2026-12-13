@@ -53,5 +53,5 @@
           - api.service == 'qbittorrent'
           - >-
             api.rule == 'Host(`qbittorrent.suskins.co.uk`) &&
-            HeaderRegexp(`X-API-Key`, `^qbt_[!-~]{28}$`) && ((Method(`GET`) && PathRegexp(`^/api/v2/(app/version|torrents/info)$`)) ||
-            (Method(`POST`) && PathRegexp(`^/api/v2/torrents/(pause|resume|stop|start|reannounce|recheck|delete)$`)))'
+            HeaderRegexp(`X-API-Key`, `^qbt_[!-~]{28}$`) && ((Method(`GET`) && PathRegexp(`^/api/v2/(app/version|torrents/info|transfer/(speedLimitsMode|downloadLimit|uploadLimit))$`)) ||
+            (Method(`POST`) && PathRegexp(`^/api/v2/(torrents/(pause|resume|stop|start|reannounce|recheck|delete)|transfer/(setSpeedLimitsMode|setDownloadLimit|setUploadLimit))$`)))'

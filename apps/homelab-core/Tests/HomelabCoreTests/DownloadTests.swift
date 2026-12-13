@@ -123,3 +123,83 @@ extension DownloadTests {
         }
     }
 }
+
+extension DownloadTests {
+    private func ok(_ text: String = "") -> SeerrHTTPResponse {
+        .init(statusCode: 200, headers: [:], data: Data(text.utf8))
+    }
+
+    @Test func bulkQueueCommands() async throws {
+        for version in [4, 5] {
+            let info = ok("v\(version).1.0")
+            let stub = Script([info, ok(), info, ok()])
+            let client = DownloadClient(key: key, transport: stub)
+            try await client.performAll(.pause)
+            try await client.performAll(.resume)
+            let calls = await stub.sent.filter { $0.httpMethod == "POST" }
+            let names = calls.map { $0.url!.lastPathComponent }
+            #expect(names == (version == 5 ? ["stop", "start"] : ["pause", "resume"]))
+            #expect(calls.allSatisfy { $0.httpBody == Data("hashes=all".utf8) })
+            #expect(calls.allSatisfy { $0.value(forHTTPHeaderField: "X-API-Key") == fixture })
+        }
+    }
+
+    private struct LimitStub: SeerrHTTPTransport {
+        func send(_ request: URLRequest) async throws -> SeerrHTTPResponse {
+            guard request.httpMethod == "GET", request.value(forHTTPHeaderField: "X-API-Key") != nil else {
+                throw URLError(.badURL)
+            }
+            let text: String
+            switch request.url?.path {
+            case "/api/v2/transfer/speedLimitsMode": text = "1\n"
+            case "/api/v2/transfer/downloadLimit": text = "2097152"
+            case "/api/v2/transfer/uploadLimit": text = "-1"
+            default: throw URLError(.badURL)
+            }
+            return .init(statusCode: 200, headers: [:], data: Data(text.utf8))
+        }
+    }
+
+    @Test func readsActiveLimits() async throws {
+        let client = DownloadClient(key: key, transport: LimitStub())
+        let settings = try await client.limits()
+        #expect(settings.turtle)
+        #expect(settings.label(.download) == "2048 KiB/s")
+        #expect(settings.label(.upload) == "Unlimited")
+    }
+
+    @Test func writesExplicitModeAndByteLimits() async throws {
+        let stub = Script([ok(), ok("1"), ok(), ok("1"), ok(), ok()])
+        let client = DownloadClient(key: key, transport: stub)
+        try await client.setTurtleMode(true)
+        try await client.setLimit(.download, kib: 1024, turtle: true)
+        try await client.setLimit(.upload, kib: 0, turtle: true)
+        try await client.setTurtleMode(false)
+        let posts = await stub.sent.filter { $0.httpMethod == "POST" }
+        #expect(posts.map { $0.url!.lastPathComponent } == [
+            "setSpeedLimitsMode", "setDownloadLimit", "setUploadLimit", "setSpeedLimitsMode"
+        ])
+        #expect(posts.map { String(decoding: $0.httpBody!, as: UTF8.self) } == [
+            "mode=1", "limit=1048576", "limit=0", "mode=0"
+        ])
+        #expect(posts.allSatisfy { $0.value(forHTTPHeaderField: "X-API-Key") == fixture })
+    }
+
+    @Test func rejectsOutOfRangeAndChangedProfile() async throws {
+        let stub = Script([ok("0")])
+        let client = DownloadClient(key: key, transport: stub)
+        for value in [-1, 2_097_152, Int.max] {
+            do {
+                try await client.setLimit(.upload, kib: value, turtle: true)
+                Issue.record("Invalid rate accepted")
+            } catch DownloadClient.Failure.invalid {}
+        }
+        #expect(await stub.sent.isEmpty)
+        do {
+            try await client.setLimit(.download, kib: 100, turtle: true)
+            Issue.record("Changed mode accepted")
+        } catch DownloadClient.Failure.modeChanged {}
+        #expect(await stub.sent.count == 1)
+        #expect(await stub.sent.first?.httpMethod == "GET")
+    }
+}

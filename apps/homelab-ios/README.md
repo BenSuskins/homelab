@@ -176,3 +176,18 @@ The queue refreshes every eight seconds while visible. A Seerr label reflects
 the last matching personal request reading, not proof of a successful import.
 Retry asks stalled trackers to reannounce or rechecks files on errors.
 Removing a torrent keeps files unless you separately confirm deletion.
+
+#### Queue and speed controls
+
+Pause all and Resume all ask for confirmation. They apply to the whole
+qBittorrent server, including seeds. Resume all also restarts torrents
+that were paused individually. Removal is always limited to one torrent.
+
+Turtle mode switches to qBittorrent's alternative speed limits. Tap Download
+or Upload to change that direction for the active profile in KiB/s. Enter
+0 for unlimited. Switching profiles preserves each profile's settings.
+If a schedule switches profiles during editing, reopen the editor to check
+the active limits before saving.
+
+The private Traefik router needs the six transfer endpoints for these speed
+controls. The queue and bulk controls still work if limits are unavailable.
