@@ -23,6 +23,7 @@ containers:
   - display
   - family-hub
   - family-hub-web
+  - family-archive
   - pubgolf-backend
   - pubgolf-frontend
   # - house

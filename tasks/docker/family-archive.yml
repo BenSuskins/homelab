@@ -1,0 +1,67 @@
+---
+- name: FAMILY-ARCHIVE - Create private data directory
+  ansible.builtin.file:
+    path: "{{ base_dir }}/family-archive"
+    state: directory
+    owner: "{{ puid }}"
+    group: "{{ pgid }}"
+    mode: "0700"
+
+- name: FAMILY-ARCHIVE - Authenticate to GHCR when a package token is provided
+  community.docker.docker_login:
+    registry_url: ghcr.io
+    username: "{{ FAMILY_ARCHIVE_GHCR_USERNAME | default('BenSuskins') }}"
+    password: "{{ FAMILY_ARCHIVE_GHCR_TOKEN }}"
+    reauthorize: true
+  when: FAMILY_ARCHIVE_GHCR_TOKEN | default('') | length > 0
+  no_log: true
+
+- name: FAMILY-ARCHIVE - Pre-pull image
+  community.docker.docker_image:
+    name: "{{ image }}"
+    source: pull
+    force_source: true
+  vars:
+    image: ghcr.io/bensuskins/family-archive:latest
+
+- name: FAMILY-ARCHIVE - Create container
+  community.docker.docker_container:
+    name: family-archive
+    image: ghcr.io/bensuskins/family-archive:latest
+    restart_policy: always
+    state: started
+    pull: false
+    user: "{{ puid }}:{{ pgid }}"
+    networks:
+      - name: homelab
+    volumes:
+      - "{{ base_dir }}/family-archive:/data"
+    ports:
+      # Traefik and Gatus run on other LAN hosts. Never publish on all interfaces.
+      - "{{ inventory_hostname }}:8792:8080"
+    env:
+      TZ: "{{ timezone }}"
+      FAMILY_ARCHIVE_DB: /data/archive.sqlite
+      FAMILY_ARCHIVE_ORIGIN: "https://family-archive.{{ domain }}"
+
+- name: FAMILY-ARCHIVE - Define private service entry
+  ansible.builtin.set_fact:
+    family_archive_entry:
+      name: family-archive
+      description: Family tree and stories
+      icon: mdi-family-tree
+      host: "family-archive.{{ domain }}"
+      ip: "{{ inventory_hostname }}"
+      friendly_name: "{{ friendly_name }}"
+      port: 8792
+      scheme: http
+      public: false
+      secured: false
+      proxied: true
+      homepage: true
+      healthcheck: true
+      healthcheck_path: /healthz
+
+- name: FAMILY-ARCHIVE - Append to docker_services
+  ansible.builtin.set_fact:
+    docker_services: "{{ docker_services + [family_archive_entry] }}"
