@@ -8,11 +8,6 @@
     mode: "0700"
 
 - name: FAMILY-ARCHIVE - Authenticate to GHCR when a package token is provided
-  community.docker.docker_login:
-    registry_url: ghcr.io
-    username: "{{ FAMILY_ARCHIVE_GHCR_USERNAME | default('BenSuskins') }}"
-    password: "{{ FAMILY_ARCHIVE_GHCR_TOKEN }}"
-    reauthorize: true
   when: FAMILY_ARCHIVE_GHCR_TOKEN | default('') | length > 0
   no_log: true
 
