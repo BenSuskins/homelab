@@ -13,6 +13,7 @@
     src: ../config/authelia/configuration.yml.j2
     dest: "{{ base_dir }}/authelia/config/configuration.yml"
     mode: "0600"
+  register: authelia_config
 
 - name: AUTHELIA - Stat users database
   ansible.builtin.stat:
@@ -55,6 +56,11 @@
       AUTHELIA_STORAGE_ENCRYPTION_KEY: "{{ AUTHELIA_STORAGE_ENCRYPTION_KEY }}"
       AUTHELIA_IDENTITY_PROVIDERS_OIDC_HMAC_SECRET: "{{ AUTHELIA_OIDC_HMAC_SECRET }}"
       AUTHELIA_IDENTITY_PROVIDERS_OIDC_ISSUER_PRIVATE_KEY: "{{ AUTHELIA_OIDC_PRIVATE_KEY }}"
+
+- name: AUTHELIA - Restart to apply config changes
+  ansible.builtin.command: docker restart authelia
+  when: authelia_config.changed
+  changed_when: true
 
 - name: AUTHELIA - Define service entry
   ansible.builtin.set_fact:
