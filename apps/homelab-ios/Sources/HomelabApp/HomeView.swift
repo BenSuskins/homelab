@@ -148,36 +148,45 @@ struct HomeView: View {
     @ViewBuilder private func attention(_ status: LabOverview) -> some View {
         switch status {
         case .service(let service, _):
-            attentionCard(status.headline, detail: service.host, button: "Logs") {
-                navigation.openHealth(.logs(service.host))
+            section("Needs attention") {
+                attentionCard(status.headline, detail: service.host, button: "Logs") {
+                    navigation.openHealth(.logs(service.host))
+                }
             }
-        case .host(let host, _):
-            attentionCard(status.headline, detail: host.pressureDetail, button: "Details") {
-                navigation.openHealth(.host(host.host))
+        case .host:
+            section("Needs attention") {
+                ForEach(health.snapshot.strainedHosts) { host in
+                    attentionCard(host.host, detail: host.pressureDetail, button: "Details", tint: palette.color(for: host.severity)) {
+                        navigation.openHealth(.host(host.host))
+                    }
+                }
             }
         case .workflow(let row):
-            attentionCard(status.headline, detail: row.subtitle(), button: "Open") {
-                navigation.openDeployments()
+            section("Needs attention") {
+                attentionCard(status.headline, detail: row.subtitle(), button: "Open") {
+                    navigation.openDeployments()
+                }
             }
         case .unknown, .stale, .missingHosts, .missingServices, .missingWorkflows, .healthy:
             EmptyView()
         }
     }
 
-    private func attentionCard(_ title: String, detail: String, button: String, action: @escaping () -> Void) -> some View {
-        section("Needs attention") {
-            Card {
-                HStack(alignment: .center, spacing: 12) {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(palette.warning)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(title).font(Typeface.body).foregroundStyle(palette.textPrimary)
-                        Text(detail).font(Typeface.caption).foregroundStyle(palette.textSecondary)
-                    }
-                    Spacer(minLength: 4)
-                    Button(button, action: action).font(Typeface.caption.weight(.semibold))
+    private func attentionCard(_ title: String, detail: String, button: String, tint: Color? = nil, action: @escaping () -> Void) -> some View {
+        Card {
+            HStack(alignment: .center, spacing: 12) {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(tint ?? palette.warning)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(Typeface.body).foregroundStyle(palette.textPrimary)
+                    Text(detail)
+                        .font(Typeface.caption)
+                        .foregroundStyle(palette.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .frame(minHeight: 44)
+                Spacer(minLength: 4)
+                Button(button, action: action).font(Typeface.caption.weight(.semibold))
             }
+            .frame(minHeight: 44)
         }
     }
 

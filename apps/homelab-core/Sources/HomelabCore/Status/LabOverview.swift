@@ -83,10 +83,8 @@ extension LabOverview {
 
 extension HostHealth {
     public var pressureDetail: String {
-        MetricKind.allCases.compactMap { kind -> String? in
-            guard let value = reading(kind), value.isFinite,
-                  kind.severity(for: value) != .nominal else { return nil }
-            return "\(kind.title) \(kind.format(value))"
+        MetricKind.allCases.compactMap { kind in
+            reading(kind).flatMap(kind.pressureDescription(for:))
         }.joined(separator: " · ")
     }
 }

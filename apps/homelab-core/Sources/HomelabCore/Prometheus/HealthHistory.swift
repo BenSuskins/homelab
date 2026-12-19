@@ -71,16 +71,35 @@ public enum MetricKind: String, CaseIterable, Sendable, Identifiable, Codable {
     /// The ladder from `docs/grafana-dashboard-style.md`: nothing is coloured
     /// until it deserves to be.
     public func severity(for value: Double) -> MetricSeverity {
+        value >= criticalThreshold ? .critical : (value >= warningThreshold ? .warning : .nominal)
+    }
+
+    private var warningThreshold: Double {
         switch self {
-        case .cpu:
-            value >= 0.9 ? .critical : (value >= 0.75 ? .warning : .nominal)
-        case .memory:
-            value >= 0.9 ? .critical : (value >= 0.8 ? .warning : .nominal)
-        case .disk:
-            value >= 0.9 ? .critical : (value >= 0.8 ? .warning : .nominal)
-        case .load:
-            value >= 8 ? .critical : (value >= 4 ? .warning : .nominal)
+        case .cpu: 0.75
+        case .memory, .disk: 0.8
+        case .load: 4
         }
+    }
+
+    private var criticalThreshold: Double {
+        switch self {
+        case .cpu, .memory, .disk: 0.9
+        case .load: 8
+        }
+    }
+
+    func pressureDescription(for value: Double) -> String? {
+        guard value.isFinite else { return nil }
+        let level = severity(for: value)
+        guard level != .nominal else { return nil }
+        let threshold = level == .critical ? criticalThreshold : warningThreshold
+        let name = switch self {
+        case .cpu, .memory: title
+        case .disk: "Root disk"
+        case .load: "1-minute load"
+        }
+        return "\(name) \(format(value)) (\(level.rawValue) at \(format(threshold)))"
     }
 
     public func format(_ value: Double) -> String {

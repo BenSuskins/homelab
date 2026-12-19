@@ -252,7 +252,9 @@ private struct HostCard: View {
     }
 
     private var readings: some View {
-        Text("CPU \(host.reading(.cpu).map(MetricKind.cpu.format) ?? "—") · Memory \(host.reading(.memory).map(MetricKind.memory.format) ?? "—")")
+        Text(host.severity == .nominal
+             ? "CPU \(host.reading(.cpu).map(MetricKind.cpu.format) ?? "—") · Memory \(host.reading(.memory).map(MetricKind.memory.format) ?? "—")"
+             : host.pressureDetail)
             .font(Typeface.footnote.monospacedDigit())
             .foregroundStyle(palette.textSecondary)
     }
@@ -265,7 +267,7 @@ private struct HostCard: View {
 
     private var statusLabel: String {
         guard host.isReporting else { return "No data" }
-        return host.severity == .nominal ? "Healthy" : "Issue"
+        return host.severity == .nominal ? "Healthy" : host.severity.rawValue.capitalized
     }
 }
 
@@ -349,16 +351,28 @@ struct HostDetailView: View {
 
     private func hostStatus(_ host: HostHealth) -> some View {
         let tint = host.isReporting ? palette.color(for: host.severity) : palette.textTertiary
+        let title: String = if host.isReporting {
+            switch host.severity {
+            case .nominal: "Host healthy"
+            case .warning: "Resource warning"
+            case .critical: "Critical readings"
+            }
+        } else {
+            "No readings available"
+        }
         return Card(padding: 16) {
             HStack(spacing: 12) {
                 DashboardIcon(symbol: "server.rack", tint: tint)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(host.isReporting ? (host.severity == .nominal ? "Host healthy" : "Needs attention") : "No readings available")
+                    Text(title)
                         .font(Typeface.headline)
                         .foregroundStyle(palette.textPrimary)
-                    Text(host.isReporting ? "Reporting now" : "Waiting for host metrics")
+                    Text(host.isReporting
+                         ? (host.severity == .nominal ? "Reporting now" : host.pressureDetail)
+                         : "Waiting for host metrics")
                         .font(Typeface.caption)
                         .foregroundStyle(palette.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .frame(minHeight: 44)

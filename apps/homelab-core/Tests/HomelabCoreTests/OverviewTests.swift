@@ -102,9 +102,16 @@ extension OverviewTests {
 extension OverviewTests {
     @Test func contextualStatus() {
         let host = HostHealth(host: "Media", memoryUsedFraction: 0.92, rootDiskUsedFraction: 0.5, cpuUsedFraction: 0.81)
-        #expect(host.pressureDetail == "CPU 81% · Memory 92%")
+        #expect(host.pressureDetail == "CPU 81% (warning at 75%) · Memory 92% (critical at 90%)")
         #expect(LabOverview.host(host, 1).headline == "Media needs attention")
         #expect(LabOverview.stale.headline == "Health data out of date")
+    }
+
+    @Test func pressureDetailExplainsDiskAndLoad() {
+        let host = HostHealth(host: "Media", load1: 8, memoryUsedFraction: 0.79, rootDiskUsedFraction: 0.8)
+        #expect(host.pressureDetail == "Root disk 80% (warning at 80%) · 1-minute load 8.00 (critical at 8.00)")
+        #expect(HostHealth(host: "Media", load1: 3.9, cpuUsedFraction: 0.74).pressureDetail.isEmpty)
+        #expect(HostHealth(host: "Media").pressureDetail.isEmpty)
     }
 
     @Test func featuredWorkflowPriority() {
