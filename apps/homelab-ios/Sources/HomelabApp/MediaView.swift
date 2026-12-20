@@ -508,6 +508,7 @@ struct MediaView: View {
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.openURL) private var openURL
     @State private var query = ""
+    @FocusState private var searchIsFocused: Bool
     @State private var searchMediaType: SeerrMediaTypeFilter = .all
     @State private var selection: SeerrSearchResult?
     @State private var isShowingProfile = false
@@ -697,9 +698,22 @@ struct MediaView: View {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(palette.textTertiary)
             TextField("Search movies and TV", text: $query)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
+                .focused($searchIsFocused)
+                .autocorrectionDisabled(false)
                 .submitLabel(.search)
+            if !query.isEmpty {
+                Button {
+                    query = ""
+                    searchIsFocused = true
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(palette.textTertiary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+            }
         }
         .font(Typeface.body)
         .padding(.horizontal, 13)
