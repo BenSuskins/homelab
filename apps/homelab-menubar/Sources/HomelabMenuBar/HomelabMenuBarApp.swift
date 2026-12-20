@@ -13,7 +13,8 @@ struct HomelabMenuBarApp: App {
         tokens: KeychainTokenStore(service: HomelabConfiguration.macOS.keychainService),
         cache: SnapshotCache(),
         notifier: FailureNotifier(),
-        loginItem: LoginItemService()
+        loginItem: LoginItemService(),
+        healthMonitor: HealthMonitor(provider: DesktopHealth())
     )
 
     var body: some Scene {

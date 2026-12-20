@@ -53,8 +53,7 @@ public struct BackendManifest: Codable, Equatable, Sendable {
     }
 }
 
-#if os(iOS)
-public struct Backend: Codable, Equatable, Sendable, TokenProviding {
+public struct Backend: HealthProviding, LogsProviding, Codable, Equatable, Sendable, TokenProviding {
     public let origin: URL
     public let manifest: BackendManifest
     private let credential: String
@@ -164,7 +163,9 @@ public struct Backend: Codable, Equatable, Sendable, TokenProviding {
     }
 
     public static func imageData(_ source: URL) async throws -> Data {
-        guard let backend = await current(), ["image.tmdb.org", "avatars.githubusercontent.com"].contains(source.host ?? "") else {
+        guard let backend = await current(),
+              source.host == "avatars.githubusercontent.com" ||
+              (source.scheme == nil && source.host == nil && source.path.hasPrefix("/t/p/")) else {
             throw URLError(.badURL)
         }
         var request = URLRequest(url: backend.origin.appendingPathComponent("v1/images" + source.path))
@@ -186,6 +187,27 @@ public struct Backend: Codable, Equatable, Sendable, TokenProviding {
         return try JSONDecoder().decode([ListItem].self, from: data)
     }
 
+    public func services() async throws -> HealthSnapshot {
+        try await healthData("services")
+    }
+
+    public func dashboard(_ window: MetricWindow) async throws -> HealthDashboard {
+        try await healthData("dashboard/" + window.rawValue)
+    }
+
+    private func healthData<Value: Decodable>(_ path: String) async throws -> Value {
+        guard manifest.addons.contains(where: { $0.id == "prometheus" }) else {
+            throw URLError(.resourceUnavailable)
+        }
+        var request = URLRequest(url: origin.appendingPathComponent("v1/addons/prometheus/" + path))
+        request.setValue("Bearer " + credential, forHTTPHeaderField: "Authorization")
+        let (data, response) = try await Self.network.data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .secondsSince1970
+        return try decoder.decode(Value.self, from: data)
+    }
+
     public var github: URLSessionTransport {
         URLSessionTransport(tokens: self, session: Self.network, apiRoot: origin.appendingPathComponent("v1/addons/github"), usesBackend: true)
     }
@@ -195,24 +217,82 @@ public struct Backend: Codable, Equatable, Sendable, TokenProviding {
               var components = URLComponents(url: backend.origin, resolvingAgainstBaseURL: false)
         else { throw URLError(.resourceUnavailable) }
         let enabled = backend.manifest.addons.map(\.id)
-        let usesSeerrPIN = addon == "plex" && !enabled.contains("plex") && source.path.hasPrefix("/api/v2/pins")
-        let route = usesSeerrPIN ? "seerr" : addon
+        let route = addon == "plex" && !enabled.contains("plex") && source.path.hasPrefix("/login") ? "seerr" : addon
         guard enabled.contains(route) else { throw URLError(.resourceUnavailable) }
-        if ["ws", "wss"].contains(source.scheme ?? "") { components.scheme = "wss" }
         components.path = "/v1/addons/" + route + source.path
         components.percentEncodedQuery = URLComponents(url: source, resolvingAgainstBaseURL: false)?.percentEncodedQuery
         guard let url = components.url else { throw URLError(.badURL) }
         var request = URLRequest(url: url)
         request.httpMethod = input.httpMethod
         request.httpBody = input.httpBody
-        for (key, value) in input.allHTTPHeaderFields ?? [:] where key.lowercased().hasPrefix("x-plex-") {
-            request.setValue(value, forHTTPHeaderField: key)
-        }
-        if addon == "seerr" {
-            request.setValue(input.value(forHTTPHeaderField: "Cookie"), forHTTPHeaderField: "X-Homelab-Seerr")
+        if input.httpBody != nil { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
+        for key in ["X-Homelab-Device", "X-Homelab-Library", "X-Homelab-Media"] {
+            request.setValue(input.value(forHTTPHeaderField: key), forHTTPHeaderField: key)
         }
         request.setValue("Bearer " + backend.credential, forHTTPHeaderField: "Authorization")
         return request
     }
 }
-#endif
+
+extension Backend {
+    private func logRequest(_ filters: LogFilters, seconds: Int? = nil) throws -> URLRequest {
+        guard manifest.addons.contains(where: { $0.id == "loki" }),
+              var route = URLComponents(url: origin, resolvingAgainstBaseURL: false) else {
+            throw URLError(.resourceUnavailable)
+        }
+        route.path = seconds == nil ? "/v1/addons/loki/live" : "/v1/addons/loki/logs"
+        if seconds == nil { route.scheme = "wss" }
+        let values = [URLQueryItem(name: "host", value: filters.host),
+                      URLQueryItem(name: "container", value: filters.container),
+                      URLQueryItem(name: "seconds", value: seconds.map(String.init))]
+        route.percentEncodedQueryItems = QueryEncoding.encoded(values.filter { $0.value != nil })
+        guard let url = route.url else { throw URLError(.badURL) }
+        var request = URLRequest(url: url)
+        request.setValue("Bearer " + credential, forHTTPHeaderField: "Authorization")
+        return request
+    }
+
+    public func logs(_ filters: LogFilters, seconds: Int) async throws -> LogSnapshot {
+        struct Page: Decodable {
+            let entries: [LokiLogEntry]
+            let hosts, containers: [String]?
+            let lastRefreshedAt: Date
+        }
+        do {
+            let (data, response) = try await Self.network.data(for: logRequest(filters, seconds: seconds))
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .secondsSince1970
+            let page = try decoder.decode(Page.self, from: data)
+            return LogSnapshot(entries: page.entries, hosts: page.hosts ?? [], containers: page.containers ?? [],
+                               lastRefreshedAt: page.lastRefreshedAt)
+        } catch let error as URLError {
+            throw LogFailure.unreachable(error.localizedDescription)
+        }
+    }
+
+    public func live(_ filters: LogFilters) -> AsyncThrowingStream<LokiLogEntry, Error> {
+        AsyncThrowingStream { continuation in
+            let reader = Task {
+                do {
+                    let task = Self.network.webSocketTask(with: try logRequest(filters))
+                    let decoder = JSONDecoder()
+                    decoder.dateDecodingStrategy = .secondsSince1970
+                    task.resume()
+                    defer { task.cancel(with: .normalClosure, reason: nil) }
+                    while !Task.isCancelled {
+                        let data: Data
+                        switch try await task.receive() {
+                        case .data(let bytes): data = bytes
+                        case .string(let text): data = Data(text.utf8)
+                        @unknown default: continue
+                        }
+                        for entry in try decoder.decode([LokiLogEntry].self, from: data) { continuation.yield(entry) }
+                    }
+                    continuation.finish()
+                } catch { continuation.finish(throwing: error) }
+            }
+            continuation.onTermination = { _ in reader.cancel() }
+        }
+    }
+}

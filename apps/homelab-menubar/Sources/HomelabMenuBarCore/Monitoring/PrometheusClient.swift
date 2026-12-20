@@ -1,3 +1,4 @@
+import HomelabCore
 import Foundation
 
 /// Network seam shared by the live URLSession client and deterministic test/demo clients.
@@ -17,31 +18,7 @@ public struct URLSessionPrometheusTransport: PrometheusHTTPTransport {
         }
     }
     public func data(from url: URL) async throws -> (Data, URLResponse) {
-#if os(iOS)
-        let request = try await Backend.routed(URLRequest(url: url), addon: "prometheus")
-        return try await Backend.network.data(for: request)
-#else
         return try await session.data(from: url)
-#endif
-    }
-}
-
-public enum PrometheusFailure: Error, Equatable, Sendable {
-    /// The tailnet is not up, or Prometheus is down. Distinct from every other
-    /// case because it is the expected state off the tailnet, not a fault.
-    case unreachable(String)
-    case queryRejected(String)
-    case malformedResponse(String)
-
-    public var displayMessage: String {
-        switch self {
-        case .unreachable:
-            "Not connected to the tailnet"
-        case .queryRejected(let detail):
-            detail.isEmpty ? "Prometheus rejected the query" : detail
-        case .malformedResponse:
-            "Unexpected response from Prometheus"
-        }
     }
 }
 
@@ -68,11 +45,7 @@ public struct PrometheusSample: Sendable, Equatable {
 /// puts its API behind the same problem, so its metrics are read from here
 /// instead.
 public struct PrometheusClient: Sendable {
-    #if os(iOS)
-    public static let defaultBaseURL = URL(string: "/")!
-    #else
     public static let defaultBaseURL = URL(string: "http://192.168.0.203:9090")!
-    #endif
 
     private let baseURL: URL
     private let transport: any PrometheusHTTPTransport
@@ -87,7 +60,7 @@ public struct PrometheusClient: Sendable {
         self.transport = transport
     }
 
-    public func instantQuery(_ query: String) async throws(PrometheusFailure) -> [PrometheusSample] {
+    public func instantQuery(_ query: String) async throws(HealthFailure) -> [PrometheusSample] {
         let data = try await get(
             path: "api/v1/query",
             items: [URLQueryItem(name: "query", value: query)]
@@ -111,7 +84,7 @@ public struct PrometheusClient: Sendable {
         start: Date,
         end: Date = Date(),
         step: TimeInterval
-    ) async throws(PrometheusFailure) -> [MetricSeries] {
+    ) async throws(HealthFailure) -> [MetricSeries] {
         let data = try await get(
             path: "api/v1/query_range",
             items: [
@@ -134,7 +107,7 @@ public struct PrometheusClient: Sendable {
         _ query: String,
         window: MetricWindow,
         now: Date = Date()
-    ) async throws(PrometheusFailure) -> [MetricSeries] {
+    ) async throws(HealthFailure) -> [MetricSeries] {
         try await rangeQuery(
             query,
             start: now.addingTimeInterval(-window.duration),
@@ -148,13 +121,7 @@ public struct PrometheusClient: Sendable {
     private func get(
         path: String,
         items: [URLQueryItem]
-    ) async throws(PrometheusFailure) -> Data {
-        #if os(iOS)
-        let path = path == "api/v1/query" ? "current" : "history"
-        let items = items.map { item in
-            item.name == "query" ? URLQueryItem(name: "metric", value: item.value) : item
-        }
-        #endif
+    ) async throws(HealthFailure) -> Data {
         var components = URLComponents(
             url: baseURL.appendingPathComponent(path),
             resolvingAgainstBaseURL: false
@@ -184,7 +151,7 @@ public struct PrometheusClient: Sendable {
         return data
     }
 
-    private func decode(_ data: Data) throws(PrometheusFailure) -> QueryPayload {
+    private func decode(_ data: Data) throws(HealthFailure) -> QueryPayload {
         let payload: QueryPayload
         do {
             payload = try JSONDecoder().decode(QueryPayload.self, from: data)

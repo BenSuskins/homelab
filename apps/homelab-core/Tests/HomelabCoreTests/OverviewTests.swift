@@ -86,12 +86,12 @@ extension OverviewTests {
 
     @Test func requestCounts() throws {
         let data = Data("""
-        [{"id":1,"status":1,"media":{"status":2}},
-         {"id":2,"status":2,"is4k":true,"media":{"status":5,"status4k":3}},
-         {"id":3,"status":2,"media":{"status":5}},
-         {"id":4,"status":2,"media":{"status":7}},
-         {"id":5,"status":4,"media":{"status":5}},
-         {"id":6,"status":99}]
+        [{"id":1,"category":"pending","status":1,"media":{"status":2}},
+         {"id":2,"category":"processing","status":2,"is4k":true,"media":{"status":5,"status4k":3}},
+         {"id":3,"category":"ready","status":2,"media":{"status":5}},
+         {"id":4,"category":"issue","status":2,"media":{"status":7}},
+         {"id":5,"category":"issue","status":4,"media":{"status":5}},
+         {"id":6,"category":"unknown","status":99}]
         """.utf8)
         let requests = try JSONDecoder().decode([SeerrRequest].self, from: data)
         #expect(SeerrRequest.summary(requests) == "1 pending · 1 processing · 1 ready · 2 need attention · 1 unknown")

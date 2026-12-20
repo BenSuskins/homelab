@@ -5,12 +5,9 @@ import UIKit
 
 @Observable @MainActor
 final class MediaStore {
-    private let client: SeerrClient
+    private let client: HomelabMedia
     let isDemo: Bool
-    private let plex: PlexPINClient
-    private let plexLibrary: PlexLibraryClient
     private let plexTokens: any TokenStoring
-    let downloadTokens = KeychainTokenStore(account: "qbittorrent-session")
     private var plexToken: String?
     private var arrivalLoad: UUID?
     private(set) var arrivals: [PlexArrival]?
@@ -37,7 +34,7 @@ final class MediaStore {
     private(set) var requestsFailure: String?
     private(set) var requests: [SeerrRequest] = []
     private(set) var requestSummaryRequests: [SeerrRequest]?
-    private(set) var viewer: SeerrClient.Viewer?
+    private(set) var viewer: HomelabMedia.Viewer?
     private(set) var allRequests = false
     private(set) var hasMoreRequests = false
     private var requestOffset = 0
@@ -61,8 +58,6 @@ final class MediaStore {
         let identifierKey = "plex.clientIdentifier"
         let clientIdentifier = preferences.string(forKey: identifierKey) ?? UUID().uuidString
         preferences.set(clientIdentifier, forKey: identifierKey)
-        plex = PlexPINClient(clientIdentifier: clientIdentifier)
-        plexLibrary = PlexLibraryClient(clientIdentifier: clientIdentifier)
         #if targetEnvironment(simulator)
         plexTokens = InMemoryTokenStore()
         let tokens = InMemoryTokenStore()
@@ -70,7 +65,7 @@ final class MediaStore {
         plexTokens = KeychainTokenStore(account: "plex-library")
         let tokens = KeychainTokenStore(account: "seerr-session")
         #endif
-        client = isDemo ? SeerrClient(transport: DemoSeerrTransport(), tokens: InMemoryTokenStore(token: "demo")) : SeerrClient(tokens: tokens)
+        client = isDemo ? HomelabMedia(transport: DemoMediaTransport(), tokens: InMemoryTokenStore(token: "demo")) : HomelabMedia(clientIdentifier: clientIdentifier, tokens: tokens)
     }
 
     func restore() async {
@@ -87,7 +82,7 @@ final class MediaStore {
     func beginLogin() async -> URL? {
         failure = nil
         do {
-            let grant = try await plex.createGrant()
+            let grant = try await client.createGrant()
             pinGrant = grant
             return grant.authorizationURL
         } catch {
@@ -112,7 +107,7 @@ final class MediaStore {
 
     func pollPIN() async -> String? {
         guard let pinGrant else { return nil }
-        do { return try await plex.poll(pinGrant) }
+        do { return try await client.poll(pinGrant) }
         catch {
             failure = error.displayMessage
             self.pinGrant = nil
@@ -206,7 +201,7 @@ final class MediaStore {
         let requests = (requestSummaryRequests ?? []).filter {
             $0.requestedBy == nil || $0.requestedBy?.id == viewer?.id
         }
-        let rows = await client.personalPicks(plex: plexLibrary, token: plexToken,
+        let rows = await client.personalPicks(token: plexToken,
                                               requests: requests, genres: genreOptions)
         guard sessionID == session, isSignedIn, !Task.isCancelled else { return }
         personalShelves = rows
@@ -220,7 +215,7 @@ final class MediaStore {
         arrivalsFailed = false
         defer { if arrivalLoad == load { arrivalLoad = nil } }
         do {
-            let items = try await plexLibrary.recent(using: plexToken)
+            let items = try await client.recent(using: plexToken)
             guard arrivalLoad == load, !Task.isCancelled else { return }
             arrivals = items
         } catch {
@@ -230,7 +225,7 @@ final class MediaStore {
     }
 
     func artwork(for arrival: PlexArrival) async -> UIImage? {
-        guard isSignedIn, let data = try? await plexLibrary.artwork(for: arrival),
+        guard isSignedIn, let data = try? await client.artwork(for: arrival),
               isSignedIn, !Task.isCancelled else { return nil }
         return UIImage(data: data)
     }
@@ -269,17 +264,17 @@ final class MediaStore {
         }
     }
 
-    func managementViewer() async throws -> SeerrClient.Viewer {
+    func managementViewer() async throws -> HomelabMedia.Viewer {
         let current = try await client.viewer()
         viewer = current
         return current
     }
 
-    func services(for type: SeerrMediaType) async throws -> [SeerrClient.Service] {
+    func services(for type: SeerrMediaType) async throws -> [HomelabMedia.Service] {
         try await client.services(for: type)
     }
 
-    func profiles(for type: SeerrMediaType, serverID: Int) async throws -> [SeerrClient.QualityProfile] {
+    func profiles(for type: SeerrMediaType, serverID: Int) async throws -> [HomelabMedia.QualityProfile] {
         try await client.profiles(for: type, serverID: serverID)
     }
 
@@ -407,11 +402,9 @@ final class MediaStore {
         requestLoad = load
         let session = sessionID
         let scope = all ?? allRequests
-        var offset = append ? requestOffset : 0
+        let offset = append ? requestOffset : 0
         var updatedRequests = append ? requests : []
         var knownIDs = Set(updatedRequests.map(\.id))
-        var more = false
-        var total = 0
         isLoadingRequests = true
         if !append {
             requests = []
@@ -427,25 +420,16 @@ final class MediaStore {
         }
         requestsFailure = nil
         do {
-            let current = try await client.viewer()
-            repeat {
-                let page = try await client.requestPage(
-                    viewer: current, all: scope, offset: offset, status: status, mediaType: mediaType
-                )
-                guard isSignedIn, session == sessionID, requestLoad == load, !Task.isCancelled else { return }
-                total = page.pageInfo?.results ?? offset + page.results.count
-                let matches = page.results.filter { status.includes($0) && knownIDs.insert($0.id).inserted }
-                updatedRequests.append(contentsOf: matches)
-                offset += page.results.count
-                more = !page.results.isEmpty && offset < total
-                if status != .issues || !matches.isEmpty || !more { break }
-            } while true
+            let page = try await client.requestPage(
+                all: scope, offset: offset, status: status, mediaType: mediaType
+            )
             guard isSignedIn, session == sessionID, requestLoad == load, !Task.isCancelled else { return }
-            viewer = current
+            updatedRequests.append(contentsOf: page.results.filter { knownIDs.insert($0.id).inserted })
+            viewer = page.viewer
             allRequests = scope
             requests = updatedRequests
-            requestOffset = offset
-            hasMoreRequests = more
+            requestOffset = page.nextOffset
+            hasMoreRequests = page.hasMore
             if !scope && status == .all && mediaType == .all {
                 requestSummaryRequests = updatedRequests
                 picksRevision += 1
@@ -461,7 +445,6 @@ final class MediaStore {
     func signOut() async {
         failure = nil
         do {
-            try await downloadTokens.clear()
             if usesSeerr { try await client.signOut() }
             clearSessionContent()
             try? await plexTokens.clear()
@@ -1498,7 +1481,7 @@ private struct MediaArtwork: View {
             .aspectRatio(aspectRatio, contentMode: .fit)
             .overlay {
                 if let path, path.hasPrefix("/"), !path.contains(".."),
-                   let url = URL(string: "https://image.tmdb.org/t/p/\(size)\(path)") {
+                   let url = URL(string: "/t/p/\(size)\(path)") {
                     BackendImage(url: url) { image in
                         image.resizable().scaledToFill()
                     } placeholder: {
@@ -1586,7 +1569,7 @@ private struct MediaDetailView: View {
     @State private var didLoadRelatedRequests = false
     @State private var selectedSeasons: Set<Int> = []
     @State private var allSeasons = true
-    @State private var qualityProfiles: [SeerrClient.QualityProfile] = []
+    @State private var qualityProfiles: [HomelabMedia.QualityProfile] = []
     @State private var selectedProfileID: Int?
     @State private var defaultProfileID: Int?
     @State private var currentQualityLabel: String?
@@ -2013,7 +1996,7 @@ private struct MediaManagementSection: View {
     @Binding var busy: Bool
     let onRequestRemoved: () -> Void
 
-    @State private var viewer: SeerrClient.Viewer?
+    @State private var viewer: HomelabMedia.Viewer?
     @State private var request: SeerrRequest?
     @State private var operation: Removal?
     @State private var message: String?
@@ -2099,7 +2082,7 @@ private struct MediaManagementSection: View {
         }
     }
 
-    private func hasActions(for viewer: SeerrClient.Viewer) -> Bool {
+    private func hasActions(for viewer: HomelabMedia.Viewer) -> Bool {
         if let request, request.status == 1 && canEdit(request, viewer: viewer) {
             return true
         }
@@ -2112,13 +2095,13 @@ private struct MediaManagementSection: View {
         return canDeleteTitle(for: viewer)
     }
 
-    private func canDeleteTitle(for viewer: SeerrClient.Viewer) -> Bool {
+    private func canDeleteTitle(for viewer: HomelabMedia.Viewer) -> Bool {
         guard viewer.canManageRequests, let record,
               record.id != nil, record.status != SeerrMediaAvailability.blocklisted.rawValue else { return false }
         return linkedCopies.isEmpty || viewer.canDeleteMediaFiles
     }
 
-    private func canDelete(_ request: SeerrRequest, viewer: SeerrClient.Viewer) -> Bool {
+    private func canDelete(_ request: SeerrRequest, viewer: HomelabMedia.Viewer) -> Bool {
         viewer.canManageRequests || request.status == 1 && request.requestedBy?.id == viewer.id
     }
 
@@ -2128,7 +2111,7 @@ private struct MediaManagementSection: View {
         }
     }
 
-    private func canEdit(_ request: SeerrRequest, viewer: SeerrClient.Viewer) -> Bool {
+    private func canEdit(_ request: SeerrRequest, viewer: HomelabMedia.Viewer) -> Bool {
         viewer.canManageRequests || request.requestedBy?.id == viewer.id && (isTV || viewer.canRequestAdvanced)
     }
 
@@ -2195,7 +2178,7 @@ private struct MediaEditView: View {
     let onSave: () async -> Void
 
     @State private var editor: SeerrRequest?
-    @State private var profiles: [SeerrClient.QualityProfile] = []
+    @State private var profiles: [HomelabMedia.QualityProfile] = []
     @State private var profileID: Int?
     @State private var defaultProfileID: Int?
     @State private var seasons: [Int] = []
@@ -2285,9 +2268,9 @@ private struct MediaEditView: View {
         }
     }
 
-    private func server(in services: [SeerrClient.Service], explicitID: Int?, is4k: Bool) throws -> SeerrClient.Service {
+    private func server(in services: [HomelabMedia.Service], explicitID: Int?, is4k: Bool) throws -> HomelabMedia.Service {
         let matching = services.filter { $0.is4k == is4k }
-        let service: SeerrClient.Service?
+        let service: HomelabMedia.Service?
         if let explicitID, explicitID >= 0 {
             service = matching.first { $0.id == explicitID }
         } else {

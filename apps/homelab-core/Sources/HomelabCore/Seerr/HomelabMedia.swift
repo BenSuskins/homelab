@@ -37,15 +37,6 @@ public enum SeerrRequestStatusFilter: String, CaseIterable, Codable, Hashable, S
         }
     }
 
-    fileprivate var apiValue: String {
-        switch self {
-        case .all, .issues: "all"
-        case .pending: "pending"
-        case .processing: "processing"
-        case .ready: "available"
-        }
-    }
-
     public func includes(_ request: SeerrRequest) -> Bool {
         switch self {
         case .issues: request.needsAttention
@@ -101,68 +92,6 @@ public enum SeerrFailure: Error, Equatable, Sendable {
         case .rejected(let status, let message): message.isEmpty ? "Seerr returned HTTP \(status)" : message
         case .malformedResponse: "Seerr returned an unexpected response"
         }
-    }
-}
-
-public struct SeerrHTTPResponse: Sendable {
-    public let statusCode: Int
-    public let headers: [String: String]
-    public let data: Data
-
-    public init(statusCode: Int, headers: [String: String], data: Data) {
-        self.statusCode = statusCode
-        self.headers = headers
-        self.data = data
-    }
-
-    public func header(_ name: String) -> String? {
-        headers.first { $0.key.caseInsensitiveCompare(name) == .orderedSame }?.value
-    }
-}
-
-public protocol SeerrHTTPTransport: Sendable {
-    func send(_ request: URLRequest) async throws -> SeerrHTTPResponse
-}
-
-/// URLSession transport with automatic cookie handling disabled. Seerr's
-/// session is held only by the injected token store, which is Keychain-backed
-/// in the app.
-public struct URLSessionSeerrTransport: SeerrHTTPTransport {
-    private let session: URLSession
-
-    public enum Service: String, Sendable { case seerr, plex, qbittorrent }
-    private let service: Service
-
-    public init(service: Service = .seerr, session: URLSession? = nil) {
-        self.service = service
-        self.session = session ?? Self.makeSession()
-    }
-
-    public func send(_ request: URLRequest) async throws -> SeerrHTTPResponse {
-#if os(iOS)
-        let routed = try await Backend.routed(request, addon: service.rawValue)
-        let (data, response) = try await Backend.network.data(for: routed)
-#else
-        let (data, response) = try await session.data(for: request)
-#endif
-        guard let http = response as? HTTPURLResponse else {
-            throw SeerrFailure.malformedResponse("Response was not HTTP")
-        }
-        let headers = http.allHeaderFields.reduce(into: [String: String]()) { result, field in
-            let key = String(describing: field.key)
-            result[key.lowercased() == "x-homelab-seerr" ? "Set-Cookie" : key] = String(describing: field.value)
-        }
-        return SeerrHTTPResponse(statusCode: http.statusCode, headers: headers, data: data)
-    }
-
-    private static func makeSession() -> URLSession {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.httpCookieStorage = nil
-        configuration.httpShouldSetCookies = false
-        configuration.httpCookieAcceptPolicy = .never
-        configuration.timeoutIntervalForRequest = 15
-        configuration.waitsForConnectivity = false
-        return URLSession(configuration: configuration)
     }
 }
 
@@ -318,9 +247,10 @@ public struct SeerrRequest: Decodable, Identifiable, Sendable, Equatable {
     public let seasons: [SeerrSeason]?
     public let serverId: Int?
     public let profileId: Int?
-    public let rootFolder: String?
-    public let languageProfileId: Int?
-    public let tags: [Int]?
+    let category: String?
+    public let transfer: Transfer?
+    let libraryReadings: [String: String]?
+
     public let requestedBy: Owner?
 
     public struct Owner: Decodable, Sendable, Equatable {
@@ -331,8 +261,7 @@ public struct SeerrRequest: Decodable, Identifiable, Sendable, Equatable {
         public let id: Int?
         public let tvdbId: Int?
         public let status4k: Int?
-        public let downloadStatus: [QueueItem]?
-        public let downloadStatus4k: [QueueItem]?
+
         public let serviceId: Int?
         public let serviceId4k: Int?
         public let externalServiceId: Int?
@@ -360,24 +289,22 @@ public struct SeerrRequest: Decodable, Identifiable, Sendable, Equatable {
 
 }
 
-public struct SeerrClient: Sendable {
-    #if os(iOS)
-    public static let defaultBaseURL = URL(string: "/")!
-    #else
-    public static let defaultBaseURL = URL(string: "https://seerr.suskins.co.uk")!
-    #endif
-
-    private let baseURL: URL
-    private let transport: any SeerrHTTPTransport
+public struct HomelabMedia: Sendable {
+    let transport: any ServerTransport
+    let library: any ServerTransport
+    let clientIdentifier: String
     private let tokens: any TokenStoring
+    private let baseURL = URL(string: "/")!
 
     public init(
-        baseURL: URL = SeerrClient.defaultBaseURL,
-        transport: any SeerrHTTPTransport = URLSessionSeerrTransport(),
+        transport: any ServerTransport = HomelabTransport(),
+        library: any ServerTransport = HomelabTransport(service: .plex),
+        clientIdentifier: String = UUID().uuidString,
         tokens: any TokenStoring
     ) {
-        self.baseURL = baseURL
         self.transport = transport
+        self.library = library
+        self.clientIdentifier = clientIdentifier
         self.tokens = tokens
     }
 
@@ -386,8 +313,7 @@ public struct SeerrClient: Sendable {
     public func login(plexToken: String) async throws(SeerrFailure) {
         let response = try await send(path: "auth/plex", method: "POST", body: ["authToken": plexToken], authenticated: false)
         guard (200..<300).contains(response.statusCode) else { throw failure(for: response) }
-        guard let cookie = response.header("Set-Cookie"),
-              let sessionValue = Self.sessionValue(from: cookie) else {
+        guard let sessionValue = response.header("X-Homelab-Media"), !sessionValue.isEmpty else {
             throw .malformedResponse("Seerr did not issue a session cookie")
         }
         do { try await tokens.save(sessionValue) }
@@ -499,29 +425,22 @@ public struct SeerrClient: Sendable {
     }
 
     public func requests() async throws(SeerrFailure) -> [SeerrRequest] {
-        let user = try await viewer()
-        return try await requestPage(viewer: user).results
+        return try await requestPage().results
+
     }
 
     public func requestPage(
-        viewer: Viewer,
         all: Bool = false,
         offset: Int = 0,
         status: SeerrRequestStatusFilter = .all,
         mediaType: SeerrMediaTypeFilter = .all
     ) async throws(SeerrFailure) -> RequestPage {
-        guard !all || viewer.canManageRequests else {
-            throw .rejected(status: 403, message: "Your Seerr account cannot manage all requests.")
-        }
-        var query = [
-            URLQueryItem(name: "take", value: "100"),
-            URLQueryItem(name: "filter", value: status.apiValue),
-            URLQueryItem(name: "mediaType", value: mediaType.rawValue),
-            URLQueryItem(name: "sort", value: "added"),
-            URLQueryItem(name: "sortDirection", value: "desc"),
+        let query = [
+            URLQueryItem(name: "scope", value: all ? "all" : "mine"),
+            URLQueryItem(name: "offset", value: String(offset)),
+            URLQueryItem(name: "status", value: status.rawValue),
+            URLQueryItem(name: "kind", value: mediaType.rawValue)
         ]
-        if offset > 0 { query.append(URLQueryItem(name: "skip", value: String(offset))) }
-        if !all { query.append(URLQueryItem(name: "requestedBy", value: String(viewer.id))) }
         return try await decode("request", query: query, as: RequestPage.self)
     }
 
@@ -539,11 +458,8 @@ public struct SeerrClient: Sendable {
 
     public func updateRequest(_ current: SeerrRequest, profileID: Int?, seasons: [Int]?) async throws(SeerrFailure) -> SeerrRequest {
         var body: [String: Any] = [:]
-        body["serverId"] = current.serverId
-        body["profileId"] = profileID.map { $0 as Any } ?? NSNull()
-        body["rootFolder"] = current.rootFolder
-        body["languageProfileId"] = current.languageProfileId
-        body["tags"] = current.tags
+        body["profile"] = profileID
+
         body["seasons"] = seasons
         let data = try await mutate("request/\(current.id)", method: "PUT", body: body)
         do { return try JSONDecoder().decode(SeerrRequest.self, from: data) }
@@ -573,8 +489,8 @@ public struct SeerrClient: Sendable {
 
     private func servicePath(_ type: SeerrMediaType) throws(SeerrFailure) -> String {
         switch type {
-        case .movie: "service/radarr"
-        case .tv: "service/sonarr"
+        case .movie: "service/movie"
+        case .tv: "service/tv"
         case .person: throw .malformedResponse("People have no media service")
         }
     }
@@ -613,14 +529,10 @@ public struct SeerrClient: Sendable {
         profileID: Int? = nil
     ) async throws(SeerrFailure) -> SeerrRequest {
         guard result.mediaType != .person else { throw .malformedResponse("People cannot be requested") }
-        var fields: [String: Any] = ["mediaType": result.mediaType.rawValue, "mediaId": result.id]
-        if let profileID { fields["profileId"] = profileID }
-        if result.mediaType == .tv {
-            switch seasons ?? .all {
-            case .all: fields["seasons"] = "all"
-            case .selected(let values): fields["seasons"] = values
-            }
-        }
+        var fields: [String: Any] = ["kind": result.mediaType.rawValue, "id": result.id]
+        fields["profile"] = profileID
+        if case .selected(let values) = seasons { fields["seasons"] = values }
+
         let data: Data
         do { data = try JSONSerialization.data(withJSONObject: fields) }
         catch { throw .malformedResponse(String(describing: error)) }
@@ -633,11 +545,6 @@ public struct SeerrClient: Sendable {
         guard (200..<300).contains(response.statusCode) else { throw failure(for: response) }
         do { return try JSONDecoder().decode(SeerrRequest.self, from: response.data) }
         catch { throw .malformedResponse(String(describing: error)) }
-    }
-
-    public func posterURL(path: String, size: String = "w342") -> URL? {
-        guard path.hasPrefix("/"), !path.contains("..") else { return nil }
-        return URL(string: "https://image.tmdb.org/t/p/\(size)\(path)")
     }
 
     private func get(_ path: String, query: [URLQueryItem] = []) async throws(SeerrFailure) -> Data {
@@ -657,7 +564,7 @@ public struct SeerrClient: Sendable {
         method: String,
         body fields: [String: String],
         authenticated: Bool
-    ) async throws(SeerrFailure) -> SeerrHTTPResponse {
+    ) async throws(SeerrFailure) -> ServerResponse {
         let data: Data
         do { data = try JSONSerialization.data(withJSONObject: fields) }
         catch { throw .malformedResponse(String(describing: error)) }
@@ -669,13 +576,13 @@ public struct SeerrClient: Sendable {
         return try await send(request, authenticated: authenticated)
     }
 
-    private func send(_ original: URLRequest, authenticated: Bool, preserveSessionOnUnauthorized: Bool = false) async throws(SeerrFailure) -> SeerrHTTPResponse {
+    private func send(_ original: URLRequest, authenticated: Bool, preserveSessionOnUnauthorized: Bool = false) async throws(SeerrFailure) -> ServerResponse {
         var request = original
         if authenticated {
             guard let token = await tokens.token() else { throw .signedOut }
-            request.setValue("connect.sid=\(token)", forHTTPHeaderField: "Cookie")
+            request.setValue(token, forHTTPHeaderField: "X-Homelab-Media")
         }
-        let response: SeerrHTTPResponse
+        let response: ServerResponse
         do { response = try await transport.send(request) }
         catch let failure as SeerrFailure { throw failure }
         catch { throw .transport((error as NSError).localizedDescription) }
@@ -689,8 +596,7 @@ public struct SeerrClient: Sendable {
             }
         }
         if authenticated,
-           let cookie = response.header("Set-Cookie"),
-           let sessionValue = Self.sessionValue(from: cookie) {
+           let sessionValue = response.header("X-Homelab-Media"), !sessionValue.isEmpty {
             do { try await tokens.save(sessionValue) }
             catch { throw .malformedResponse("Could not update the Seerr session") }
         }
@@ -698,39 +604,30 @@ public struct SeerrClient: Sendable {
     }
 
     private func apiURL(_ path: String) -> URL {
-        baseURL.appendingPathComponent("api/v1").appendingPathComponent(path)
+        baseURL.appendingPathComponent(path)
+
     }
 
-    private func failure(for response: SeerrHTTPResponse) -> SeerrFailure {
+    private func failure(for response: ServerResponse) -> SeerrFailure {
         let message = (try? JSONDecoder().decode(ErrorPayload.self, from: response.data).message) ?? ""
         return .rejected(status: response.statusCode, message: message)
-    }
-
-    private static func sessionValue(from header: String) -> String? {
-        guard let pair = header.split(separator: ";", maxSplits: 1).first else { return nil }
-        let parts = pair.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
-        guard parts.count == 2, parts[0] == "connect.sid", !parts[1].isEmpty else { return nil }
-        return String(parts[1])
     }
 
     private struct SearchPayload: Decodable { let results: [SeerrSearchResult] }
     public struct RequestPage: Decodable, Sendable {
         public let results: [SeerrRequest]
-        public let pageInfo: PageInfo?
+        public let viewer: Viewer
+        public let nextOffset: Int
+        public let hasMore: Bool
 
-        public struct PageInfo: Decodable, Sendable {
-            public let results: Int
-        }
     }
 
     public struct Viewer: Decodable, Sendable {
         public let id: Int
-        public let permissions: Int?
+        public let canDeleteMediaFiles: Bool
+        public let canManageRequests: Bool
+        public let canRequestAdvanced: Bool
 
-        private var flags: Int { permissions ?? 0 }
-        public var canDeleteMediaFiles: Bool { flags & 2 != 0 }
-        public var canManageRequests: Bool { flags & (2 | 16) != 0 }
-        public var canRequestAdvanced: Bool { canManageRequests || flags & 8192 != 0 }
     }
 
     public struct Service: Decodable, Identifiable, Hashable, Sendable {

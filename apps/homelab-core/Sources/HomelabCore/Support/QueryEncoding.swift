@@ -10,7 +10,7 @@ import Foundation
 /// `{container=~".+"}`, so what actually reached Loki was `{container=~". "}` —
 /// a perfectly valid query that matches nothing. Picking a single container
 /// worked because that selector has no `+` in it.
-enum QueryEncoding {
+public enum QueryEncoding {
     /// `urlQueryAllowed` minus the characters that are either ambiguous in a
     /// value (`+`) or structural in a query string (`&`, `=`, `?`, `#`, `;`).
     private static let valueAllowed: CharacterSet = {
@@ -21,7 +21,7 @@ enum QueryEncoding {
 
     /// Items ready for `URLComponents.percentEncodedQueryItems`, which — unlike
     /// `queryItems` — does not re-encode what it is given.
-    static func encoded(_ items: [URLQueryItem]) -> [URLQueryItem] {
+    public static func encoded(_ items: [URLQueryItem]) -> [URLQueryItem] {
         items.map { item in
             URLQueryItem(
                 name: escape(item.name),

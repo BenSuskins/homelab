@@ -44,18 +44,18 @@ public struct RecommendationShelf: Sendable, Identifiable {
     }
 }
 
-extension SeerrClient {
-    public func personalPicks(plex: PlexLibraryClient, token: String?, requests: [SeerrRequest],
+extension HomelabMedia {
+    public func personalPicks(token: String?, requests: [SeerrRequest],
                               genres: [SeerrMediaType: [SeerrGenre]]) async -> [RecommendationShelf] {
-        let watched: [RecommendationSeed]
-        if let token { watched = (try? await plex.watched(using: token)) ?? [] }
-        else { watched = [] }
+        let history: [RecommendationSeed]
+        if let token { history = (try? await watched(using: token)) ?? [] }
+        else { history = [] }
         let requested = RecommendationSeed.requested(requests)
         var shelves: [RecommendationShelf] = []
         var used = Set<RecommendationSeed>()
         var counts: [SeerrMediaType: [String: Int]] = [:]
         let eligible = RecommendationSeed.requested(requests.filter { ![3, 4].contains($0.status) })
-        for (source, seeds) in [("watched", watched), ("requested", eligible)] {
+        for (source, seeds) in [("watched", history), ("requested", eligible)] {
             var attempts = 0
             var foundShelf = false
             for seed in seeds {
@@ -78,6 +78,6 @@ extension SeerrClient {
                   let page = try? await genrePage(type, genreID: genre.id, page: 1) else { continue }
             shelves.append(RecommendationShelf(id: type.rawValue, title: "More \(genre.name) · \(type == .movie ? "Movies" : "TV")", titles: page.results))
         }
-        return RecommendationShelf.curate(shelves, excluding: watched + requested)
+        return RecommendationShelf.curate(shelves, excluding: history + requested)
     }
 }

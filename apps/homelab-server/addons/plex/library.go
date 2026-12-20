@@ -168,7 +168,10 @@ func (client library) load(ctx context.Context, serverID string, history bool) (
 		}
 	}
 	if history {
-		sort.SliceStable(seeds, func(first, second int) bool { return seeds[first].viewed > seeds[second].viewed })
+		sort.SliceStable(
+			seeds,
+			func(first, second int) bool { return seeds[first].viewed > seeds[second].viewed },
+		)
 		return seeds, nil
 	}
 	sort.Slice(arrivals, func(first, second int) bool {
@@ -190,7 +193,7 @@ func browse(connection addon.Connection, history bool) http.HandlerFunc {
 			response.WriteHeader(502)
 			return
 		}
-		if err := client.authorize(ctx, serverID, request.Header.Get("X-Plex-Token")); err != nil {
+		if err := client.authorize(ctx, serverID, request.Header.Get("X-Homelab-Library")); err != nil {
 			response.WriteHeader(403)
 			return
 		}

@@ -7,14 +7,14 @@ import Testing
 struct MonitorRefreshTests {
     @Test("the launch refresh loads every screen without opening its tab")
     func sessionRefreshLoadsEveryScreen() async {
-        let endpoint = RefreshURLProtocol.endpoint()
+        let endpoint = FakeMonitoring()
         await endpoint.gate.open()
         let session = Session(
             configuration: .iOS,
             tokens: InMemoryTokenStore(token: "test-token"),
             cache: SnapshotCache(fileURL: URL.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).json")),
-            healthMonitor: HealthMonitor(client: PrometheusClient(baseURL: endpoint.url, session: endpoint.session)),
-            logMonitor: LogMonitor(client: LokiClient(baseURL: endpoint.url, session: endpoint.session)),
+            healthMonitor: HealthMonitor(provider: endpoint),
+            logMonitor: LogMonitor(provider: endpoint),
             transport: FakeTransport()
         )
         await session.restore()
@@ -27,8 +27,8 @@ struct MonitorRefreshTests {
 
     @Test("a Health pull waits for the current refresh")
     func healthPullWaits() async {
-        let endpoint = RefreshURLProtocol.endpoint()
-        let monitor = HealthMonitor(client: PrometheusClient(baseURL: endpoint.url, session: endpoint.session))
+        let endpoint = FakeMonitoring()
+        let monitor = HealthMonitor(provider: endpoint)
         await checkOverlappingRefresh(gate: endpoint.gate) {
             await monitor.refresh()
             return monitor.snapshot.lastRefreshedAt
@@ -37,8 +37,8 @@ struct MonitorRefreshTests {
 
     @Test("a Logs pull waits for the current refresh")
     func logsPullWaits() async {
-        let endpoint = RefreshURLProtocol.endpoint()
-        let monitor = LogMonitor(client: LokiClient(baseURL: endpoint.url, session: endpoint.session))
+        let endpoint = FakeMonitoring()
+        let monitor = LogMonitor(provider: endpoint)
         await checkOverlappingRefresh(gate: endpoint.gate) {
             await monitor.refresh()
             return monitor.snapshot.lastRefreshedAt
@@ -47,8 +47,8 @@ struct MonitorRefreshTests {
 
     @Test("a window change during a Health refresh loads the selected window")
     func healthKeepsLatestWindow() async {
-        let endpoint = RefreshURLProtocol.endpoint()
-        let monitor = HealthMonitor(client: PrometheusClient(baseURL: endpoint.url, session: endpoint.session))
+        let endpoint = FakeMonitoring()
+        let monitor = HealthMonitor(provider: endpoint)
         let first = Task { await monitor.refresh() }
         await endpoint.gate.waitUntilEntered()
         var selection: Task<Void, Never>?
@@ -68,8 +68,8 @@ struct MonitorRefreshTests {
 
     @Test("a filter change during a Logs refresh loads the selected host")
     func logsKeepLatestHost() async {
-        let endpoint = RefreshURLProtocol.endpoint()
-        let monitor = LogMonitor(client: LokiClient(baseURL: endpoint.url, session: endpoint.session))
+        let endpoint = FakeMonitoring()
+        let monitor = LogMonitor(provider: endpoint)
         let first = Task { await monitor.refresh() }
         await endpoint.gate.waitUntilEntered()
         monitor.selectedHost = "new-host"
@@ -78,10 +78,8 @@ struct MonitorRefreshTests {
         await first.value
         await second.value
 
-        let query = endpoint.requests().last { $0.path.contains("query_range") }
-        let selector = query.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }?
-            .queryItems?.first { $0.name == "query" }?.value
-        #expect(selector?.contains("new-host") == true)
+        let host = await endpoint.lastHost
+        #expect(host == "new-host")
         #expect(monitor.failure == nil)
     }
 
@@ -106,58 +104,22 @@ struct MonitorRefreshTests {
     }
 }
 
-final class RefreshURLProtocol: URLProtocol, @unchecked Sendable {
-    struct Endpoint {
-        let url: URL
-        let session: URLSession
-        let gate: RequestGate
+private actor FakeMonitoring: HealthProviding, LogsProviding {
+    let gate = RequestGate()
+    private(set) var lastHost: String?
 
-        func requests() -> [URL] {
-            RefreshURLProtocol.lock.withLock { RefreshURLProtocol.recorded[url.host!] ?? [] }
-        }
+    func dashboard(_ window: MetricWindow) async throws -> HealthDashboard {
+        await gate.wait()
+        return try await DemoMonitoring().dashboard(window)
     }
 
-    private static let lock = NSLock()
-    nonisolated(unsafe) private static var gates: [String: RequestGate] = [:]
-    nonisolated(unsafe) private static var recorded: [String: [URL]] = [:]
-
-    static func endpoint() -> Endpoint {
-        let host = "refresh-\(UUID().uuidString.lowercased()).test"
-        let gate = RequestGate()
-        lock.withLock { gates[host] = gate }
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [RefreshURLProtocol.self]
-        return Endpoint(
-            url: URL(string: "http://\(host)")!,
-            session: URLSession(configuration: configuration),
-            gate: gate
-        )
+    func logs(_ filters: LogFilters, seconds: Int) async throws -> LogSnapshot {
+        await gate.wait()
+        lastHost = filters.host
+        return try await DemoMonitoring().logs(filters, seconds: seconds)
     }
 
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-    override func stopLoading() {}
-
-    override func startLoading() {
-        let url = request.url!
-        let gate = Self.lock.withLock {
-            Self.recorded[url.host!, default: []].append(url)
-            return Self.gates[url.host!]
-        }
-        Task { @Sendable [self, gate, url] in
-            await gate?.wait()
-            let body: String
-            if url.path.contains("/label/") {
-                body = #"{"status":"success","data":[]}"#
-            } else if url.path.contains("/loki/") {
-                body = #"{"status":"success","data":{"resultType":"streams","result":[]}}"#
-            } else {
-                body = #"{"status":"success","data":{"resultType":"matrix","result":[]}}"#
-            }
-            let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
-            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-            client?.urlProtocol(self, didLoad: Data(body.utf8))
-            client?.urlProtocolDidFinishLoading(self)
-        }
+    nonisolated func live(_ filters: LogFilters) -> AsyncThrowingStream<LokiLogEntry, Error> {
+        DemoMonitoring().live(filters)
     }
 }

@@ -1,6 +1,7 @@
 import Foundation
 import Testing
-@testable import HomelabCore
+import HomelabCore
+@testable import HomelabMenuBarCore
 
 @Suite("Prometheus decoding")
 struct PrometheusDecodingTests {
@@ -18,7 +19,7 @@ struct PrometheusDecodingTests {
 
     @Test("decodes a vector, including the string-encoded value")
     func decodesVector() async throws {
-        let samples = try await client(responding: Samples.gatusResults)
+        let samples = try await client(responding: HealthSamples.gatusResults)
             .instantQuery("gatus_results_endpoint_success")
 
         #expect(samples.count == 3)
@@ -29,8 +30,8 @@ struct PrometheusDecodingTests {
 
     @Test("reports a rejected query rather than returning nothing")
     func reportsQueryError() async {
-        await #expect(throws: PrometheusFailure.self) {
-            try await client(responding: Samples.prometheusError).instantQuery("nonsense{")
+        await #expect(throws: HealthFailure.self) {
+            try await client(responding: HealthSamples.prometheusError).instantQuery("nonsense{")
         }
     }
 
@@ -91,7 +92,7 @@ struct HealthSnapshotTests {
           {"metric":{"__name__":"up","job":"gatus","name":"target-label"},"value":[1720000000,"0"]}
         ]}}
         """)
-        let monitor = HealthMonitor(client: PrometheusClient(baseURL: stub.url, session: stub.session))
+        let monitor = HealthMonitor(provider: DesktopHealth(client: PrometheusClient(baseURL: stub.url, session: stub.session)))
         await monitor.refresh()
 
         #expect(monitor.failure == nil)
@@ -102,15 +103,15 @@ struct HealthSnapshotTests {
 
     @Test("reports missing targets separately from a successful scrape without service results")
     func diagnosesEmptyServiceResults() {
-        #expect(HealthMonitor.serviceReadIssue(from: []) == .targetMissing)
+        #expect(DesktopHealth.serviceReadIssue(from: []) == .targetMissing)
         let scrape = PrometheusSample(labels: ["__name__": "up", "job": "gatus"], value: 1)
-        #expect(HealthMonitor.serviceReadIssue(from: [scrape]) == .noEndpointReadings)
+        #expect(DesktopHealth.serviceReadIssue(from: [scrape]) == .noEndpointReadings)
         #expect(HealthQuery.serviceReadings == #"gatus_results_endpoint_success or up{job="gatus"}"#)
     }
 
     @Test("combines three separate queries into one row per host")
     func combinesHostMetrics() {
-        let hosts = HealthMonitor.combine(
+        let hosts = DesktopHealth.combine(
             load: [
                 PrometheusSample(labels: ["host": "Media"], value: 1.5),
                 PrometheusSample(labels: ["host": "Docker"], value: 0.2),
@@ -132,7 +133,7 @@ struct HealthSnapshotTests {
     func ignoresUnlabelledSamples() {
         // `host` is the only label that identifies a host. A series without
         // one cannot be attributed, and `instance` is not a substitute.
-        let hosts = HealthMonitor.combine(
+        let hosts = DesktopHealth.combine(
             load: [PrometheusSample(labels: ["instance": "192.168.0.201:12345"], value: 9)],
             memory: [],
             disk: []
@@ -143,7 +144,7 @@ struct HealthSnapshotTests {
 
     @Test("treats NaN as missing rather than as a reading of zero")
     func ignoresNaN() {
-        let hosts = HealthMonitor.combine(
+        let hosts = DesktopHealth.combine(
             load: [PrometheusSample(labels: ["host": "Media"], value: .nan)],
             memory: [PrometheusSample(labels: ["host": "Media"], value: 0.5)],
             disk: []
@@ -152,31 +153,6 @@ struct HealthSnapshotTests {
         #expect(hosts.count == 1)
         #expect(hosts[0].load1 == nil)
         #expect(hosts[0].memoryUsedFraction == 0.5)
-    }
-}
-
-@Suite("Loki logs")
-struct LokiTests {
-    @Test("decodes streams into chronological log entries")
-    func decodesStreams() throws {
-        let entries = try LokiClient.decodeEntries(from: Data(Samples.lokiQuery.utf8))
-
-        #expect(entries.map(\.line) == ["started", "warning", "ready"])
-        #expect(entries.map(\.container) == ["api", "worker", "api"])
-        #expect(entries.map(\.host) == ["Docker", "Media", "Docker"])
-    }
-
-    @Test("builds a label selector from host and container")
-    func buildsSelector() {
-        #expect(LokiClient.selector(host: "Docker", container: "api") == "{host=\"Docker\", container=\"api\"}")
-        #expect(LokiClient.selector(host: nil, container: nil) == "{container=~\".+\"}")
-    }
-
-    @Test("decodes label values")
-    func decodesLabelValues() throws {
-        let values = try LokiClient.decodeLabelValues(from: Data(Samples.lokiLabelValues.utf8))
-
-        #expect(values == ["Docker", "Media"])
     }
 }
 
@@ -251,4 +227,151 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
         client?.urlProtocol(self, didLoad: Data(response.body.utf8))
         client?.urlProtocolDidFinishLoading(self)
     }
+}
+@Suite("Prometheus range queries")
+struct PrometheusRangeTests {
+    private func client(responding body: String, status: Int = 200) -> PrometheusClient {
+        let stub = StubURLProtocol.stub(body: body, status: status)
+        return PrometheusClient(baseURL: stub.url, session: stub.session)
+    }
+
+    @Test("decodes a matrix into one series per label set")
+    func decodesMatrix() async throws {
+        let series = try await client(responding: HealthSamples.nodeLoadMatrix)
+            .rangeQuery("node_load1", window: .hour)
+
+        #expect(series.count == 2)
+        #expect(series[0].host == "Media")
+        #expect(series[1].host == "Docker")
+    }
+
+    @Test("treats a NaN mid-line as a gap, not as a reading of zero")
+    func dropsNaNPoints() async throws {
+        let series = try await client(responding: HealthSamples.nodeLoadMatrix)
+            .rangeQuery("node_load1", window: .hour)
+
+        // Four samples arrive, one of them "NaN". A zero there would draw as a
+        // cliff on the chart and read as a real measurement.
+        #expect(series[0].points.count == 3)
+        #expect(series[0].points.map(\.value) == [0.4, 1.2, 0.8])
+        #expect(series[0].latest == 0.8)
+        #expect(series[0].peak == 1.2)
+    }
+
+    @Test("the last point is what a tile shows")
+    func exposesSummaries() async throws {
+        let series = try await client(responding: HealthSamples.nodeLoadMatrix)
+            .rangeQuery("node_load1", window: .hour)
+
+        #expect(series[1].latest == 3.5)
+        #expect(series[1].mean == 3.0)
+        // First 2.5, last 3.5 — up 40% across the window.
+        let trend = try #require(series[1].trend)
+        #expect(abs(trend - 0.4) < 0.0001)
+    }
+
+    @Test("a rejected range query fails like any other query")
+    func reportsQueryError() async {
+        await #expect(throws: HealthFailure.self) {
+            try await client(responding: HealthSamples.prometheusError)
+                .rangeQuery("nonsense{", window: .hour)
+        }
+    }
+
+    @Test("an instant query still decodes a vector after the shared refactor")
+    func vectorStillDecodes() async throws {
+        let samples = try await client(responding: HealthSamples.gatusResults)
+            .instantQuery(HealthQuery.serviceSuccess)
+
+        #expect(samples.count == 3)
+        #expect(samples[1].value == 0)
+    }
+}
+
+extension HealthSnapshotTests {
+    @Test("maps Gatus labels onto the Host Label, never instance")
+    func mapsGatusGroups() {
+        let services = DesktopHealth.services(from: [
+            PrometheusSample(labels: ["name": "plex", "group": "Media"], value: 1),
+            PrometheusSample(labels: ["name": "sonarr", "group": "Media"], value: 0),
+            // No `name` label: not a service, so not a row.
+            PrometheusSample(labels: ["group": "Media"], value: 1),
+        ])
+
+        #expect(services.map(\.name) == ["plex", "sonarr"])
+        #expect(services[0].host == "Media")
+        #expect(services[1].isUp == false)
+    }
+}
+
+
+private enum HealthSamples {
+    static let gatusResults = """
+    {
+      "status": "success",
+      "data": {
+        "resultType": "vector",
+        "result": [
+          {
+            "metric": {
+              "__name__": "gatus_results_endpoint_success",
+              "key": "media_plex",
+              "group": "Media",
+              "name": "plex"
+            },
+            "value": [1757779200, "1"]
+          },
+          {
+            "metric": {
+              "__name__": "gatus_results_endpoint_success",
+              "key": "media_sonarr",
+              "group": "Media",
+              "name": "sonarr"
+            },
+            "value": [1757779200, "0"]
+          },
+          {
+            "metric": {
+              "__name__": "gatus_results_endpoint_success",
+              "key": "monitoring_grafana",
+              "group": "Monitoring",
+              "name": "grafana"
+            },
+            "value": [1757779200, "1"]
+          }
+        ]
+      }
+    }
+    """
+
+    static let prometheusError = """
+    { "status": "error", "errorType": "bad_data", "error": "parse error at char 1" }
+    """
+
+    static let nodeLoadMatrix = """
+    {
+      "status": "success",
+      "data": {
+        "resultType": "matrix",
+        "result": [
+          {
+            "metric": { "__name__": "node_load1", "host": "Media", "instance": "192.168.0.201:12345" },
+            "values": [
+              [1757779200, "0.4"],
+              [1757779260, "NaN"],
+              [1757779320, "1.2"],
+              [1757779380, "0.8"]
+            ]
+          },
+          {
+            "metric": { "__name__": "node_load1", "host": "Docker" },
+            "values": [
+              [1757779200, "2.5"],
+              [1757779320, "3.5"]
+            ]
+          }
+        ]
+      }
+    }
+    """
 }

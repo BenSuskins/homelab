@@ -69,13 +69,10 @@ enum WidgetData {
     }
 
     static func fetchHealth() async -> HealthSnapshot? {
-        let client = PrometheusClient()
-        guard let samples = try? await client.instantQuery(HealthQuery.serviceSuccess),
-              !samples.isEmpty else { return nil }
-
-        let services = HealthMonitor.services(from: samples)
-        guard !services.isEmpty else { return nil }
-        return HealthSnapshot(services: services, hosts: [], lastRefreshedAt: Date())
+        guard let backend = await Backend.current(),
+              let snapshot = try? await backend.services(),
+              !snapshot.services.isEmpty else { return nil }
+        return snapshot
     }
 }
 

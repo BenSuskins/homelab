@@ -3,6 +3,7 @@ package qbittorrent
 import (
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -10,7 +11,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/BenSuskins/homelab/apps/homelab-server/internal/upstream"
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
 )
 
@@ -25,103 +25,142 @@ func Definition() addon.Definition {
 	}
 }
 
+type client struct{ addon.Connection }
+
 func operations(connection addon.Connection) []addon.Operation {
-	var routes []addon.Operation
-	for _, path := range []string{
-		"torrents/info", "transfer/speedLimitsMode", "transfer/downloadLimit", "transfer/uploadLimit",
-		"transfer/setSpeedLimitsMode", "transfer/setDownloadLimit", "transfer/setUploadLimit",
-		"torrents/pause", "torrents/resume", "torrents/recheck", "torrents/reannounce", "torrents/delete",
-	} {
-		method := "POST"
-		switch path {
-		case "torrents/info", "transfer/speedLimitsMode", "transfer/downloadLimit", "transfer/uploadLimit":
-			method = "GET"
+	provider := client{connection}
+	return []addon.Operation{
+		{Pattern: "GET /v1/addons/qbittorrent/queue", Audience: addon.Members, Handle: provider.queue},
+		{Pattern: "GET /v1/addons/qbittorrent/limits", Audience: addon.Members, Handle: provider.limits},
+		{Pattern: "POST /v1/addons/qbittorrent/commands", Audience: addon.Members, Handle: provider.command},
+	}
+}
+
+var errModeChanged = errors.New("speed profile changed")
+var errInput = errors.New("invalid queue command")
+var errUpstream = errors.New("qBittorrent unavailable")
+
+func (provider client) call(ctx context.Context, path string, fields url.Values) ([]byte, error) {
+	method := http.MethodGet
+	if fields != nil {
+		method = http.MethodPost
+	}
+	request, err := http.NewRequestWithContext(
+		ctx,
+		method,
+		provider.Origin+"/api/v2/"+path,
+		strings.NewReader(fields.Encode()),
+	)
+	if err != nil {
+		return nil, err
+	}
+	request.Header.Set("Origin", provider.Origin)
+	request.Header.Set("X-API-Key", provider.Secret)
+	if fields != nil {
+		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	result, err := provider.Transport.RoundTrip(request)
+	if err != nil {
+		return nil, err
+	}
+	defer result.Body.Close()
+	if result.StatusCode != http.StatusOK || strings.HasPrefix(result.Header.Get("Content-Type"), "text/html") {
+		return nil, errUpstream
+	}
+	return io.ReadAll(io.LimitReader(result.Body, 16<<20))
+}
+
+type command struct {
+	Action string `json:"action"`
+	ID     string `json:"id"`
+	Turtle *bool  `json:"turtle"`
+	KiB    *int   `json:"kib"`
+}
+
+func (provider client) command(response http.ResponseWriter, request *http.Request) {
+	var input command
+	decoder := json.NewDecoder(request.Body)
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&input) != nil || decoder.Decode(new(any)) != io.EOF {
+		response.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	err := provider.execute(request.Context(), input)
+	switch err {
+	case nil:
+		response.WriteHeader(http.StatusNoContent)
+	case errModeChanged:
+		response.WriteHeader(http.StatusConflict)
+	case errInput:
+		response.WriteHeader(http.StatusBadRequest)
+	default:
+		response.WriteHeader(http.StatusBadGateway)
+	}
+}
+
+func (provider client) execute(ctx context.Context, input command) error {
+	switch input.Action {
+	case "setMode", "download", "upload":
+		if input.ID != "" || input.Turtle == nil {
+			return errInput
 		}
-		routes = append(
-			routes,
-			addon.Operation{
-				Pattern:  method + " /v1/addons/qbittorrent/api/v2/" + path,
-				Audience: addon.Members,
-				Handle:   endpoint(connection, path),
+		return provider.setLimit(ctx, input)
+	case "pauseAll", "resumeAll":
+		if input.ID != "" {
+			return errInput
+		}
+		return provider.changeQueue(ctx, strings.TrimSuffix(input.Action, "All"), "all")
+	}
+	if len(input.ID) != 40 && len(input.ID) != 64 {
+		return errInput
+	}
+	if _, err := hex.DecodeString(input.ID); err != nil {
+		return errInput
+	}
+	switch input.Action {
+	case "pause", "resume":
+		return provider.changeQueue(ctx, input.Action, input.ID)
+	case "remove", "deleteFiles":
+		_, err := provider.call(
+			ctx,
+			"torrents/delete",
+			url.Values{
+				"hashes":      {input.ID},
+				"deleteFiles": {strconv.FormatBool(input.Action == "deleteFiles")},
 			},
 		)
-	}
-	return routes
-}
-
-func endpoint(connection addon.Connection, operation string) http.HandlerFunc {
-	return func(response http.ResponseWriter, request *http.Request) {
-		headers := make(http.Header)
-		headers.Set("X-API-Key", connection.Secret)
-		headers.Set("Origin", connection.Origin)
-		headers.Set("Content-Type", "application/x-www-form-urlencoded")
-		outbound := upstream.Request{Origin: connection.Origin, Headers: headers, Path: "/api/v2/" + operation}
-		if request.Method == "POST" {
-			request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			if request.ParseForm() != nil || !validForm(operation, request.PostForm) {
-				response.WriteHeader(400)
-				return
-			}
-			outbound.Body = request.PostForm.Encode()
+		return err
+	case "retry":
+		items, err := provider.torrents(ctx)
+		if err != nil {
+			return err
 		}
-		if operation == "torrents/pause" || operation == "torrents/resume" {
-			major, err := version(request.Context(), connection, headers)
-			if err != nil {
-				response.WriteHeader(502)
-				return
-			}
-			if major >= 5 {
-				outbound.Path = map[string]string{"torrents/pause": "/api/v2/torrents/stop", "torrents/resume": "/api/v2/torrents/start"}[operation]
+		for _, item := range items {
+			if item.Hash == input.ID {
+				return provider.retry(ctx, item)
 			}
 		}
-		outbound.Send(response, request, connection.Transport)
 	}
+	return errInput
 }
 
-func validForm(operation string, form url.Values) bool {
-	for _, values := range form {
-		if len(values) != 1 {
-			return false
-		}
-	}
-	switch operation {
-	case "transfer/setSpeedLimitsMode":
-		return len(form) == 1 && (form.Get("mode") == "0" || form.Get("mode") == "1")
-	case "transfer/setDownloadLimit", "transfer/setUploadLimit":
-		_, err := strconv.ParseUint(form.Get("limit"), 10, 31)
-		return len(form) == 1 && err == nil
-	}
-	hash := form.Get("hashes")
-	if hash == "all" {
-		return len(form) == 1 && (operation == "torrents/pause" || operation == "torrents/resume")
-	}
-	if _, err := hex.DecodeString(hash); err != nil || len(hash) != 40 && len(hash) != 64 {
-		return false
-	}
-	if operation == "torrents/delete" {
-		return len(form) == 2 && (form.Get("deleteFiles") == "true" || form.Get("deleteFiles") == "false")
-	}
-	return len(form) == 1
-}
-
-func version(ctx context.Context, connection addon.Connection, headers http.Header) (int, error) {
-	request, err := http.NewRequestWithContext(ctx, "GET", connection.Origin+"/api/v2/app/version", nil)
+func (provider client) changeQueue(ctx context.Context, operation, hash string) error {
+	data, err := provider.call(ctx, "app/version", nil)
 	if err != nil {
-		return 0, err
-	}
-	request.Header = headers.Clone()
-	response, err := connection.Transport.RoundTrip(request)
-	if err != nil {
-		return 0, err
-	}
-	defer response.Body.Close()
-	if response.StatusCode != 200 {
-		return 0, errors.New("version unavailable")
-	}
-	data, err := io.ReadAll(io.LimitReader(response.Body, 64))
-	if err != nil {
-		return 0, err
+		return err
 	}
 	major, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimSpace(string(data)), "v"), ".")
-	return strconv.Atoi(major)
+	version, err := strconv.Atoi(major)
+	if err != nil {
+		return errUpstream
+	}
+	if version >= 5 {
+		if operation == "pause" {
+			operation = "stop"
+		} else {
+			operation = "start"
+		}
+	}
+	_, err = provider.call(ctx, "torrents/"+operation, url.Values{"hashes": {hash}})
+	return err
 }

@@ -1,6 +1,15 @@
 import Foundation
 import Observation
 
+public struct LogFilters: Equatable, Sendable {
+    let host, container: String?
+}
+
+public protocol LogsProviding: Sendable {
+    func logs(_ filters: LogFilters, seconds: Int) async throws -> LogSnapshot
+    func live(_ filters: LogFilters) -> AsyncThrowingStream<LokiLogEntry, Error>
+}
+
 public struct LogSnapshot: Sendable, Equatable {
     public let entries: [LokiLogEntry]
     public let hosts: [String]
@@ -30,7 +39,7 @@ public final class LogMonitor {
     public private(set) var snapshot = LogSnapshot()
     public private(set) var isRefreshing = false
     public private(set) var isTailing = false
-    public private(set) var failure: LokiFailure?
+    public private(set) var failure: LogFailure?
 
     public var selectedHost: String?
     public var selectedContainer: String?
@@ -43,11 +52,11 @@ public final class LogMonitor {
     public var search: String = ""
 
     private var refreshTask: Task<Void, Never>?
-    private let client: LokiClient
+    private let provider: (any LogsProviding)?
     private var tailTask: Task<Void, Never>?
 
-    public init(client: LokiClient = LokiClient()) {
-        self.client = client
+    public init(provider: (any LogsProviding)? = nil) {
+        self.provider = provider
     }
 
     public var isOffTailnet: Bool {
@@ -55,8 +64,8 @@ public final class LogMonitor {
         return false
     }
 
-    public var query: LokiClient.Query {
-        LokiClient.selector(host: selectedHost, container: selectedContainer)
+    public var query: LogFilters {
+        LogFilters(host: selectedHost, container: selectedContainer)
     }
 
     /// Newest first: a log you opened on a phone is a log you are reading
@@ -116,26 +125,13 @@ public final class LogMonitor {
         while true {
             let query = self.query
             let range = self.range
-            let end = Date()
-            let start = end.addingTimeInterval(-range)
+            guard let provider else { return }
             do {
-                async let hosts = client.labelValues("host", start: start, end: end)
-                async let containers = client.labelValues("container", start: start, end: end)
-                let entries = try await client.queryRange(
-                    query, start: start, end: end, limit: Self.lineLimit
-                )
-                let fetchedHosts = (try? await hosts) ?? snapshot.hosts
-                let fetchedContainers = (try? await containers) ?? snapshot.containers
+                let updated = try await provider.logs(query, seconds: Int(range))
                 guard query == self.query, range == self.range else { continue }
-
-                snapshot = LogSnapshot(
-                    entries: entries,
-                    hosts: fetchedHosts,
-                    containers: fetchedContainers,
-                    lastRefreshedAt: Date()
-                )
+                snapshot = updated
                 failure = nil
-            } catch let error as LokiFailure {
+            } catch let error as LogFailure {
                 guard query == self.query, range == self.range else { continue }
                 failure = error
             } catch {
@@ -162,19 +158,16 @@ public final class LogMonitor {
 
     private func startTail() {
         stopTail()
+        guard let provider else { return }
         isTailing = true
-        let client = self.client
         let query = self.query
-        // From now, not from the start of the window: the window is already on
-        // screen, and replaying it would double every line in the list.
-        let start = Date()
         tailTask = Task { [weak self] in
             do {
-                for try await entry in client.tail(query, start: start) {
+                for try await entry in provider.live(query) {
                     guard !Task.isCancelled else { return }
                     self?.append(entry)
                 }
-            } catch let error as LokiFailure {
+            } catch let error as LogFailure {
                 self?.recordTailFailure(error)
             } catch {
                 self?.recordTailFailure(.unreachable(String(describing: error)))
@@ -196,7 +189,7 @@ public final class LogMonitor {
         )
     }
 
-    private func recordTailFailure(_ error: LokiFailure) {
+    private func recordTailFailure(_ error: LogFailure) {
         failure = error
     }
 

@@ -30,44 +30,39 @@ public actor DemoGitHubTransport: GitHubTransport {
     }
 }
 
-public struct DemoPrometheusTransport: PrometheusHTTPTransport {
-    public init() {}
-    public func data(from url: URL) async throws -> (Data, URLResponse) {
-        let now = Int(Date().timeIntervalSince1970)
-        let json: String
-        if url.path.hasSuffix("query_range") {
-            json = "{\"status\":\"success\",\"data\":{\"resultType\":\"matrix\",\"result\":[{\"metric\":{\"host\":\"Media\"},\"values\":[[\(now - 3600),\"0.3\"],[\(now),\"0.5\"]]},{\"metric\":{\"host\":\"Docker\"},\"values\":[[\(now - 3600),\"0.2\"],[\(now),\"0.4\"]]}]}}"
-        } else {
-            json = "{\"status\":\"success\",\"data\":{\"resultType\":\"vector\",\"result\":[{\"metric\":{\"name\":\"plex\",\"group\":\"Media\"},\"value\":[\(now),\"1\"]},{\"metric\":{\"name\":\"grafana\",\"group\":\"Docker\"},\"value\":[\(now),\"1\"]}]}}"
+struct DemoMonitoring: HealthProviding, LogsProviding {
+    func dashboard(_ window: MetricWindow) async throws -> HealthDashboard {
+        let now = Date()
+        let lines = ["Media", "Docker"].map { host in
+            MetricSeries(labels: ["host": host], points: [
+                .init(date: now.addingTimeInterval(-3600), value: 0.3), .init(date: now, value: 0.5)
+            ])
         }
-        return (Data(json.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        let history = HealthHistory(window: window, cpu: lines, memory: lines, disk: lines, load: lines,
+                                    servicesDown: lines[0].points, lastRefreshedAt: now)
+        let services = [ServiceHealth(name: "plex", host: "Media", isUp: true),
+                        ServiceHealth(name: "grafana", host: "Docker", isUp: true)]
+        return HealthDashboard(snapshot: HealthSnapshot(services: services, hosts: history.currentHosts,
+                                                        lastRefreshedAt: now), history: history)
     }
-}
 
-public struct DemoLokiTransport: LokiHTTPTransport {
-    public init() {}
-    public func data(from url: URL) async throws -> (Data, URLResponse) {
-        let json: String
-        if url.path.contains("/label/") {
-            json = url.path.contains("container") ? "{\"status\":\"success\",\"data\":[\"plex\",\"grafana\"]}" : "{\"status\":\"success\",\"data\":[\"Media\",\"Docker\"]}"
-        } else {
-            let stamp = Int64(Date().timeIntervalSince1970 * 1_000_000_000)
-            json = "{\"status\":\"success\",\"data\":{\"resultType\":\"streams\",\"result\":[{\"stream\":{\"host\":\"Media\",\"container\":\"plex\"},\"values\":[[\"\(stamp)\",\"level=info msg=Ready\"]]}]}}"
-        }
-        return (Data(json.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+    func logs(_ filters: LogFilters, seconds: Int) async throws -> LogSnapshot {
+        let entry = LokiLogEntry(timestamp: Date(), labels: ["host": "Media", "container": "plex"], line: "level=info msg=Ready")
+        return LogSnapshot(entries: [entry], hosts: ["Media", "Docker"], containers: ["plex", "grafana"], lastRefreshedAt: Date())
     }
-    public func tail(from url: URL) -> AsyncThrowingStream<Data, Error> {
+
+    func live(_ filters: LogFilters) -> AsyncThrowingStream<LokiLogEntry, Error> {
         AsyncThrowingStream { $0.finish() }
     }
 }
 
-public struct DemoSeerrTransport: SeerrHTTPTransport {
+public struct DemoMediaTransport: ServerTransport {
     public init() {}
-    public func send(_ request: URLRequest) async throws -> SeerrHTTPResponse {
+    public func send(_ request: URLRequest) async throws -> ServerResponse {
         let path = request.url?.path ?? ""
         let json: String
-        if path.hasSuffix("auth/me") { json = "{\"id\":1}" }
-        else if path.hasSuffix("request") { json = "{\"results\":[{\"id\":1,\"status\":2,\"media\":{\"tmdbId\":1,\"mediaType\":\"movie\",\"title\":\"Example film\",\"status\":3}}]}" }
+        if path.hasSuffix("auth/me") { json = "{\"id\":1,\"canDeleteMediaFiles\":false,\"canManageRequests\":false,\"canRequestAdvanced\":false}" }
+        else if path.hasSuffix("request") { json = "{\"viewer\":{\"id\":1,\"canDeleteMediaFiles\":false,\"canManageRequests\":false,\"canRequestAdvanced\":false},\"nextOffset\":1,\"hasMore\":false,\"results\":[{\"id\":1,\"status\":2,\"category\":\"processing\",\"media\":{\"tmdbId\":1,\"mediaType\":\"movie\",\"title\":\"Example film\",\"status\":3}}]}" }
         else if path.hasSuffix("discover/movies") {
             json = #"{"results":[{"id":1,"title":"Example film","releaseDate":"2025-04-12"},{"id":2,"title":"Night Train","releaseDate":"2024-08-19"}]}"#
         } else if path.hasSuffix("discover/tv") {
@@ -94,6 +89,6 @@ public struct DemoSeerrTransport: SeerrHTTPTransport {
         }
         else if path.hasSuffix("search") { json = "{\"results\":[{\"id\":1,\"mediaType\":\"movie\",\"title\":\"Example film\",\"overview\":\"A sample title.\"}]}" }
         else { json = "{\"id\":1,\"title\":\"Example film\",\"overview\":\"A sample title.\"}" }
-        return SeerrHTTPResponse(statusCode: 200, headers: [:], data: Data(json.utf8))
+        return ServerResponse(statusCode: 200, headers: [:], data: Data(json.utf8))
     }
 }

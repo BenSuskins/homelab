@@ -175,5 +175,16 @@ and encrypted file storage through separate interfaces. The manifest carries
 navigation, placements and public addon settings. GitHub produces native
 run and PR summaries. Plex selects the configured library and builds arrivals
 and watch history. Prometheus and Loki generate queries from metric IDs and
-filters. Swift still decodes monitoring, Seerr and download responses and
-renders the native screens. GitHub recovery uses the device's own grant.
+filters. The server builds dashboards, streams log entries, calculates
+transfer progress and applies queue commands. Swift renders the responses
+and still maps media discovery and detail fields into native views. GitHub
+recovery uses the device's own grant.
+
+### Testing addons
+
+[The addon contract suite](internal/gateway/addons_test.go) runs the same
+requests through the gateway with in-memory providers and over local HTTP.
+Wrap an integration with `addontest.Bind` before mounting routes. Use
+`Switch.Swap` to replace its transport during a test. Each operation keeps
+its starting transport until it completes. A swap that changes route patterns
+or audiences fails. These controls are only wired into tests.

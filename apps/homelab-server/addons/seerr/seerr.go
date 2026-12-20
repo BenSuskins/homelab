@@ -27,7 +27,7 @@ func Definition() addon.Definition {
 }
 
 func operations(connection addon.Connection) []addon.Operation {
-	routes := plex.SignIn(connection, "seerr")
+	routes := append(plex.SignIn(connection, "seerr"), requestRoutes(connection)...)
 	routes = append(
 		routes,
 		addon.Operation{
@@ -37,18 +37,20 @@ func operations(connection addon.Connection) []addon.Operation {
 		},
 	)
 	for _, pattern := range []string{
-		"GET auth/me", "GET search", "GET discover/trending", "GET discover/genreslider/movie", "GET discover/genreslider/tv",
+		"GET search", "GET discover/trending", "GET discover/genreslider/movie", "GET discover/genreslider/tv",
 		"GET discover/movies", "GET discover/tv", "GET discover/movies/upcoming", "GET discover/tv/upcoming",
 		"GET discover/movies/genre/{id}", "GET discover/tv/genre/{id}",
 		"GET movie/{id}", "GET tv/{id}", "GET movie/{id}/recommendations", "GET tv/{id}/recommendations", "GET tv/{id}/season/{season}",
-		"GET request", "GET request/{id}", "GET service/sonarr", "GET service/radarr", "GET service/sonarr/{id}", "GET service/radarr/{id}",
-		"POST auth/plex", "POST auth/logout", "POST request", "PUT request/{id}", "DELETE request/{id}", "DELETE media/{id}", "DELETE media/{id}/file",
+		"GET service/sonarr", "GET service/radarr", "GET service/sonarr/{id}", "GET service/radarr/{id}",
+		"POST auth/plex", "POST auth/logout", "DELETE request/{id}", "DELETE media/{id}", "DELETE media/{id}/file",
 	} {
 		method, path, _ := strings.Cut(pattern, " ")
+		publicPath := strings.Replace(path, "service/radarr", "service/movie", 1)
+		publicPath = strings.Replace(publicPath, "service/sonarr", "service/tv", 1)
 		routes = append(
 			routes,
 			addon.Operation{
-				Pattern:  method + " /v1/addons/seerr/api/v1/" + path,
+				Pattern:  method + " /v1/addons/seerr/" + publicPath,
 				Audience: addon.Members,
 				Handle:   endpoint(connection, path),
 			},
@@ -86,17 +88,11 @@ func endpoint(connection addon.Connection, path string) http.HandlerFunc {
 				"page",
 				"mediaType",
 				"timeWindow",
-				"take",
-				"skip",
-				"filter",
-				"sort",
-				"sortDirection",
-				"requestedBy",
 				"is4k",
 			),
 		}
-		outbound.Headers.Set("Cookie", request.Header.Get("X-Homelab-Seerr"))
-		if request.Method == "POST" || request.Method == "PUT" {
+		outbound.Headers.Set("Cookie", mediaCookie(request))
+		if request.Method == "POST" {
 			payload, err := body(request, path)
 			if err != nil {
 				response.WriteHeader(400)
@@ -115,9 +111,7 @@ func body(request *http.Request, path string) ([]byte, error) {
 		return nil, err
 	}
 	allowed := map[string][]string{
-		"auth/plex":    {"authToken"},
-		"request":      {"mediaType", "mediaId", "profileId", "seasons"},
-		"request/{id}": {"serverId", "profileId", "rootFolder", "languageProfileId", "tags", "seasons"},
+		"auth/plex": {"authToken"},
 	}
 	for key := range fields {
 		if !slices.Contains(allowed[path], key) {
@@ -130,7 +124,19 @@ func body(request *http.Request, path string) ([]byte, error) {
 func sessionCookie(result *http.Response, headers http.Header) {
 	for _, cookie := range result.Cookies() {
 		if cookie.Name == "connect.sid" {
-			headers.Set("X-Homelab-Seerr", cookie.String())
+			headers.Set("X-Homelab-Media", cookie.Value)
 		}
 	}
+}
+
+func mediaCookie(request *http.Request) string {
+	value := request.Header.Get("X-Homelab-Media")
+	if value == "" {
+		return ""
+	}
+	cookie := http.Cookie{Name: "connect.sid", Value: value}
+	if cookie.Valid() != nil {
+		return ""
+	}
+	return cookie.String()
 }

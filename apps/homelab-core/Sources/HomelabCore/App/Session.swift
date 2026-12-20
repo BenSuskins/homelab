@@ -111,7 +111,9 @@ public final class Session {
 
     public func useBackend(_ connection: Backend) {
         backend = connection
-        healthMonitor = HealthMonitor(cache: HealthCache(appGroup: configuration.appGroup ?? ""))
+        healthMonitor = HealthMonitor(provider: connection, cache: HealthCache(appGroup: configuration.appGroup ?? ""))
+        logMonitor.stopTail()
+        logMonitor = LogMonitor(provider: connection)
         let manifest = connection.manifest
         let repository = manifest.repository ?? .homelab
         let client = GitHubClient(transport: connection.github, repository: repository)
@@ -247,8 +249,8 @@ public final class Session {
         isDemo = true
         liveHealthMonitor = healthMonitor
         liveLogMonitor = logMonitor
-        healthMonitor = HealthMonitor(client: PrometheusClient(transport: DemoPrometheusTransport()))
-        logMonitor = LogMonitor(client: LokiClient(transport: DemoLokiTransport()))
+        healthMonitor = HealthMonitor(provider: DemoMonitoring())
+        logMonitor = LogMonitor(provider: DemoMonitoring())
         let client = GitHubClient(transport: DemoGitHubTransport())
         appState = AppState(client: client, cache: SnapshotCache(fileURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)), writeAuthorisation: AlwaysAuthorised())
         phase = .signedIn

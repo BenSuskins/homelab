@@ -1,10 +1,10 @@
 package prometheus
 
 import (
+	"encoding/json"
 	"net/http"
-	"net/url"
+	"time"
 
-	"github.com/BenSuskins/homelab/apps/homelab-server/internal/upstream"
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
 )
 
@@ -27,46 +27,69 @@ var metrics = map[string]string{
 	"load":     "node_load1",
 	"down":     "sum(1 - gatus_results_endpoint_success)",
 	"services": `gatus_results_endpoint_success or up{job="gatus"}`,
-	"success":  "gatus_results_endpoint_success",
 }
+
+type client struct{ addon.Connection }
 
 func operations(connection addon.Connection) []addon.Operation {
+	provider := client{connection}
 	return []addon.Operation{
 		{
-			Pattern:  "GET /v1/addons/prometheus/current",
+			Pattern:  "GET /v1/addons/prometheus/services",
 			Audience: addon.MembersAndWidgets,
-			Handle:   query(connection, false),
+			Handle:   provider.services,
 		},
 		{
-			Pattern:  "GET /v1/addons/prometheus/history",
+			Pattern:  "GET /v1/addons/prometheus/dashboard/{window}",
 			Audience: addon.Members,
-			Handle:   query(connection, true),
+			Handle:   provider.dashboard,
 		},
 	}
 }
 
-func query(connection addon.Connection, history bool) http.HandlerFunc {
-	return func(response http.ResponseWriter, request *http.Request) {
-		metric := request.URL.Query().Get("metric")
-		expression := metrics[metric]
-		outbound := upstream.Request{Origin: connection.Origin, Path: "/api/v1/query", Query: url.Values{}}
-		if history {
-			outbound.Path = "/api/v1/query_range"
-			outbound.Query = upstream.Params(request, "start", "end", "step")
-			interval := map[string]string{"30": "2m", "180": "5m", "720": "15m", "5400": "1h"}[outbound.Query.Get("step")]
-			if interval == "" {
-				response.WriteHeader(400)
-				return
-			}
-			if metric == "cpu" {
-				expression = `1 - avg by (host) (rate(node_cpu_seconds_total{mode="idle"}[` + interval + `]))`
-			}
-		}
-		if expression == "" {
-			response.WriteHeader(400)
-			return
-		}
-		outbound.Query.Set("query", expression)
-		outbound.Send(response, request, connection.Transport)
+type window struct {
+	duration, step int64
+	rate           string
+}
+
+var windows = map[string]window{
+	"hour":     {3600, 30, "2m"},
+	"sixHours": {21600, 180, "5m"},
+	"day":      {86400, 720, "15m"},
+	"week":     {604800, 5400, "1h"},
+}
+
+func (provider client) services(response http.ResponseWriter, request *http.Request) {
+	snapshot, err := provider.snapshot(request.Context(), time.Now().Unix())
+	if err != nil {
+		response.WriteHeader(http.StatusBadGateway)
+		return
 	}
+	response.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(response).Encode(snapshot)
+}
+
+func (provider client) dashboard(response http.ResponseWriter, request *http.Request) {
+	name := request.PathValue("window")
+	selected, ok := windows[name]
+	if !ok {
+		response.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	end := time.Now().Unix()
+	ctx := request.Context()
+	current, err := provider.snapshot(ctx, end)
+	if err != nil {
+		response.WriteHeader(http.StatusBadGateway)
+		return
+	}
+	history, err := provider.history(ctx, selected, end)
+	if err != nil {
+		response.WriteHeader(http.StatusBadGateway)
+		return
+	}
+	history.Window = name
+	current.Hosts = latestHosts(history, end)
+	response.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(response).Encode(map[string]any{"snapshot": current, "history": history})
 }

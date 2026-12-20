@@ -2,66 +2,6 @@ import Foundation
 import Testing
 @testable import HomelabCore
 
-@Suite("Prometheus range queries")
-struct PrometheusRangeTests {
-    private func client(responding body: String, status: Int = 200) -> PrometheusClient {
-        let stub = StubURLProtocol.stub(body: body, status: status)
-        return PrometheusClient(baseURL: stub.url, session: stub.session)
-    }
-
-    @Test("decodes a matrix into one series per label set")
-    func decodesMatrix() async throws {
-        let series = try await client(responding: Samples.nodeLoadMatrix)
-            .rangeQuery("node_load1", window: .hour)
-
-        #expect(series.count == 2)
-        #expect(series[0].host == "Media")
-        #expect(series[1].host == "Docker")
-    }
-
-    @Test("treats a NaN mid-line as a gap, not as a reading of zero")
-    func dropsNaNPoints() async throws {
-        let series = try await client(responding: Samples.nodeLoadMatrix)
-            .rangeQuery("node_load1", window: .hour)
-
-        // Four samples arrive, one of them "NaN". A zero there would draw as a
-        // cliff on the chart and read as a real measurement.
-        #expect(series[0].points.count == 3)
-        #expect(series[0].points.map(\.value) == [0.4, 1.2, 0.8])
-        #expect(series[0].latest == 0.8)
-        #expect(series[0].peak == 1.2)
-    }
-
-    @Test("the last point is what a tile shows")
-    func exposesSummaries() async throws {
-        let series = try await client(responding: Samples.nodeLoadMatrix)
-            .rangeQuery("node_load1", window: .hour)
-
-        #expect(series[1].latest == 3.5)
-        #expect(series[1].mean == 3.0)
-        // First 2.5, last 3.5 — up 40% across the window.
-        let trend = try #require(series[1].trend)
-        #expect(abs(trend - 0.4) < 0.0001)
-    }
-
-    @Test("a rejected range query fails like any other query")
-    func reportsQueryError() async {
-        await #expect(throws: PrometheusFailure.self) {
-            try await client(responding: Samples.prometheusError)
-                .rangeQuery("nonsense{", window: .hour)
-        }
-    }
-
-    @Test("an instant query still decodes a vector after the shared refactor")
-    func vectorStillDecodes() async throws {
-        let samples = try await client(responding: Samples.gatusResults)
-            .instantQuery(HealthQuery.serviceSuccess)
-
-        #expect(samples.count == 3)
-        #expect(samples[1].value == 0)
-    }
-}
-
 @Suite("Metric window")
 struct MetricWindowTests {
     @Test("every window samples a chartable number of points")
@@ -187,19 +127,6 @@ struct HealthAvailabilityTests {
         #expect(snapshot.downServices.map(\.name) == ["sonarr"])
     }
 
-    @Test("maps Gatus labels onto the Host Label, never instance")
-    func mapsGatusGroups() {
-        let services = HealthMonitor.services(from: [
-            PrometheusSample(labels: ["name": "plex", "group": "Media"], value: 1),
-            PrometheusSample(labels: ["name": "sonarr", "group": "Media"], value: 0),
-            // No `name` label: not a service, so not a row.
-            PrometheusSample(labels: ["group": "Media"], value: 1),
-        ])
-
-        #expect(services.map(\.name) == ["plex", "sonarr"])
-        #expect(services[0].host == "Media")
-        #expect(services[1].isUp == false)
-    }
 }
 
 @Suite("Log levels")

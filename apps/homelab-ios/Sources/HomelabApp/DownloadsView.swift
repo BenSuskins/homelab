@@ -5,7 +5,7 @@ struct DownloadsView: View {
     @Environment(MediaStore.self) private var media
     @Environment(\.palette) private var palette
     @Environment(\.scenePhase) private var phase
-    @State private var client: DownloadClient?
+    @State private var client: HomelabDownloads?
     @State private var items: [Torrent] = []
     @State private var busy = false
     @State private var message: String?
@@ -13,21 +13,21 @@ struct DownloadsView: View {
     @State private var removal: Torrent?
     @State private var deletion: Torrent?
     @State private var restored = false
-    @State private var limits: DownloadClient.Limits?
-    @State private var bulk: DownloadClient.QueueAction?
+    @State private var limits: HomelabDownloads.Limits?
+    @State private var bulk: HomelabDownloads.QueueAction?
     @State private var editing: LimitEdit?
 
     private enum Change {
-        case torrent(DownloadClient.Action, Torrent)
-        case queue(DownloadClient.QueueAction)
+        case torrent(HomelabDownloads.Action, Torrent)
+        case queue(HomelabDownloads.QueueAction)
         case turtle(Bool)
         case limit(LimitEdit, Int)
     }
 
     private struct LimitEdit: Identifiable {
         let id = UUID()
-        let direction: DownloadClient.Direction
-        let limits: DownloadClient.Limits
+        let direction: HomelabDownloads.Direction
+        let limits: HomelabDownloads.Limits
     }
 
     var body: some View {
@@ -75,7 +75,7 @@ struct DownloadsView: View {
             if !restored {
                 if let backend = await Backend.current(),
                    backend.manifest.addons.contains(where: { $0.id == "qbittorrent" }) {
-                    client = DownloadClient()
+                    client = HomelabDownloads()
                 }
                 restored = true
             }
@@ -134,7 +134,7 @@ struct DownloadsView: View {
         }
     }
 
-    private func limitButton(_ direction: DownloadClient.Direction, _ limits: DownloadClient.Limits) -> some View {
+    private func limitButton(_ direction: HomelabDownloads.Direction, _ limits: HomelabDownloads.Limits) -> some View {
         Button {
             editing = LimitEdit(direction: direction, limits: limits)
         } label: {
@@ -156,7 +156,7 @@ struct DownloadsView: View {
         @State private var input = ""
 
         private var value: Int? {
-            guard let kib = Int(input), DownloadClient.validLimit(kib) else { return nil }
+            guard let kib = Int(input), kib >= 0, kib <= edit.limits.maximumKiB else { return nil }
             return kib
         }
 
@@ -173,7 +173,7 @@ struct DownloadsView: View {
                     }
                     Text("Applies to the entire server. Enter 0 for unlimited.").font(Typeface.caption)
                     if !input.isEmpty && value == nil {
-                        Text("Enter a whole number from 0 to 2,097,151.").font(Typeface.caption)
+                        Text("Enter a whole number from 0 to \(edit.limits.maximumKiB.formatted()).").font(Typeface.caption)
                     }
                     Spacer()
                 }
@@ -206,8 +206,8 @@ struct DownloadsView: View {
                         Button(item.stopped ? "Resume" : "Pause") {
                             perform(item.stopped ? .resume : .pause, item)
                         }
-                        if item.problem {
-                            Button(item.state == "stalledDL" ? "Retry tracker" : "Recheck files") {
+                        if let retryTitle = item.retryTitle {
+                            Button(retryTitle) {
                                 perform(.retry, item)
                             }
                         }
@@ -218,7 +218,7 @@ struct DownloadsView: View {
                     .accessibilityLabel("Actions for \(item.name)")
                 }
                 ProgressView(value: item.progress)
-                    .tint(item.problem ? palette.warning : palette.inProgress)
+                    .tint(item.retryTitle != nil ? palette.warning : palette.inProgress)
                 Text(item.progress.formatted(.percent) + " · " + item.detail)
                     .font(Typeface.caption).foregroundStyle(palette.textSecondary)
                 if let status = item.libraryStatus(in: media.requestSummaryRequests ?? []) {
@@ -228,17 +228,7 @@ struct DownloadsView: View {
         }
     }
 
-    private func disconnect() async {
-        client = nil
-        limits = nil
-        items = []
-        do {
-            try await media.downloadTokens.clear()
-            message = nil
-        } catch { message = "Could not clear the saved API key." }
-    }
-
-    private func perform(_ action: DownloadClient.Action, _ item: Torrent) {
+    private func perform(_ action: HomelabDownloads.Action, _ item: Torrent) {
         Task { await refresh(action: .torrent(action, item)) }
     }
 
@@ -260,15 +250,14 @@ struct DownloadsView: View {
             items = try await client.list()
             limits = await settings
             message = nil
-        } catch DownloadClient.Failure.modeChanged {
+        } catch HomelabDownloads.Failure.modeChanged {
             limits = try? await client.limits()
             message = "Speed mode changed. Check the current limits and try again."
-        } catch DownloadClient.Failure.unauthorized {
-            await disconnect()
-            message = "The server could not authenticate with qBittorrent."
-        } catch DownloadClient.Failure.forbidden {
+        } catch HomelabDownloads.Failure.unauthorized {
+            message = "Sign in to Homelab again to refresh downloads."
+        } catch HomelabDownloads.Failure.forbidden {
             message = "Access denied. Check your private network connection and qBittorrent permissions."
-        } catch DownloadClient.Failure.route {
+        } catch HomelabDownloads.Failure.route {
             message = "The private qBittorrent API route is unavailable."
         } catch {
             if !Task.isCancelled {

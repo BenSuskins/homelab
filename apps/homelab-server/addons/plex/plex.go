@@ -19,9 +19,18 @@ func Definition() addon.Definition {
 
 func operations(connection addon.Connection) []addon.Operation {
 	routes := SignIn(connection, "plex")
-	return append(routes,
-		addon.Operation{Pattern: "GET /v1/addons/plex/arrivals", Audience: addon.Members, Handle: browse(connection, false)},
-		addon.Operation{Pattern: "GET /v1/addons/plex/watched", Audience: addon.Members, Handle: browse(connection, true)},
+	return append(
+		routes,
+		addon.Operation{
+			Pattern:  "GET /v1/addons/plex/arrivals",
+			Audience: addon.Members,
+			Handle:   browse(connection, false),
+		},
+		addon.Operation{
+			Pattern:  "GET /v1/addons/plex/watched",
+			Audience: addon.Members,
+			Handle:   browse(connection, true),
+		},
 		endpoint(connection, "plex", "GET", connection.Origin, "/library/metadata/{id}/thumb/{timestamp}"),
 	)
 }
@@ -29,18 +38,9 @@ func operations(connection addon.Connection) []addon.Operation {
 func plexHeaders(request *http.Request) http.Header {
 	headers := make(http.Header)
 	headers.Set("Accept", "application/json")
-	for _, name := range []string{"X-Plex-Product", "X-Plex-Client-Identifier"} {
-		headers.Set(name, request.Header.Get(name))
-	}
+	headers.Set("X-Plex-Product", "Homelab iOS")
+	headers.Set("X-Plex-Client-Identifier", request.Header.Get("X-Homelab-Device"))
 	return headers
-}
-
-// Seerr authentication uses Plex PINs independently of library access.
-func SignIn(connection addon.Connection, id string) []addon.Operation {
-	return []addon.Operation{
-		endpoint(connection, id, "POST", "https://plex.tv", "/api/v2/pins"),
-		endpoint(connection, id, "GET", "https://plex.tv", "/api/v2/pins/{id}"),
-	}
 }
 
 func endpoint(connection addon.Connection, id, method, origin, path string) addon.Operation {
@@ -55,7 +55,7 @@ func endpoint(connection addon.Connection, id, method, origin, path string) addo
 					response.WriteHeader(502)
 					return
 				}
-				if err := client.authorize(request.Context(), identifier, request.Header.Get("X-Plex-Token")); err != nil {
+				if err := client.authorize(request.Context(), identifier, request.Header.Get("X-Homelab-Library")); err != nil {
 					response.WriteHeader(403)
 					return
 				}

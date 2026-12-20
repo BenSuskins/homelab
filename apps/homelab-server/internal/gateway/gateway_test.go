@@ -171,7 +171,11 @@ func TestUserMediaAndWidgetIsolation(test *testing.T) {
 			incoming.Header.Get("X-API-Key") != "sensitive-QBITTORRENT_API_KEY" {
 			test.Error("missing API key")
 		}
-		response.WriteHeader(201)
+		if incoming.URL.Path == "/api/v2/torrents/stop" {
+			response.WriteHeader(200)
+			return
+		}
+		io.WriteString(response, `{"id":1,"status":1}`)
 	}))
 	defer svc.Close()
 	for index := range gateway.config.Addons {
@@ -182,8 +186,8 @@ func TestUserMediaAndWidgetIsolation(test *testing.T) {
 	if err != nil {
 		test.Fatal(err)
 	}
-	for path, body := range map[string]string{"seerr/api/v1/request": `{"mediaType":"movie","mediaId":12}`, "qbittorrent/api/v2/torrents/pause": "hashes=all"} {
-		if request(handler, "POST", "/v1/addons/"+path, user, body).Code != 201 {
+	for path, body := range map[string]string{"seerr/request": `{"kind":"movie","id":12}`, "qbittorrent/commands": `{"action":"pauseAll"}`} {
+		if code := request(handler, "POST", "/v1/addons/"+path, user, body).Code; code != 200 && code != 204 {
 			test.Fatal("user blocked", path)
 		}
 		if request(handler, "POST", "/v1/addons/"+path, widget, body).Code != 403 {
@@ -223,11 +227,23 @@ func TestServerBuildsQueriesAndSummaries(test *testing.T) {
 	service := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, incoming *http.Request) {
 		query := incoming.URL.Query()
 		switch incoming.URL.Path {
+		case "/api/v1/query":
+			io.WriteString(response, `{"status":"success","data":{"result":[]}}`)
 		case "/api/v1/query_range":
+			io.WriteString(response, `{"status":"success","data":{"result":[]}}`)
+			if query.Get("step") != "180" || query.Get("query") == "override" {
+				test.Error("unexpected range", query)
+			}
+			if !strings.Contains(query.Get("query"), "node_cpu") {
+				return
+			}
 			if query.Get("query") != `1 - avg by (host) (rate(node_cpu_seconds_total{mode="idle"}[5m]))` {
 				test.Error("unexpected CPU query", query)
 			}
+		case "/loki/api/v1/label/host/values", "/loki/api/v1/label/container/values":
+			io.WriteString(response, `{"status":"success","data":[]}`)
 		case "/loki/api/v1/query_range":
+			io.WriteString(response, `{"status":"success","data":{"result":[]}}`)
 			if query.Get("query") != `{host="lab+one", container="quoted\"name"}` {
 				test.Error("unexpected selector", query)
 			}
@@ -235,7 +251,10 @@ func TestServerBuildsQueriesAndSummaries(test *testing.T) {
 			if query.Get("branch") != "main" || query.Get("per_page") != "5" {
 				test.Error("unexpected workflow filters", query)
 			}
-			io.WriteString(response, `{"workflow_runs":[{"id":3,"status":"in_progress","html_url":"https://example.org","updated_at":"2026-01-01T00:00:00Z"}]}`)
+			io.WriteString(
+				response,
+				`{"workflow_runs":[{"id":3,"status":"in_progress","html_url":"https://example.org","updated_at":"2026-01-01T00:00:00Z"}]}`,
+			)
 		default:
 			test.Errorf("unexpected route %s", incoming.URL)
 		}
@@ -250,8 +269,8 @@ func TestServerBuildsQueriesAndSummaries(test *testing.T) {
 		test.Fatal(err)
 	}
 	for _, route := range []string{
-		"prometheus/history?metric=cpu&step=180&query=override",
-		"loki/query_range?host=lab%2Bone&container=quoted%22name&query=override",
+		"prometheus/dashboard/sixHours?query=override",
+		"loki/logs?seconds=3600&host=lab%2Bone&container=quoted%22name&query=override",
 	} {
 		path := "/v1/addons/" + route
 		if request(handler, "GET", path, user, "").Code != 200 {
@@ -262,7 +281,8 @@ func TestServerBuildsQueriesAndSummaries(test *testing.T) {
 		}
 	}
 	response := request(handler, "GET", "/v1/addons/github/runs/update.yml?limit=5&branch=other", widget, "")
-	if response.Code != 200 || !strings.Contains(response.Body.String(), `"status":"running"`) || !strings.Contains(response.Body.String(), `"finishedAt":null`) {
+	if response.Code != 200 || !strings.Contains(response.Body.String(), `"status":"running"`) ||
+		!strings.Contains(response.Body.String(), `"finishedAt":null`) {
 		test.Error("invalid summary", response.Body.String())
 	}
 }
@@ -271,7 +291,8 @@ func TestExplicitMemberAccess(test *testing.T) {
 	_, data := fixture(test)
 	example := strings.Replace(string(data), "user: household", "allow_authenticated: true", 1)
 	config, err := Load([]byte(example))
-	if err != nil || config.Groups.Role(nil) != access.User || config.Groups.Role([]string{"operators"}) != access.Admin {
+	if err != nil || config.Groups.Role(nil) != access.User ||
+		config.Groups.Role([]string{"operators"}) != access.Admin {
 		test.Fatal("invalid authenticated access", err)
 	}
 	for _, invalid := range []string{`user: "*"`, "allow_authenticated: false", "allow_authenticated: true\n    user: household"} {
