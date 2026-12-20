@@ -130,16 +130,17 @@ public protocol SeerrHTTPTransport: Sendable {
 public struct URLSessionSeerrTransport: SeerrHTTPTransport {
     private let session: URLSession
 
-    public init(session: URLSession? = nil) {
+    public enum Service: String, Sendable { case seerr, plex, qbittorrent }
+    private let service: Service
+
+    public init(service: Service = .seerr, session: URLSession? = nil) {
+        self.service = service
         self.session = session ?? Self.makeSession()
     }
 
     public func send(_ request: URLRequest) async throws -> SeerrHTTPResponse {
 #if os(iOS)
-        let host = request.url?.host
-        let addon = host == SeerrClient.defaultBaseURL.host ? "seerr" :
-            host == DownloadClient.site.host ? "qbittorrent" : "plex"
-        let routed = try await Backend.routed(request, addon: addon)
+        let routed = try await Backend.routed(request, addon: service.rawValue)
         let (data, response) = try await Backend.network.data(for: routed)
 #else
         let (data, response) = try await session.data(for: request)
@@ -360,7 +361,11 @@ public struct SeerrRequest: Decodable, Identifiable, Sendable, Equatable {
 }
 
 public struct SeerrClient: Sendable {
+    #if os(iOS)
+    public static let defaultBaseURL = URL(string: "/")!
+    #else
     public static let defaultBaseURL = URL(string: "https://seerr.suskins.co.uk")!
+    #endif
 
     private let baseURL: URL
     private let transport: any SeerrHTTPTransport

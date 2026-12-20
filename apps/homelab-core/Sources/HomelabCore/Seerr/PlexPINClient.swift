@@ -38,7 +38,7 @@ public struct PlexPINClient: Sendable {
     public let clientIdentifier: String
 
     public init(
-        transport: any SeerrHTTPTransport = URLSessionSeerrTransport(),
+        transport: any SeerrHTTPTransport = URLSessionSeerrTransport(service: .plex),
         baseURL: URL = URL(string: "https://plex.tv")!,
         clientIdentifier: String = UUID().uuidString
     ) {

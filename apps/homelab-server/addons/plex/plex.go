@@ -2,7 +2,6 @@ package plex
 
 import (
 	"net/http"
-	"strings"
 
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/upstream"
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
@@ -20,14 +19,20 @@ func Definition() addon.Definition {
 
 func operations(connection addon.Connection) []addon.Operation {
 	routes := SignIn(connection, "plex")
-	for _, path := range []string{"/api/v2/resources", "/library/sections", "/library/sections/{section}/all", "/library/metadata/{id}", "/library/metadata/{id}/thumb/{timestamp}"} {
-		origin := connection.Origin
-		if path == "/api/v2/resources" {
-			origin = "https://clients.plex.tv"
-		}
-		routes = append(routes, endpoint(connection, "plex", "GET", origin, path))
+	return append(routes,
+		addon.Operation{Pattern: "GET /v1/addons/plex/arrivals", Audience: addon.Members, Handle: browse(connection, false)},
+		addon.Operation{Pattern: "GET /v1/addons/plex/watched", Audience: addon.Members, Handle: browse(connection, true)},
+		endpoint(connection, "plex", "GET", connection.Origin, "/library/metadata/{id}/thumb/{timestamp}"),
+	)
+}
+
+func plexHeaders(request *http.Request) http.Header {
+	headers := make(http.Header)
+	headers.Set("Accept", "application/json")
+	for _, name := range []string{"X-Plex-Product", "X-Plex-Client-Identifier"} {
+		headers.Set(name, request.Header.Get(name))
 	}
-	return routes
+	return headers
 }
 
 // Seerr authentication uses Plex PINs independently of library access.
@@ -42,24 +47,22 @@ func endpoint(connection addon.Connection, id, method, origin, path string) addo
 	return addon.Operation{
 		Pattern: method + " /v1/addons/" + id + path, Audience: addon.Members,
 		Handle: func(response http.ResponseWriter, request *http.Request) {
-			headers := make(http.Header)
-			for name, values := range request.Header {
-				if strings.HasPrefix(strings.ToLower(name), "x-plex-") {
-					headers[name] = values
+			headers := plexHeaders(request)
+			if origin == connection.Origin {
+				client := library{connection, headers}
+				identifier, err := client.connect(request.Context())
+				if err != nil {
+					response.WriteHeader(502)
+					return
+				}
+				if err := client.authorize(request.Context(), identifier, request.Header.Get("X-Plex-Token")); err != nil {
+					response.WriteHeader(403)
+					return
 				}
 			}
 			outbound := upstream.Request{
 				Origin: origin, Path: upstream.NumericPath(request, path), Headers: headers,
-				Query: upstream.Params(
-					request,
-					"strong",
-					"includeHttps",
-					"includeRelay",
-					"includeIPv6",
-					"type",
-					"sort",
-					"includeGuids",
-				),
+				Query: upstream.Params(request, "strong"),
 			}
 			outbound.Send(response, request, connection.Transport)
 		},

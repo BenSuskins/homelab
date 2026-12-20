@@ -68,7 +68,11 @@ public struct PrometheusSample: Sendable, Equatable {
 /// puts its API behind the same problem, so its metrics are read from here
 /// instead.
 public struct PrometheusClient: Sendable {
+    #if os(iOS)
+    public static let defaultBaseURL = URL(string: "/")!
+    #else
     public static let defaultBaseURL = URL(string: "http://192.168.0.203:9090")!
+    #endif
 
     private let baseURL: URL
     private let transport: any PrometheusHTTPTransport

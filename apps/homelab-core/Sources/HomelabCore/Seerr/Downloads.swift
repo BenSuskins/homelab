@@ -53,7 +53,11 @@ public struct Torrent: Decodable, Identifiable, Sendable {
 }
 
 public actor DownloadClient {
+    #if os(iOS)
+    public static let site = URL(string: "/")!
+    #else
     public static let site = URL(string: "https://qbittorrent.suskins.co.uk")!
+    #endif
     public enum Action: Sendable { case pause, resume, retry, remove, deleteFiles }
     public enum Failure: Error { case unauthorized, forbidden, route, invalid, rejected, modeChanged }
 
@@ -87,7 +91,7 @@ public actor DownloadClient {
 
 #if os(iOS)
     public init() {
-        transport = URLSessionSeerrTransport()
+        transport = URLSessionSeerrTransport(service: .qbittorrent)
         key = nil
     }
 #endif
@@ -97,7 +101,7 @@ public actor DownloadClient {
         config.httpCookieStorage = nil
         config.httpShouldSetCookies = false
         config.timeoutIntervalForRequest = 12
-        transport = URLSessionSeerrTransport(session: URLSession(configuration: config, delegate: NoRedirects(), delegateQueue: nil))
+        transport = URLSessionSeerrTransport(service: .qbittorrent, session: URLSession(configuration: config, delegate: NoRedirects(), delegateQueue: nil))
         self.key = key
     }
 

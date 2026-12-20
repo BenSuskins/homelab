@@ -10,7 +10,8 @@ clients. The repository's MIT license applies.
 
 1. Copy `config.example.yml` to `config.yml`. Set `server.url` to the public
    HTTPS origin with no trailing slash or path. Set `auth.issuer` to the
-   Authelia HTTPS origin and choose two distinct group names.
+   Authelia HTTPS origin. Set an admin group and either a member group
+   or `allow_authenticated: true`.
 2. In Authelia register a confidential OIDC client matching `auth.client_id`
    with the authorization code grant, response type `code`, S256 PKCE,
    scopes `openid profile groups offline_access` and refresh token grants, and the exact redirect URI
@@ -56,7 +57,19 @@ Members of either configured group can use monitoring, media and downloads.
 permits them. Only admins can dispatch or cancel workflows and squash merge
 pull requests. Other users cannot sign in. Placement controls visibility only.
 
-With `user: "*"`, every authenticated Authelia account gets normal access.
+To grant all authenticated Authelia accounts normal access, replace
+`user: household` with `allow_authenticated: true`. Use exactly one of these
+settings. For example, the Homelab deployment uses
+
+```yaml
+auth:
+  issuer: https://auth.example.org
+  client_id: homelab
+  groups:
+    allow_authenticated: true
+    admin: suskins_admin
+```
+
 The admin group must still match exactly. The app and its read-only widget
 share a rotating OIDC refresh grant. The first request after an hour
 refreshes the grant and reloads group membership. Temporary provider failures
@@ -75,18 +88,22 @@ Publish Homelab server tests and publishes the backend to GHCR on changes
 to this directory or its publishing workflow on main. It tags the image
 with the commit SHA and `main`. You can also run it manually on main.
 
-Update Homelab runs independently. Ansible resolves the latest published
-`main` tag once and pulls that digest using a temporary read-only credential.
-For the first installation, wait for publication before enabling the Vault
-entries. For server-only changes, run Update Homelab after publication.
-If a commit changes both infrastructure and backend, the concurrent update
-can pick up the previous image. Run Update Homelab again after publication
-to deploy the new one.
+Update Homelab runs independently. Ansible pre-pulls
+`ghcr.io/bensuskins/homelab-server:main` using the Docker host's existing
+registry access. The package must be readable anonymously or the host must
+already have access. The update workflow does not receive a package token.
+
+Publish the first image before deploying. A mixed infrastructure and backend
+change can start Update Homelab before publication finishes. In that case it
+can deploy the previous image or fail on the first installation. Run Update
+Homelab again after publication to pick up the new image. Server-only pushes
+do not run Update Homelab.
+
 The private Traefik route is `https://homelab.suskins.co.uk`. Gatus checks
 `/v1/bootstrap`. No public DNS entry is needed.
 
-Add these four entries to the encrypted Ansible vault before enabling the
-service. Until all four are present, the server and Authelia client are skipped.
+Add these four entries to the encrypted Ansible vault before merging the
+deployment. The service and Authelia client are always registered.
 
 - `HOMELAB_OIDC_SECRET` holds the random client secret.
 - `HOMELAB_OIDC_SECRET_HASH` holds its Authelia-compatible password digest.
@@ -120,7 +137,7 @@ layout:
 ```
 
 The sample configuration lists every built-in placement. Each view declares
-its supported options in `internal/gateway/config.go`. Limits range from 1 to
+its supported options in the corresponding package under `addons/`. Limits range from 1 to
 100. A limit on activity or run history displays a timeline of loaded runs.
 Without it, Home features one workflow and Deployments retains its existing
 cards. The optional refresh interval applies while Home is open, from 10s to
@@ -128,9 +145,19 @@ cards. The optional refresh interval applies while Home is open, from 10s to
 
 ## Adding an addon
 
-Add a reviewed Go definition to `definitions()` in `internal/gateway/config.go`.
-Use `sdk/addon` to declare its ID, environment variable, allowed operations
-and views. For a new tab, give its view a new tab ID and implement
+Add a package under `addons/` and register its definition in
+[`addons/registry.go`](addons/registry.go). Registration order sets the
+default order of views. Declare the ID, views and secret environment variable
+in `addon.Definition`. Use `addon.Service` for a service with an origin or
+decode typed settings with `addon.Decode` as the GitHub addon does.
+
+Each operation declares a Go HTTP method and route, its audience and a
+handler. The handler receives a connection with its own origin, secret and
+HTTP transport. Use `Members` for app operations, `MembersAndWidgets` for
+widget reads and `Administrators` for GitHub writes. An unspecified audience
+denies access. Include only safe metadata in `Integration.Public`.
+
+For a new tab, give its view a new tab ID and implement
 `addon.List`. The client renders title/detail rows in that tab. The
 [custom tab test](internal/gateway/sdk_test.go) demonstrates registration
 and delivery through the real HTTP handler. New bespoke renderers need native
@@ -143,8 +170,10 @@ Run `go run ./cmd/homelab -config config.yml -check` to validate without
 contacting providers. The optional Docker build secret `build_ca` accepts a
 trusted CA bundle for module downloads behind an enterprise proxy.
 
-The HTTP gateway validates each method and route before forwarding to a
-configured origin. It reconstructs the GitHub GraphQL query and write
-payloads. Existing clients decode provider responses. The public bootstrap
-and login routes are under `/v1`. Authenticated clients use `/v1/manifest`,
-`/v1/addons/{id}/...`, `/v1/views/{view}` and `/v1/images/...`.
+The gateway registers routes at startup. The session service uses Authelia
+and encrypted file storage through separate interfaces. The manifest carries
+navigation, placements and public addon settings. GitHub produces native
+run and PR summaries. Plex selects the configured library and builds arrivals
+and watch history. Prometheus and Loki generate queries from metric IDs and
+filters. Swift still decodes monitoring, Seerr and download responses and
+renders the native screens. GitHub recovery uses the device's own grant.

@@ -1,6 +1,6 @@
 import Foundation
 
-struct RecommendationSeed: Hashable, Sendable {
+struct RecommendationSeed: Hashable, Sendable, Decodable {
     let type: SeerrMediaType
     let id: Int
     var key: String { "\(type.rawValue)-\(id)" }

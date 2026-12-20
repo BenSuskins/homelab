@@ -8,7 +8,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
-	"regexp"
+
 	"sync"
 	"time"
 
@@ -112,11 +112,10 @@ func (gateway *server) routes() http.Handler {
 	})
 }
 
-var challengePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
-
 func (gateway *server) login(response http.ResponseWriter, request *http.Request) {
 	challenge := request.URL.Query().Get("challenge")
-	if !challengePattern.MatchString(challenge) {
+	decoded, err := base64.RawURLEncoding.Strict().DecodeString(challenge)
+	if err != nil || len(decoded) != sha256.Size || len(challenge) != 43 {
 		response.WriteHeader(400)
 		return
 	}

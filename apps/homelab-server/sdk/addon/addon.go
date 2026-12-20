@@ -77,6 +77,9 @@ func (registry *Registry) Register(definition Definition) error {
 	if _, ok := registry.entries[definition.ID]; ok || definition.ID == "" || len(definition.Views) == 0 {
 		return fmt.Errorf("invalid or duplicate addon %q", definition.ID)
 	}
+	if definition.Configure == nil {
+		definition.Configure = Service(nil)
+	}
 	definition.Views = slices.Clone(definition.Views)
 	seen := map[string]bool{}
 	for _, view := range definition.Views {

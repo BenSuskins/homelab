@@ -40,9 +40,29 @@ public struct PlexLibraryClient: Sendable {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 5
         configuration.httpShouldSetCookies = false
-        transport = URLSessionSeerrTransport(session: URLSession(configuration: configuration, delegate: NoRedirects(), delegateQueue: nil))
+        transport = URLSessionSeerrTransport(service: .plex, session: URLSession(configuration: configuration, delegate: NoRedirects(), delegateQueue: nil))
     }
 
+    #if os(iOS)
+    public func recent(using token: String) async throws -> [PlexArrival] {
+        struct Library: Decodable {
+            let server: String
+            let items: [PlexArrival.Item]
+        }
+        guard let backend = await Backend.current() else { throw Failure.unavailable }
+        let data = try await fetch(backend.origin.appendingPathComponent("arrivals"), token: token)
+        let library = try JSONDecoder().decode(Library.self, from: data)
+        return library.items.map {
+            PlexArrival(server: library.server, item: $0, connection: backend.origin, serverToken: token)
+        }
+    }
+
+    func watched(using token: String) async throws -> [RecommendationSeed] {
+        guard let backend = await Backend.current() else { throw Failure.unavailable }
+        let data = try await fetch(backend.origin.appendingPathComponent("watched"), token: token)
+        return try JSONDecoder().decode([RecommendationSeed].self, from: data)
+    }
+    #else
     private func servers(using token: String) async throws -> [Resource] {
         let url = URL(string: "https://clients.plex.tv/api/v2/resources?includeHttps=1&includeRelay=1&includeIPv6=1")!
         let data = try await fetch(url, token: token)
@@ -73,6 +93,8 @@ public struct PlexLibraryClient: Sendable {
         return Array(sorted.prefix(24))
     }
 
+    #endif
+
     public func artwork(for arrival: PlexArrival) async throws -> Data? {
         guard let path = arrival.item.grandparentThumb ?? arrival.item.thumb,
               path.hasPrefix("/library/metadata/"),
@@ -80,6 +102,7 @@ public struct PlexLibraryClient: Sendable {
         return try await fetch(url, token: arrival.serverToken)
     }
 
+    #if !os(iOS)
     private func recent(from server: Resource) async -> [PlexArrival]? {
         guard let serverToken = server.accessToken else { return nil }
         for candidate in server.connections.sorted(by: { $0.priority < $1.priority }) {
@@ -162,6 +185,8 @@ public struct PlexLibraryClient: Sendable {
         }
         return readings.sorted { $0.0 > $1.0 }.map(\.1)
     }
+
+    #endif
 
     private func endpoint(_ path: String, on connection: URL, query: [URLQueryItem] = []) -> URL? {
         var url = URLComponents(url: connection, resolvingAgainstBaseURL: false)

@@ -217,3 +217,66 @@ func TestLayoutAndSecrets(test *testing.T) {
 		test.Fatal(err)
 	}
 }
+
+func TestServerBuildsQueriesAndSummaries(test *testing.T) {
+	gateway, _ := fixture(test)
+	service := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, incoming *http.Request) {
+		query := incoming.URL.Query()
+		switch incoming.URL.Path {
+		case "/api/v1/query_range":
+			if query.Get("query") != `1 - avg by (host) (rate(node_cpu_seconds_total{mode="idle"}[5m]))` {
+				test.Error("unexpected CPU query", query)
+			}
+		case "/loki/api/v1/query_range":
+			if query.Get("query") != `{host="lab+one", container="quoted\"name"}` {
+				test.Error("unexpected selector", query)
+			}
+		case "/repos/example/infrastructure/actions/workflows/update.yml/runs":
+			if query.Get("branch") != "main" || query.Get("per_page") != "5" {
+				test.Error("unexpected workflow filters", query)
+			}
+			io.WriteString(response, `{"workflow_runs":[{"id":3,"status":"in_progress","html_url":"https://example.org","updated_at":"2026-01-01T00:00:00Z"}]}`)
+		default:
+			test.Errorf("unexpected route %s", incoming.URL)
+		}
+	}))
+	defer service.Close()
+	for index := range gateway.config.Addons {
+		gateway.config.Addons[index].URL = service.URL
+	}
+	handler := gateway.routes()
+	user, widget, err := gateway.sessions.Start(session.Identity{Groups: []string{"household"}}, "")
+	if err != nil {
+		test.Fatal(err)
+	}
+	for _, route := range []string{
+		"prometheus/history?metric=cpu&step=180&query=override",
+		"loki/query_range?host=lab%2Bone&container=quoted%22name&query=override",
+	} {
+		path := "/v1/addons/" + route
+		if request(handler, "GET", path, user, "").Code != 200 {
+			test.Error("user denied", path)
+		}
+		if request(handler, "GET", path, widget, "").Code != 403 {
+			test.Error("widget allowed", path)
+		}
+	}
+	response := request(handler, "GET", "/v1/addons/github/runs/update.yml?limit=5&branch=other", widget, "")
+	if response.Code != 200 || !strings.Contains(response.Body.String(), `"status":"running"`) || !strings.Contains(response.Body.String(), `"finishedAt":null`) {
+		test.Error("invalid summary", response.Body.String())
+	}
+}
+
+func TestExplicitMemberAccess(test *testing.T) {
+	_, data := fixture(test)
+	example := strings.Replace(string(data), "user: household", "allow_authenticated: true", 1)
+	config, err := Load([]byte(example))
+	if err != nil || config.Groups.Role(nil) != access.User || config.Groups.Role([]string{"operators"}) != access.Admin {
+		test.Fatal("invalid authenticated access", err)
+	}
+	for _, invalid := range []string{`user: "*"`, "allow_authenticated: false", "allow_authenticated: true\n    user: household"} {
+		if _, err := Load([]byte(strings.Replace(example, "allow_authenticated: true", invalid, 1))); err == nil {
+			test.Errorf("permitted %s", invalid)
+		}
+	}
+}

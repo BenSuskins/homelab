@@ -175,7 +175,11 @@ public enum LogLevel: String, Sendable, Equatable, CaseIterable, Codable {
 }
 
 public struct LokiClient: Sendable {
+    #if os(iOS)
+    public static let defaultBaseURL = URL(string: "/")!
+    #else
     public static let defaultBaseURL = URL(string: "http://192.168.0.203:3100")!
+    #endif
 
     private let baseURL: URL
     private let transport: any LokiHTTPTransport
@@ -190,14 +194,33 @@ public struct LokiClient: Sendable {
         self.transport = transport
     }
 
+    #if os(iOS)
+    public struct Query: Equatable, Sendable {
+        let host: String?
+        let container: String?
+    }
+    #else
+    public typealias Query = String
+    #endif
+
+    private func filters(_ query: Query) -> [URLQueryItem] {
+        #if os(iOS)
+        return [
+            URLQueryItem(name: "host", value: query.host),
+            URLQueryItem(name: "container", value: query.container)
+        ].filter { $0.value != nil }
+        #else
+        return [URLQueryItem(name: "query", value: query)]
+        #endif
+    }
+
     public func queryRange(
-        _ query: String,
+        _ query: Query,
         start: Date,
         end: Date = Date(),
         limit: Int = 500
     ) async throws(LokiFailure) -> [LokiLogEntry] {
-        let url = try makeURL(path: "loki/api/v1/query_range", queryItems: [
-            URLQueryItem(name: "query", value: query),
+        let url = try makeURL(path: "loki/api/v1/query_range", queryItems: filters(query) + [
             URLQueryItem(name: "start", value: Self.nanoseconds(start)),
             URLQueryItem(name: "end", value: Self.nanoseconds(end)),
             URLQueryItem(name: "limit", value: String(limit)),
@@ -231,14 +254,13 @@ public struct LokiClient: Sendable {
     }
 
     public func tail(
-        _ query: String,
+        _ query: Query,
         start: Date = Date(),
         limit: Int = 100
     ) -> AsyncThrowingStream<LokiLogEntry, Error> {
         let url: URL
         do {
-            url = try makeWebSocketURL(path: "loki/api/v1/tail", queryItems: [
-                URLQueryItem(name: "query", value: query),
+            url = try makeWebSocketURL(path: "loki/api/v1/tail", queryItems: filters(query) + [
                 URLQueryItem(name: "start", value: Self.nanoseconds(start)),
                 URLQueryItem(name: "limit", value: String(limit))
             ])
@@ -270,11 +292,9 @@ public struct LokiClient: Sendable {
         }
     }
 
-    public static func selector(host: String?, container: String?) -> String {
+    public static func selector(host: String?, container: String?) -> Query {
         #if os(iOS)
-        return QueryEncoding.encoded([URLQueryItem(name: "host", value: host),
-                                      URLQueryItem(name: "container", value: container)].filter { $0.value != nil })
-            .map { ($0.name) + "=" + ($0.value ?? "") }.joined(separator: "&")
+        return Query(host: host, container: container)
         #else
         let values = [("host", host), ("container", container)].compactMap { name, value in
             value.map { "\(name)=\"\(escape($0))\"" }
@@ -363,12 +383,6 @@ public struct LokiClient: Sendable {
     private func makeURL(path: String, queryItems: [URLQueryItem]) throws(LokiFailure) -> URL {
         #if os(iOS)
         let path = String(path.dropFirst("loki/api/v1/".count))
-        let queryItems = queryItems.flatMap { item -> [URLQueryItem] in
-            guard item.name == "query" else { return [item] }
-            var filters = URLComponents()
-            filters.percentEncodedQuery = item.value
-            return filters.queryItems ?? []
-        }
         #endif
         guard var components = URLComponents(
             url: baseURL.appendingPathComponent(path),

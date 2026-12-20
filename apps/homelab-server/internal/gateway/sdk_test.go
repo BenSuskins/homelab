@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"go.yaml.in/yaml/v3"
 	"testing"
 
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/access"
@@ -29,8 +30,14 @@ func TestCustomTab(test *testing.T) {
 		test.Fatal(err)
 	}
 	def.Views[0].Tab = "broken"
-	registered, _ := registry.Lookup("network")
-	instances := []Instance{{ID: "network", definition: registered}}
+	var settings map[string]yaml.Node
+	if err := yaml.Unmarshal([]byte("network: {enabled: true, url: http://network}"), &settings); err != nil {
+		test.Fatal(err)
+	}
+	instances, err := loadAddons(settings, registry)
+	if err != nil {
+		test.Fatal(err)
+	}
 	layout, err := resolveLayout(
 		instances,
 		map[string][]Placement{"networking": {{View: "network.devices", Options: map[string]any{"limit": 1}}}},

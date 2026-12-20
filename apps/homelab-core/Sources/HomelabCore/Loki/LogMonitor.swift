@@ -55,7 +55,7 @@ public final class LogMonitor {
         return false
     }
 
-    public var query: String {
+    public var query: LokiClient.Query {
         LokiClient.selector(host: selectedHost, container: selectedContainer)
     }
 
