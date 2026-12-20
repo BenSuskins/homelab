@@ -14,9 +14,6 @@ concurrency:
 
 jobs:
   update:
-    permissions:
-      contents: read
-      packages: read
     runs-on: self-hosted
     steps:
       - name: Cleanup workspace
@@ -40,8 +37,6 @@ jobs:
           chmod 600 ~/.ansible_vault_pass ~/.ansible/vault.yml
 
       - name: Run Ansible
-        env:
-          HOMELAB_PULL_TOKEN: ${{ github.token }}
         run: |
           set -o pipefail
           ansible-playbook plays/update.yml --vault-password-file ~/.ansible_vault_pass 2>&1 | tee /tmp/ansible_output.txt

@@ -109,7 +109,6 @@ identity_providers:
       allowed_origins_from_client_redirect_uris: true
 
     clients:
-{% if homelab_server_configured | bool %}
       - client_id: homelab
         client_name: Homelab
         client_secret: '{{ HOMELAB_OIDC_SECRET_HASH }}'
@@ -125,7 +124,6 @@ identity_providers:
         token_endpoint_auth_method: client_secret_basic
         userinfo_signed_response_alg: none
 
-{% endif %}
       - client_id: family-hub
         client_name: Family Hub
         public: true

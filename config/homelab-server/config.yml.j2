@@ -6,7 +6,7 @@ auth:
   issuer: https://authelia.{{ domain }}
   client_id: homelab
   groups:
-    user: "*"
+    allow_authenticated: true
     admin: suskins_admin
 addons:
   github:

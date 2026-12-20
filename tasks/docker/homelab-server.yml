@@ -1,136 +1,69 @@
 ---
-# An unprovisioned Vault must not block unrelated homelab updates.
-- name: HOMELAB - Report pending server provisioning
-  ansible.builtin.debug:
-    msg: Homelab server disabled until the Homelab Vault entries are provisioned. See apps/homelab-server/README.md.
-  when: not homelab_server_configured
+- name: HOMELAB - Create directories
+  ansible.builtin.file:
+    path: "{{ base_dir }}/homelab-server/{{ item }}"
+    state: directory
+    owner: "65532"
+    group: "65532"
+    mode: "0700"
+  loop: ["config", "sessions"]
 
-- name: HOMELAB - Deploy backend
-  when: homelab_server_configured
-  block:
-    # Resolve once so a concurrent publication cannot change this deployment.
-    - name: HOMELAB - Request a pull-only registry token
-      ansible.builtin.uri:
-        url: https://ghcr.io/token?service=ghcr.io&scope=repository:bensuskins/homelab-server:pull
-        url_username: "{{ lookup('env', 'GITHUB_ACTOR') }}"
-        url_password: "{{ lookup('env', 'HOMELAB_PULL_TOKEN') }}"
-        force_basic_auth: true
-        return_content: true
-        follow_redirects: none
-      register: homelab_registry_token
-      no_log: true
+- name: HOMELAB - Render server configuration
+  ansible.builtin.template:
+    src: ../config/homelab-server/config.yml.j2
+    dest: "{{ base_dir }}/homelab-server/config/config.yml"
+    owner: "65532"
+    group: "65532"
+    mode: "0400"
+  register: homelab_server_config
 
-    - name: HOMELAB - Resolve the last published main image
-      ansible.builtin.uri:
-        url: https://ghcr.io/v2/bensuskins/homelab-server/manifests/main
-        method: HEAD
-        follow_redirects: none
-        headers:
-          Authorization: "Bearer {{ (homelab_registry_token.content | from_json).token }}"
-          Accept: >-
-            application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json,
-            application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json
-      register: homelab_manifest
-      no_log: true
+- name: HOMELAB - Pre-pull image
+  community.docker.docker_image:
+    name: ghcr.io/bensuskins/homelab-server:main
+    source: pull
+    force_source: true
 
-    - name: HOMELAB - Pin the deployment to the resolved digest
-      ansible.builtin.set_fact:
-        homelab_server_image: "ghcr.io/bensuskins/homelab-server@{{ homelab_manifest.docker_content_digest }}"
+- name: HOMELAB - Create container
+  community.docker.docker_container:
+    name: homelab-server
+    image: ghcr.io/bensuskins/homelab-server:main
+    pull: false
+    state: started
+    restart_policy: always
+    restart: "{{ homelab_server_config.changed }}"
+    read_only: true
+    networks:
+      - name: homelab
+    ports:
+      - "{{ inventory_hostname }}:8793:8080"
+    volumes:
+      - "{{ base_dir }}/homelab-server/config:/config:ro"
+      - "{{ base_dir }}/homelab-server/sessions:/sessions"
+    command: ["-config", "/config/config.yml"]
+    env:
+      HOMELAB_STATE_DIR: /sessions
+      AUTHELIA_CLIENT_SECRET: "{{ HOMELAB_OIDC_SECRET }}"
+      GITHUB_TOKEN: "{{ HOMELAB_GITHUB_TOKEN }}"
+      QBITTORRENT_API_KEY: "{{ HOMELAB_QBITTORRENT_API_KEY }}"
+  no_log: true
 
-    - name: HOMELAB - Require a published image
-      ansible.builtin.assert:
-        that:
-          - homelab_server_image is match('^ghcr.io/bensuskins/homelab-server@sha256:[a-f0-9]{64}$')
+- name: HOMELAB - Define private service entry
+  ansible.builtin.set_fact:
+    homelab_server_entry:
+      name: homelab-server
+      description: Homelab mobile API
+      host: "homelab.{{ domain }}"
+      ip: "{{ inventory_hostname }}"
+      friendly_name: "{{ friendly_name }}"
+      port: 8793
+      scheme: http
+      public: false
+      secured: false
+      homepage: false
+      proxied: true
+      healthcheck: true
+      healthcheck_path: /v1/bootstrap
 
-    - name: HOMELAB - Create directories
-      ansible.builtin.file:
-        path: "{{ base_dir }}/homelab-server/{{ item }}"
-        state: directory
-        owner: "65532"
-        group: "65532"
-        mode: "0700"
-      loop: ["config", "sessions"]
-
-    - name: HOMELAB - Render server configuration
-      ansible.builtin.template:
-        src: ../config/homelab-server/config.yml.j2
-        dest: "{{ base_dir }}/homelab-server/config/config.yml"
-        owner: "65532"
-        group: "65532"
-        mode: "0400"
-      register: homelab_server_config
-
-    - name: HOMELAB - Prepare temporary registry credentials
-      ansible.builtin.tempfile:
-        state: directory
-        prefix: homelab-ghcr-
-      register: homelab_registry
-
-    - name: HOMELAB - Pull the reviewed build
-      block:
-        - name: HOMELAB - Authenticate with the workflow's short-lived read token
-          community.docker.docker_login:
-            registry_url: ghcr.io
-            username: "{{ lookup('env', 'GITHUB_ACTOR') }}"
-            password: "{{ lookup('env', 'HOMELAB_PULL_TOKEN') }}"
-            config_path: "{{ homelab_registry.path }}/config.json"
-          no_log: true
-          when: lookup('env', 'HOMELAB_PULL_TOKEN') | length > 0
-
-        - name: HOMELAB - Pre-pull image
-          community.docker.docker_image:
-            name: "{{ homelab_server_image }}"
-            source: pull
-            force_source: true
-          environment:
-            DOCKER_CONFIG: "{{ homelab_registry.path }}"
-      always:
-        - name: HOMELAB - Remove temporary registry credentials
-          ansible.builtin.file:
-            path: "{{ homelab_registry.path }}"
-            state: absent
-
-    - name: HOMELAB - Create container
-      community.docker.docker_container:
-        name: homelab-server
-        image: "{{ homelab_server_image }}"
-        pull: false
-        state: started
-        restart_policy: always
-        restart: "{{ homelab_server_config.changed }}"
-        read_only: true
-        networks:
-          - name: homelab
-        ports:
-          - "{{ inventory_hostname }}:8793:8080"
-        volumes:
-          - "{{ base_dir }}/homelab-server/config:/config:ro"
-          - "{{ base_dir }}/homelab-server/sessions:/sessions"
-        command: ["-config", "/config/config.yml"]
-        env:
-          HOMELAB_STATE_DIR: /sessions
-          AUTHELIA_CLIENT_SECRET: "{{ HOMELAB_OIDC_SECRET }}"
-          GITHUB_TOKEN: "{{ HOMELAB_GITHUB_TOKEN }}"
-          QBITTORRENT_API_KEY: "{{ HOMELAB_QBITTORRENT_API_KEY }}"
-      no_log: true
-
-    - name: HOMELAB - Define private service entry
-      ansible.builtin.set_fact:
-        homelab_server_entry:
-          name: homelab-server
-          description: Homelab mobile API
-          host: "homelab.{{ domain }}"
-          ip: "{{ inventory_hostname }}"
-          friendly_name: "{{ friendly_name }}"
-          port: 8793
-          scheme: http
-          public: false
-          secured: false
-          homepage: false
-          proxied: true
-          healthcheck: true
-          healthcheck_path: /v1/bootstrap
-
-    - name: HOMELAB - Append to docker_services
-      ansible.builtin.set_fact:
-        docker_services: "{{ docker_services + [homelab_server_entry] }}"
+- name: HOMELAB - Append to docker_services
+  ansible.builtin.set_fact:
+    docker_services: "{{ docker_services + [homelab_server_entry] }}"
