@@ -23,6 +23,11 @@ struct HomelabWidgetBundle: WidgetBundle {
 // MARK: Shared plumbing
 
 enum WidgetData {
+    static func enabled(_ id: String) -> Bool {
+        UserDefaults(suiteName: HomelabConfiguration.iOS.appGroup)?
+            .stringArray(forKey: "enabledWidgets")?.contains(id) == true
+    }
+
     static var snapshotCache: SnapshotCache {
         SnapshotCache(appGroup: HomelabConfiguration.iOS.appGroup ?? "")
     }
@@ -38,18 +43,6 @@ enum WidgetData {
         Date().addingTimeInterval(active ? 5 * 60 : 15 * 60)
     }
 
-    static func client() async -> GitHubClient? {
-        let tokens = KeychainTokenStore(
-            service: HomelabConfiguration.iOS.keychainService,
-            accessGroup: HomelabConfiguration.iOS.keychainAccessGroup
-        )
-        // On a locked device the Keychain item is unreadable by design. That is
-        // the normal case for a widget, not an error: the caller falls back to
-        // the App Group cache.
-        guard await tokens.token() != nil else { return nil }
-        return GitHubClient(transport: URLSessionTransport(tokens: tokens))
-    }
-
     /// The latest run of each workflow and the open pull requests — never a
     /// run's history, which no widget draws and which a refresh budget the
     /// system is watching would not thank us for.
@@ -59,15 +52,16 @@ enum WidgetData {
     /// only the runs would delete the pull requests out from under the one that
     /// draws them.
     static func fetchStatus() async -> StatusSnapshot? {
-        guard let client = await client() else { return nil }
+        guard let backend = await Backend.current(), let repository = backend.manifest.repository else { return nil }
+        let client = GitHubClient(transport: backend.github, repository: repository)
 
         do {
             var runs: [DispatchableWorkflow: WorkflowRunSummary] = [:]
-            for workflow in DispatchableWorkflow.allCases {
+            for workflow in backend.manifest.workflows {
                 runs[workflow] = try await client.latestRun(for: workflow)
             }
             let pullRequests = try await client.openPullRequests()
-            return StatusSnapshot.make(runs: runs, pullRequests: pullRequests, lastRefreshedAt: Date())
+            return StatusSnapshot.make(runs: runs, pullRequests: pullRequests, lastRefreshedAt: Date(), workflows: backend.manifest.workflows)
         } catch {
             // Preserve the last complete snapshot if any GitHub read failed.
             return nil

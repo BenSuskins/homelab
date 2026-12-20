@@ -1,0 +1,115 @@
+# Homelab server
+
+> The self-hosted Go service for [Homelab iOS](../homelab-ios/README.md).
+
+The server handles Authelia login and calls the configured services. iOS
+keeps the existing native screens. The macOS app continues to use its own
+clients. The repository's MIT license applies.
+
+## Setup
+
+1. Copy `config.example.yml` to `config.yml`. Set `server.url` to the public
+   HTTPS origin with no trailing slash or path. Set `auth.issuer` to the
+   Authelia HTTPS origin and choose two distinct group names.
+2. In Authelia register a confidential OIDC client matching `auth.client_id`
+   with the authorization code grant, response type `code`, S256 PKCE,
+   scopes `openid profile groups`, and the exact redirect URI
+   `https://homelab.example.org/v1/callback` on your server origin. Include
+   the user's groups in UserInfo. Store the hashed client secret in Authelia.
+3. Enable the addons you need. Set their origins to addresses reachable
+   **from the container**. Compose provides only the Homelab server. Join
+   your services' network or use routable origins. Use HTTPS across untrusted
+   networks. Remove the sample layout to generate defaults for the enabled subset.
+4. Supply secrets through Docker environment variables. The server never
+   reads secrets from YAML. Give UID 65532 read access to the configuration.
+5. Check the configuration and start the service from this directory.
+
+```sh
+docker compose build
+docker compose run --rm homelab -check
+docker compose up -d
+curl --fail http://127.0.0.1:8080/v1/bootstrap
+```
+
+Bootstrap should return version 1 and the issuer. Put a TLS reverse proxy in
+front of port 8080 with WebSocket support and Authorization forwarding.
+Allow the service to handle its own login. A second browser login wall on
+the API prevents native requests. Keep query strings and credentials out
+of proxy logs. Enter the HTTPS server URL on the phone.
+
+| Docker variable | Required for |
+|---|---|
+| AUTHELIA_CLIENT_SECRET | OIDC client secret in plaintext |
+| GITHUB_TOKEN | GitHub addon, restricted to the configured repository |
+| QBITTORRENT_API_KEY | qBittorrent WebUI API key |
+
+GitHub requires Actions read/write, pull request read/write and contents
+write for the supported operations. Use protected branches and environments.
+The server uses a single GitHub identity. Seerr and Plex use the signed-in
+person's linked sessions, retained in device Keychain. Configure both for
+the full media experience. Plex library requests target the configured server.
+
+## Access
+
+Members of either configured group can use monitoring, media and downloads.
+**This includes deletion and queue-wide actions** where the upstream account
+permits them. Only admins can dispatch or cancel workflows and squash merge
+pull requests. Other users cannot sign in. Placement controls visibility only.
+
+Sessions and their role snapshots live in memory for eight hours. Restarting
+the server invalidates all sessions and reloads configuration. Sign out to
+revoke the current device and widget sessions. Changes to group membership
+take effect on a new login. Restart to revoke immediately.
+
+## Layout
+
+Each enabled addon contributes named views. Omitting tabs or widgets selects
+defaults for that surface. An empty widget list disables widget readings.
+The iOS widget gallery itself is static. Built-in screens retain native
+ordering. Home remains available for account access.
+
+```yaml
+layout:
+  tabs:
+    home:
+      - view: github.activity
+        options: {limit: 5, show_duration: false}
+      - view: prometheus.summary
+        options: {refresh_interval: 30s}
+      - view: seerr.my_requests
+        options: {limit: 4, hide_when_empty: true}
+    deployments: [github.workflows, github.run_history, github.pull_requests]
+    health: [prometheus.services, prometheus.hosts, loki.logs]
+    media: [seerr.discovery, seerr.requests, plex.recently_added, qbittorrent.downloads]
+  widgets: [github.status, github.pull_requests, prometheus.health]
+```
+
+The sample configuration lists every built-in placement. Each view declares
+its supported options in `internal/gateway/config.go`. Limits range from 1 to
+100. A limit on activity or run history displays a timeline of loaded runs.
+Without it, Home features one workflow and Deployments retains its existing
+cards. The optional refresh interval applies while Home is open, from 10s to
+1h. Invalid options, unavailable views and duplicate placements fail startup.
+
+## Adding an addon
+
+Add a reviewed Go definition to `definitions()` in `internal/gateway/config.go`.
+Use `sdk/addon` to declare its ID, environment variable, allowed operations
+and views. For a new tab, give its view a new tab ID and implement
+`addon.List`. The client renders title/detail rows in that tab. The
+[custom tab test](internal/gateway/sdk_test.go) demonstrates registration
+and delivery through the real HTTP handler. New bespoke renderers need native
+code. Addons are trusted code compiled into the server.
+
+## Development
+
+Run `go test -race ./...`, `go vet ./...` and `go build ./cmd/homelab`.
+Run `go run ./cmd/homelab -config config.yml -check` to validate without
+contacting providers. The optional Docker build secret `build_ca` accepts a
+trusted CA bundle for module downloads behind an enterprise proxy.
+
+The HTTP gateway validates each method and route before forwarding to a
+configured origin. It reconstructs the GitHub GraphQL query and write
+payloads. Existing clients decode provider responses. The public bootstrap
+and login routes are under `/v1`. Authenticated clients use `/v1/manifest`,
+`/v1/addons/{id}/...`, `/v1/views/{view}` and `/v1/images/...`.

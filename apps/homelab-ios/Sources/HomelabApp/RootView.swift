@@ -4,6 +4,7 @@ import SwiftUI
 
 enum AppTab: Hashable {
     case home, deployments, health, media
+    case addon(String)
 }
 
 enum HealthDestination: Hashable {
@@ -145,6 +146,14 @@ private struct SignedInView: View {
     let state: AppState
 
     @State private var media: MediaStore
+    @State private var showingRecovery = false
+
+    private var recoveryAvailable: Bool {
+        switch state.lastFailure {
+        case .transportUnavailable, .requestFailed(502, _), .requestFailed(503, _), .requestFailed(504, _): true
+        default: false
+        }
+    }
 
     init(state: AppState, isDemo: Bool) {
         self.state = state
@@ -163,33 +172,55 @@ private struct SignedInView: View {
             Tab("Home", systemImage: "square.grid.2x2", value: .home) {
                 NavigationStack { HomeView() }
             }
-            Tab("Deployments", systemImage: "arrow.triangle.2.circlepath", value: .deployments) {
-                NavigationStack { DeploymentsView() }
-            }
-            Tab("Health", systemImage: "waveform.path.ecg", value: .health) {
-                NavigationStack(path: $navigation.healthPath) {
-                    HealthView()
-                        .navigationDestination(for: HealthDestination.self) { destination in
-                            switch destination {
-                            case .host(let host):
-                                HostDetailView(hostName: host)
-                            case .logs(let host):
-                                LogsView(hostFilter: host)
-                            }
-                        }
+            if session.isDemo || session.backend?.manifest.shows("deployments") == true {
+                Tab("Deployments", systemImage: "arrow.triangle.2.circlepath", value: .deployments) {
+                    NavigationStack { DeploymentsView() }
                 }
             }
-            Tab("Media", systemImage: "play.rectangle.on.rectangle", value: .media) {
-                NavigationStack(path: $navigation.mediaPath) {
-                    MediaView()
-                        .navigationDestination(for: MediaDestination.self) { destination in
-                            switch destination {
-                            case .requests: MediaRequestsView()
-                            case .discovery(let feed): MediaDiscoveryView(feed: feed)
-                            case .arrivals: MediaArrivalsView()
-                            case .genres(let type): MediaGenresView(type: type)
+            if session.isDemo || session.backend?.manifest.shows("health") == true {
+                Tab("Health", systemImage: "waveform.path.ecg", value: .health) {
+                    NavigationStack(path: $navigation.healthPath) {
+                        HealthView()
+                            .navigationDestination(for: HealthDestination.self) { destination in
+                                switch destination {
+                                case .host(let host):
+                                    HostDetailView(hostName: host)
+                                case .logs(let host):
+                                    LogsView(hostFilter: host)
+                                }
                             }
+                    }
+                }
+            }
+            if session.isDemo || session.backend?.manifest.shows("media") == true {
+                Tab("Media", systemImage: "play.rectangle.on.rectangle", value: .media) {
+                    NavigationStack(path: $navigation.mediaPath) {
+                        MediaView()
+                            .navigationDestination(for: MediaDestination.self) { destination in
+                                switch destination {
+                                case .requests: MediaRequestsView()
+                                case .discovery(let feed): MediaDiscoveryView(feed: feed)
+                                case .arrivals: MediaArrivalsView()
+                                case .genres(let type): MediaGenresView(type: type)
+                                }
+                            }
+                    }
+                }
+            }
+            if let backend = session.backend {
+                ForEach(backend.manifest.layout.tabs.keys.sorted().filter {
+                    !["home", "deployments", "health", "media"].contains($0)
+                }, id: \.self) { tab in
+                    Tab(tab.capitalized, systemImage: "square.grid.2x2", value: AppTab.addon(tab)) {
+                        NavigationStack {
+                            List {
+                                ForEach(backend.manifest.layout.tabs[tab] ?? [], id: \.view) { placement in
+                                    AddonList(backend: backend, view: placement.view)
+                                }
+                            }
+                            .navigationTitle(tab.capitalized)
                         }
+                    }
                 }
             }
         }
@@ -198,20 +229,75 @@ private struct SignedInView: View {
             for: .tabBar
         )
         .toolbarBackground(.visible, for: .tabBar)
+        .safeAreaInset(edge: .top) {
+            if let backend = session.backend, backend.manifest.isAdmin, backend.manifest.github != nil, recoveryAvailable {
+                Button("Server unavailable · Open GitHub Actions") { showingRecovery = true }
+                    .buttonStyle(.borderedProminent)
+            }
+        }
+        .sheet(isPresented: $showingRecovery) {
+            if let backend = session.backend {
+                NavigationStack { RecoveryView(backend: backend) }
+            }
+        }
         .environment(state)
         .environment(media)
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
-            state.start()
+            if let backend = session.backend, backend.manifest.github == nil, await backend.isRevoked() {
+                await session.signOut()
+                return
+            }
+            if session.isDemo || session.backend?.manifest.github != nil { state.start() }
             // Keychain restoration must not wait for GitHub, Prometheus or Loki.
             async let refresh: Void = session.refresh()
             await media.restore()
             await refresh
         }
-        // A grant revoked on github.com shows up as a 401 on the next poll;
-        // drop to sign-in rather than sitting behind a permanent error.
+        .onChange(of: recoveryAvailable) { _, unavailable in
+            guard unavailable, session.backend?.manifest.isAdmin == true else { return }
+            Task {
+                if await KeychainTokenStore(account: "github-recovery").token() != nil, recoveryAvailable {
+                    showingRecovery = true
+                }
+            }
+        }
         .onChange(of: state.lastFailure) { _, failure in
             Task { await session.handleIfUnauthenticated(failure) }
         }
+    }
+}
+
+extension Session {
+    func displays(_ view: String) -> Bool {
+        isDemo || backend?.manifest.placement(view) != nil
+    }
+
+    func options(_ view: String) -> BackendManifest.Placement.Options? {
+        backend?.manifest.placement(view)?.options
+    }
+}
+
+private struct AddonList: View {
+    let backend: Backend
+    let view: String
+    @State private var rows: [Backend.ListItem] = []
+    @State private var failed = false
+
+    var body: some View {
+        Section(view) {
+            if failed { Button("Retry") { Task { await load() } } }
+            ForEach(rows.indices, id: \.self) { index in
+                LabeledContent(rows[index].title, value: rows[index].detail)
+            }
+        }
+        .task { await load() }
+    }
+
+    private func load() async {
+        do {
+            rows = try await backend.list(view)
+            failed = false
+        } catch { failed = true }
     }
 }

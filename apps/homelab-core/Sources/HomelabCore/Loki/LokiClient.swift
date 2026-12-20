@@ -19,15 +19,25 @@ public struct URLSessionLokiTransport: LokiHTTPTransport {
         }
     }
     public func data(from url: URL) async throws -> (Data, URLResponse) {
-        try await session.data(from: url)
+#if os(iOS)
+        let request = try await Backend.routed(URLRequest(url: url), addon: "loki")
+        return try await Backend.network.data(for: request)
+#else
+        return try await session.data(from: url)
+#endif
     }
     public func tail(from url: URL) -> AsyncThrowingStream<Data, Error> {
         AsyncThrowingStream { continuation in
-            let task = session.webSocketTask(with: url)
-            task.resume()
             let reader = Task {
-                defer { task.cancel(with: .normalClosure, reason: nil) }
                 do {
+#if os(iOS)
+                    let request = try await Backend.routed(URLRequest(url: url), addon: "loki")
+                    let task = Backend.network.webSocketTask(with: request)
+#else
+                    let task = session.webSocketTask(with: url)
+#endif
+                    task.resume()
+                    defer { task.cancel(with: .normalClosure, reason: nil) }
                     while !Task.isCancelled {
                         let message = try await task.receive()
                         switch message {

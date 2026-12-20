@@ -13,36 +13,40 @@ struct HealthView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
-                windowPicker
-                if let failure = monitor.failure {
-                    RequestFailure(message: failure.displayMessage) { await monitor.refresh() }
-                    if !monitor.snapshot.isEmpty {
-                        OffTailnetNotice(detail: "Showing the last successful reading")
+                if session.displays("prometheus.services") || session.displays("prometheus.hosts") {
+                    windowPicker
+                    if let failure = monitor.failure {
+                        RequestFailure(message: failure.displayMessage) { await monitor.refresh() }
+                        if !monitor.snapshot.isEmpty {
+                            OffTailnetNotice(detail: "Showing the last successful reading")
+                        }
+                    }
+                    if !monitor.snapshot.isEmpty { statusStrip }
+                    if let issue = monitor.snapshot.serviceReadIssue {
+                        Label(issue.message, systemImage: "exclamationmark.circle")
+                            .font(Typeface.caption)
+                            .foregroundStyle(palette.textSecondary)
+                    }
+                    if monitor.snapshot.isEmpty {
+                        if monitor.isRefreshing { ProgressView("Loading health…") }
+                        else if monitor.failure == nil && monitor.snapshot.serviceReadIssue == nil {
+                            EmptyState(title: "No health data", message: "Prometheus reports no hosts or services.")
+                        }
+                    } else if session.displays("prometheus.hosts") {
+                        section("Hosts") { hosts }
                     }
                 }
-                if !monitor.snapshot.isEmpty { statusStrip }
-                if let issue = monitor.snapshot.serviceReadIssue {
-                    Label(issue.message, systemImage: "exclamationmark.circle")
-                        .font(Typeface.caption)
-                        .foregroundStyle(palette.textSecondary)
-                }
-                if monitor.snapshot.isEmpty {
-                    if monitor.isRefreshing { ProgressView("Loading health…") }
-                    else if monitor.failure == nil && monitor.snapshot.serviceReadIssue == nil {
-                        EmptyState(title: "No health data", message: "Prometheus reports no hosts or services.")
+                if session.displays("loki.logs") {
+                    section("Logs") {
+                        NavigationLink(value: HealthDestination.logs(nil)) {
+                            DashboardLinkLabel(
+                                title: "Search and filter logs",
+                                detail: "All hosts · all services · 24 hours",
+                                symbol: "doc.text.magnifyingglass"
+                            )
+                        }
+                        .buttonStyle(.plain)
                     }
-                } else {
-                    section("Hosts") { hosts }
-                }
-                section("Logs") {
-                    NavigationLink(value: HealthDestination.logs(nil)) {
-                        DashboardLinkLabel(
-                            title: "Search and filter logs",
-                            detail: "All hosts · all services · 24 hours",
-                            symbol: "doc.text.magnifyingglass"
-                        )
-                    }
-                    .buttonStyle(.plain)
                 }
             }
             .padding(.horizontal, Metrics.gutter)
@@ -176,7 +180,7 @@ struct HealthView: View {
     private var hosts: some View {
         Card(padding: 0) {
             VStack(spacing: 0) {
-                ForEach(Array(monitor.snapshot.hosts.enumerated()), id: \.element.id) { index, host in
+                ForEach(Array(monitor.snapshot.hosts.prefix(session.options("prometheus.hosts")?.limit ?? Int.max).enumerated()), id: \.element.id) { index, host in
                     if index > 0 { Divider().overlay(palette.border).padding(.leading, 60).padding(.trailing, 16) }
                     NavigationLink(value: HealthDestination.host(host.host)) {
                         HostCard(host: host, history: monitor.history)

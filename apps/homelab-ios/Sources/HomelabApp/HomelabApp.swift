@@ -62,6 +62,7 @@ struct HomelabApp: App {
                 )
                 .environment(session)
                 .task { await session.restore() }
+                .onChange(of: session.isSignedIn) { _, _ in WidgetCenter.shared.reloadAllTimelines() }
                 .onChange(of: scenePhase) { _, phase in
                     // The polling loop only runs while foregrounded, because
                     // iOS suspends the process seconds after backgrounding

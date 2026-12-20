@@ -9,7 +9,7 @@ struct DownloadsView: View {
     @State private var items: [Torrent] = []
     @State private var busy = false
     @State private var message: String?
-    @State private var apiKey = ""
+
     @State private var removal: Torrent?
     @State private var deletion: Torrent?
     @State private var restored = false
@@ -40,29 +40,13 @@ struct DownloadsView: View {
                     HStack {
                         Text("qBittorrent").font(Typeface.headline)
                         Spacer()
-                        Button("Disconnect") { Task { await disconnect() } }
+
                     }
                     controls
                     if items.isEmpty && !busy && message == nil { Text("No downloads") }
                     ForEach(items) { item in row(item) }
                 } else if restored {
-                    Card {
-                        VStack(alignment: .leading, spacing: Metrics.rowSpacing) {
-                            Text("Connect to qBittorrent").font(Typeface.headline)
-                            Text("Copy the API key from qBittorrent → Options → WebUI. It will be saved in this device’s Keychain.")
-                                .font(Typeface.caption)
-                                .foregroundStyle(palette.textSecondary)
-                            SecureField("API key", text: $apiKey)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                            Button("Connect") {
-                                busy = true
-                                Task { await connect() }
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(apiKey.isEmpty)
-                        }
-                    }
+                    Text("Downloads are unavailable on this server.")
                 }
                 if busy { ProgressView() }
             }
@@ -89,11 +73,10 @@ struct DownloadsView: View {
         .task(id: phase) {
             guard phase == .active else { return }
             if !restored {
-                do {
-                    if let saved = try await DownloadClient.APIKey.restore(from: media.downloadTokens) {
-                        client = DownloadClient(key: saved)
-                    }
-                } catch { message = "Could not read the saved qBittorrent API key." }
+                if let backend = await Backend.current(),
+                   backend.manifest.addons.contains(where: { $0.id == "qbittorrent" }) {
+                    client = DownloadClient()
+                }
                 restored = true
             }
             while !Task.isCancelled {
@@ -245,35 +228,6 @@ struct DownloadsView: View {
         }
     }
 
-    private func connect() async {
-        defer { busy = false }
-        do {
-            guard let key = DownloadClient.APIKey(apiKey) else {
-                message = "Copy the full 32-character key beginning with qbt_ using the copy button."
-                return
-            }
-            let candidate = DownloadClient(key: key)
-            let downloads = try await candidate.list()
-            guard media.isSignedIn else { return }
-            try await key.save(to: media.downloadTokens)
-            apiKey = ""
-            items = downloads
-            client = candidate
-            limits = try? await candidate.limits()
-            message = nil
-        } catch DownloadClient.Failure.route {
-            message = "The private qBittorrent API route is unavailable. Check the Traefik configuration."
-        } catch DownloadClient.Failure.unauthorized {
-            message = "qBittorrent rejected the API key. Copy the current key from WebUI."
-        } catch DownloadClient.Failure.forbidden {
-            message = "Access denied. Check your private network connection and qBittorrent permissions."
-        } catch is KeychainFailure {
-            message = "Could not save your qBittorrent API key in Keychain."
-        } catch {
-            message = "Could not load downloads. Check your private network connection."
-        }
-    }
-
     private func disconnect() async {
         client = nil
         limits = nil
@@ -311,7 +265,7 @@ struct DownloadsView: View {
             message = "Speed mode changed. Check the current limits and try again."
         } catch DownloadClient.Failure.unauthorized {
             await disconnect()
-            message = "The saved API key was rejected. Enter the current key from qBittorrent."
+            message = "The server could not authenticate with qBittorrent."
         } catch DownloadClient.Failure.forbidden {
             message = "Access denied. Check your private network connection and qBittorrent permissions."
         } catch DownloadClient.Failure.route {

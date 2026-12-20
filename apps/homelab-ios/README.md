@@ -23,15 +23,19 @@ any window or filter change that occurs during the request.
 
 ## What it needs before it will run
 
-1. **A GitHub OAuth app.** <https://github.com/settings/developers> → New OAuth
-   App → tick **Enable Device Flow**. Put the client ID in
-   `HomelabConfiguration.iOS`, in the shared package. There is no client secret
-   and no server: that is why device flow was chosen. The sign-in
-   button stays disabled until you replace the placeholder.
-2. **An Apple Developer Programme membership**, for the App Group and a
-   provisioning profile that lasts a year rather than a week.
-3. **Tailscale on the device**, for Health and logs. Runs and pull
-   requests work from anywhere.
+Set up the [Homelab server](../homelab-server/README.md). Enter its HTTPS
+origin and complete Authelia sign-in in the system browser. A physical device
+needs an Apple development team and a provisioning profile for the App Group.
+Explore demo requires no server.
+
+Admins can connect a personal GitHub account in Profile → GitHub Actions
+recovery. Forks should configure their own device-flow OAuth client ID in
+`HomelabConfiguration.iOS`. During an outage, recovery checks the configured
+workflows against GitHub and reads the latest run. Enter optional inputs as
+a JSON object of strings. Confirm before dispatch. Check status again if a
+response is lost. A failed backend write is never automatically replayed.
+GitHub controls direct access independently of Authelia. Revoke repository
+permissions separately when removing an operator.
 
 ## Build
 
@@ -53,11 +57,10 @@ compile is what there is to prove.
 
 ## How it differs from the macOS app
 
-The two share `HomelabCore` — domain types, `GitHubClient`, `StatusSnapshot`,
-`AppState`, `Session`, the polling schedule — and they share the sign-in flow
-and the OAuth client too. Two things still differ:
+The two share HomelabCore models and polling logic. iOS authenticates with
+Authelia through the backend. macOS keeps its existing GitHub sign-in.
 
-- **Writes are behind Face ID.** Trigger, cancel and merge all deploy. Reads are
+- **GitHub writes- **Writes are behind Face ID.** Trigger, cancel and merge all deploy. Reads are
   not gated — a status glance should not cost a prompt.
 - **There are no notifications.** A backgrounded iOS app is suspended within
   seconds, so the polling loop stops and a local notification could only fire
@@ -79,26 +82,13 @@ The GitHub widgets share one App Group snapshot, so every refresh writes back bo
 and the pull requests — a fetch that saved only its own half would delete the
 other widget's data.
 
-Out of the box they render from the cache the app writes while it is
-foregrounded, because the app and the extension are separate app IDs and the
-extension cannot read the app's Keychain item. They are therefore only as fresh
-as your last visit, and say so with a clock glyph.
-
-To let them fetch on their own, add a `keychain-access-groups` entitlement of
-`$(AppIdentifierPrefix)co.uk.suskins.Homelab` to both targets and set the
-literal team-prefixed value in `HomelabConfiguration.iOS.keychainAccessGroup`.
-Either way they stay ambient indicators, not alerts — iOS decides when a
-timeline actually refreshes.
-
-Service health is the exception that cannot fetch at all most of the time:
-Prometheus is tailnet-only, so that widget is drawing what the app last read
-unless the phone happens to be on the tailnet when iOS wakes it. The widget
-keeps service-only results separate from the app’s full host readings.
+Widgets use a separate read-only credential in the shared App Group
+Keychain. When it is unavailable, enabled widgets fall back to shared
+snapshots. Service-only results stay separate from full host readings.
 
 ## The Health tab
 
-Reads Prometheus directly on `192.168.0.203:9090` over the tailnet, not through
-`prometheus.suskins.co.uk`, which sits behind Authelia. Service state comes from
+The backend queries the configured Prometheus origin. Service state comes from
 `gatus_results_endpoint_success` — the same series the `gatus-endpoint-down`
 alert rule uses — and the host charts from `node_*`.
 
@@ -113,8 +103,7 @@ GitHub remains available when the phone cannot reach Prometheus.
 
 ## Logs under Health
 
-Reads container logs from Loki directly on `192.168.0.203:3100` over the
-tailnet. It supports a one-hour history by default, host and container filters,
+The backend forwards queries and WebSocket tails to Loki. It supports a one-hour history by default, host and container filters,
 and an explicit live-tail mode. Loki receives the same Friendly Name `host`
 label that Prometheus uses. The viewer does not include host journal logs.
 
@@ -157,16 +146,9 @@ badges remain available.
 
 ### Downloads
 
-After the [private API route](../../docs/TROUBLESHOOTING.md#qbittorrent-downloads) is
-deployed, connect to the LAN or its Tailscale subnet route. Open Media →
-Downloads. In qBittorrent → Options → WebUI → Authentication, use the copy
-button for the API key. Paste the complete key into Downloads and tap Connect.
-Never paste the key into a URL, issue or log.
-
-Opening Downloads removes old cookie and password entries. The app verifies
-queue access before saving the key in device-only Keychain. Each request uses
-the X-API-Key header. Disconnect removes the local key. To revoke the key on
-the server, rotate it in qBittorrent and update any other clients sharing it.
+Enable the qBittorrent addon and set QBITTORRENT_API_KEY on the server.
+Open Media → Downloads. Everyone with app access shares the configured
+queue and can manage downloads. Rotate the key on the server as needed.
 
 If an action fails, check the
 queue before trying again. The queue includes all torrents visible to the
@@ -189,5 +171,5 @@ or Upload to change that direction for the active profile in KiB/s. Enter
 If a schedule switches profiles during editing, reopen the editor to check
 the active limits before saving.
 
-The private Traefik router needs the six transfer endpoints for these speed
+The server needs access to the transfer endpoints for these speed
 controls. The queue and bulk controls still work if limits are unavailable.

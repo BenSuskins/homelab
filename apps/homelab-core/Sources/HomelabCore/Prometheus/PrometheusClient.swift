@@ -17,7 +17,12 @@ public struct URLSessionPrometheusTransport: PrometheusHTTPTransport {
         }
     }
     public func data(from url: URL) async throws -> (Data, URLResponse) {
-        try await session.data(from: url)
+#if os(iOS)
+        let request = try await Backend.routed(URLRequest(url: url), addon: "prometheus")
+        return try await Backend.network.data(for: request)
+#else
+        return try await session.data(from: url)
+#endif
     }
 }
 

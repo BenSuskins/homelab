@@ -37,6 +37,11 @@ public struct URLSessionTransport: GitHubTransport {
         do {
             (data, response) = try await session.data(for: urlRequest)
         } catch {
+            if let urlError = error as? URLError,
+               ![URLError.Code.timedOut, .networkConnectionLost, .cannotConnectToHost,
+                 .cannotFindHost, .dnsLookupFailed, .notConnectedToInternet].contains(urlError.code) {
+                throw .requestFailed(status: 0, message: urlError.localizedDescription)
+            }
             throw .transportUnavailable((error as NSError).localizedDescription)
         }
 

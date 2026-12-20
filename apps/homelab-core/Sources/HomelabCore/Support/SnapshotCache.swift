@@ -39,6 +39,8 @@ public struct SnapshotCache: Sendable {
             .appendingPathComponent("snapshot.json")
     }
 
+    public func clear() { try? FileManager.default.removeItem(at: fileURL) }
+
     public func load() -> StatusSnapshot? {
         guard let data = try? Data(contentsOf: fileURL) else { return nil }
         return try? JSONCoding.decoder.decode(StatusSnapshot.self, from: data)

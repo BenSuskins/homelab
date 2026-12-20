@@ -503,6 +503,7 @@ final class MediaStore {
 }
 
 struct MediaView: View {
+    @Environment(Session.self) private var session
     @Environment(MediaStore.self) private var media
     @Environment(\.palette) private var palette
     @Environment(\.dynamicTypeSize) private var textSize
@@ -517,33 +518,39 @@ struct MediaView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
-                if media.isRestoring {
+                if !session.displays("seerr.discovery") && !session.displays("seerr.requests") && session.displays("qbittorrent.downloads") {
+                    NavigationLink { DownloadsView() } label: {
+                        DashboardLinkLabel(title: "Downloads", detail: "Manage qBittorrent", symbol: "arrow.down.circle")
+                    }
+                } else if media.isRestoring {
                     ProgressView("Restoring media session…")
                 } else if media.isSignedIn {
-                    searchField
+                    if session.displays("seerr.discovery") { searchField }
                     if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        if !media.isDemo {
+                        if !media.isDemo && session.displays("qbittorrent.downloads") {
                             NavigationLink { DownloadsView() } label: {
                                 DashboardLinkLabel(title: "Downloads", detail: "Manage qBittorrent", symbol: "arrow.down.circle")
                             }
                             .buttonStyle(.plain)
                         }
-                        if media.hasPlexAccess { arrivalsSection }
-                        ForEach(media.personalShelves) { shelf in
-                            VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
-                                SectionHeader(shelf.title)
-                                posterStrip(shelf.titles)
+                        if session.displays("plex.recently_added"), media.hasPlexAccess { arrivalsSection }
+                        if session.displays("seerr.discovery") {
+                            ForEach(media.personalShelves) { shelf in
+                                VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
+                                    SectionHeader(shelf.title)
+                                    posterStrip(shelf.titles)
+                                }
                             }
+                            discoverySection("Popular movies", feed: .popular(.movie))
+                            discoverySection("Popular TV shows", feed: .popular(.tv))
+                            discoverySection("Trending movies", feed: .trending(.movie))
+                            discoverySection("Trending TV shows", feed: .trending(.tv))
+                            discoverySection("Upcoming movies", feed: .upcoming(.movie))
+                            discoverySection("Upcoming TV shows", feed: .upcoming(.tv))
+                            genreSection(.movie)
+                            genreSection(.tv)
                         }
-                        discoverySection("Popular movies", feed: .popular(.movie))
-                        discoverySection("Popular TV shows", feed: .popular(.tv))
-                        discoverySection("Trending movies", feed: .trending(.movie))
-                        discoverySection("Trending TV shows", feed: .trending(.tv))
-                        discoverySection("Upcoming movies", feed: .upcoming(.movie))
-                        discoverySection("Upcoming TV shows", feed: .upcoming(.tv))
-                        genreSection(.movie)
-                        genreSection(.tv)
-                        requestsLink
+                        if session.displays("seerr.requests") { requestsLink }
                     } else if let failure = media.searchFailure {
                         RequestFailure(message: failure) { await media.search(query) }
                     } else {
@@ -778,7 +785,7 @@ struct MediaView: View {
                 } else {
                     ScrollView(.horizontal) {
                         LazyHStack(alignment: .top, spacing: 12) {
-                            ForEach(arrivals) { arrival in
+                            ForEach(arrivals.prefix(session.options("plex.recently_added")?.limit ?? Int.max)) { arrival in
                                 Button { arrivalSelection = arrival } label: {
                                     PosterTile(title: arrival.item.grandparentTitle ?? arrival.item.title,
                                                subtitle: arrival.episodeNumber) {
@@ -835,7 +842,7 @@ struct MediaView: View {
     private func posterStrip(_ titles: [SeerrSearchResult]) -> some View {
         ScrollView(.horizontal) {
             LazyHStack(alignment: .top, spacing: 12) {
-                ForEach(titles, id: \.stableID) { result in
+                ForEach(titles.prefix(session.options("seerr.discovery")?.limit ?? Int.max), id: \.stableID) { result in
                     Button { selection = result } label: {
                         MediaPosterTile(result: result)
                             .frame(width: 112)
@@ -1487,7 +1494,7 @@ private struct MediaArtwork: View {
             .overlay {
                 if let path, path.hasPrefix("/"), !path.contains(".."),
                    let url = URL(string: "https://image.tmdb.org/t/p/\(size)\(path)") {
-                    AsyncImage(url: url) { image in
+                    BackendImage(url: url) { image in
                         image.resizable().scaledToFill()
                     } placeholder: {
                         placeholder

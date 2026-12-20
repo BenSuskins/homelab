@@ -1,0 +1,15 @@
+FROM golang:1.25-alpine AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN --mount=type=secret,id=build_ca,target=/etc/ssl/certs/ca-certificates.crt go mod download
+COPY cmd cmd
+COPY internal internal
+COPY sdk sdk
+RUN CGO_ENABLED=0 go build -trimpath -o /homelab ./cmd/homelab
+
+FROM scratch
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
+COPY --from=build /homelab /homelab
+USER 65532:65532
+EXPOSE 8080
+ENTRYPOINT ["/homelab"]

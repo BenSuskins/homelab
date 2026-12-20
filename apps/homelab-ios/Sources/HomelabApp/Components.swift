@@ -486,3 +486,23 @@ struct RequestFailure: View {
         }
     }
 }
+
+struct BackendImage<Content: View, Placeholder: View>: View {
+    let url: URL
+    @ViewBuilder let content: (Image) -> Content
+    @ViewBuilder let placeholder: () -> Placeholder
+    @State private var image: UIImage?
+
+    var body: some View {
+        Group {
+            if let image { content(Image(uiImage: image)) }
+            else { placeholder() }
+        }
+        .task(id: url) {
+            image = nil
+            if let data = try? await Backend.imageData(url), !Task.isCancelled {
+                image = UIImage(data: data)
+            }
+        }
+    }
+}

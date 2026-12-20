@@ -83,7 +83,14 @@ public actor DownloadClient {
     }
 
     private let transport: any SeerrHTTPTransport
-    private let key: APIKey
+    private let key: APIKey?
+
+#if os(iOS)
+    public init() {
+        transport = URLSessionSeerrTransport()
+        key = nil
+    }
+#endif
 
     public init(key: APIKey) {
         let config = URLSessionConfiguration.ephemeral
@@ -194,7 +201,7 @@ public actor DownloadClient {
 
     private func call(_ path: String, body: String? = nil) async throws -> Data {
         var request = URLRequest(url: Self.site.appendingPathComponent("api/v2/" + path))
-        request.setValue(key.value, forHTTPHeaderField: "X-API-Key")
+        request.setValue(key?.value, forHTTPHeaderField: "X-API-Key")
         request.setValue(Self.site.absoluteString, forHTTPHeaderField: "Origin")
         if let body {
             request.httpMethod = "POST"

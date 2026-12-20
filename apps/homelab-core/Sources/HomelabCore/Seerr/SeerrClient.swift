@@ -135,12 +135,21 @@ public struct URLSessionSeerrTransport: SeerrHTTPTransport {
     }
 
     public func send(_ request: URLRequest) async throws -> SeerrHTTPResponse {
+#if os(iOS)
+        let host = request.url?.host
+        let addon = host == SeerrClient.defaultBaseURL.host ? "seerr" :
+            host == DownloadClient.site.host ? "qbittorrent" : "plex"
+        let routed = try await Backend.routed(request, addon: addon)
+        let (data, response) = try await Backend.network.data(for: routed)
+#else
         let (data, response) = try await session.data(for: request)
+#endif
         guard let http = response as? HTTPURLResponse else {
             throw SeerrFailure.malformedResponse("Response was not HTTP")
         }
         let headers = http.allHeaderFields.reduce(into: [String: String]()) { result, field in
-            result[String(describing: field.key)] = String(describing: field.value)
+            let key = String(describing: field.key)
+            result[key.lowercased() == "x-homelab-seerr" ? "Set-Cookie" : key] = String(describing: field.value)
         }
         return SeerrHTTPResponse(statusCode: http.statusCode, headers: headers, data: data)
     }

@@ -85,17 +85,42 @@ public final class Session {
         _ = await (status, health, logs)
     }
 
+#if os(iOS)
+    public private(set) var backend: Backend?
+
+    public func useBackend(_ connection: Backend) {
+        backend = connection
+        healthMonitor = HealthMonitor(cache: HealthCache(appGroup: configuration.appGroup ?? ""))
+        let manifest = connection.manifest
+        let repository = manifest.repository ?? .homelab
+        let client = GitHubClient(transport: connection.github, repository: repository)
+        appState = AppState(client: client, repository: repository, workflows: manifest.workflows,
+                            canWrite: manifest.isAdmin, cache: cache, writeAuthorisation: writeAuthorisation)
+        phase = .signedIn
+        viewer = GitHubViewer(login: manifest.login)
+    }
+#endif
+
     public func restore() async {
         // Only ever runs the once. A scene that reconnects re-fires the `.task`
         // that calls this, and without the guard that would wipe a device-code
         // screen the user is part-way through.
         guard case .checking = phase else { return }
 
+#if os(iOS)
+        if let connection = await Backend.current() {
+            useBackend(connection)
+            return
+        }
+        phase = .signedOut(message: nil)
+        return
+#else
         guard await tokens.token() != nil else {
             phase = .signedOut(message: nil)
             return
         }
         activate()
+#endif
     }
 
     public func signIn() {
@@ -221,6 +246,20 @@ public final class Session {
             liveLogMonitor = nil
             isDemo = false
         } else {
+#if os(iOS)
+            logMonitor.stopTail()
+            await backend?.disconnect()
+            backend = nil
+            for account in ["plex-library", "seerr-session", "qbittorrent-session", "github-recovery"] {
+                try? await KeychainTokenStore(account: account).clear()
+            }
+            cache.clear()
+            let health = HealthCache(appGroup: configuration.appGroup ?? "")
+            health.clear()
+            health.servicesOnly.clear()
+            healthMonitor = HealthMonitor(cache: health)
+            logMonitor = LogMonitor()
+#endif
             try? await tokens.clear()
         }
         phase = .signedOut(message: nil)
