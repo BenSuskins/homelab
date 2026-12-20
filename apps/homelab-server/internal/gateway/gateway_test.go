@@ -58,7 +58,7 @@ func TestHandoffAndLogout(t *testing.T) {
 		t.Fatal("anonymous access")
 	}
 	v := oauth2.GenerateVerifier()
-	g := grant{role: access.User, challenge: oauth2.S256ChallengeFromVerifier(v), expires: time.Now().Add(time.Minute)}
+	g := grant{groups: []string{"household"}, role: access.User, challenge: oauth2.S256ChallengeFromVerifier(v), expires: time.Now().Add(time.Minute)}
 	code := s.codes.issue(g)
 	exchange := func(code, v string) *httptest.ResponseRecorder {
 		return request(h, "POST", "/v1/session", "", `{"code":"`+code+`","verifier":"`+v+`"}`)
@@ -105,7 +105,15 @@ func TestProviderBoundary(t *testing.T) {
 	s.config.Addons[0].URL = github.URL
 	h := s.routes()
 	issue := func(role access.Role) string {
-		return s.sessions.issue(grant{role: role, expires: time.Now().Add(time.Minute)})
+		group := "household"
+		if role == access.Admin {
+			group = "operators"
+		}
+		key, _, err := s.sessions.start(grant{groups: []string{group}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return key
 	}
 	read, write := issue(access.User), issue(access.Admin)
 	const dispatch = "/actions/workflows/update.yml/dispatches"
@@ -149,8 +157,10 @@ func TestUserMediaAndWidgetIsolation(t *testing.T) {
 		s.config.Addons[i].URL = svc.URL
 	}
 	h := s.routes()
-	user := s.sessions.issue(grant{role: access.User, expires: time.Now().Add(time.Hour)})
-	widget := s.sessions.issue(grant{role: access.User, widget: true, expires: time.Now().Add(time.Hour)})
+	user, widget, err := s.sessions.start(grant{groups: []string{"household"}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, path := range []string{"seerr/api/v1/request", "qbittorrent/api/v2/torrents/pause"} {
 		if request(h, "POST", "/v1/addons/"+path, user, "{}").Code != 201 {
 			t.Fatal("user blocked", path)

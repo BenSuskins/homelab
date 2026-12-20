@@ -236,7 +236,7 @@ private struct SignedInView: View {
             }
         }
         .sheet(isPresented: $showingRecovery) {
-            if let backend = session.backend {
+            if let backend = session.backend, backend.manifest.isAdmin {
                 NavigationStack { RecoveryView(backend: backend) }
             }
         }
@@ -244,15 +244,18 @@ private struct SignedInView: View {
         .environment(media)
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
-            if let backend = session.backend, backend.manifest.github == nil, await backend.isRevoked() {
-                await session.signOut()
-                return
-            }
             if session.isDemo || session.backend?.manifest.github != nil { state.start() }
             // Keychain restoration must not wait for GitHub, Prometheus or Loki.
             async let refresh: Void = session.refresh()
             await media.restore()
             await refresh
+        }
+        .task(id: scenePhase) {
+            guard scenePhase == .active, !session.isDemo else { return }
+            while !Task.isCancelled {
+                await session.refreshAccess()
+                do { try await Task.sleep(for: .seconds(3600)) } catch { return }
+            }
         }
         .onChange(of: recoveryAvailable) { _, unavailable in
             guard unavailable, session.backend?.manifest.isAdmin == true else { return }

@@ -3,7 +3,6 @@ package gateway
 import (
 	"context"
 	"testing"
-	"time"
 
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/access"
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
@@ -24,8 +23,8 @@ func TestCustomTab(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := server{config: Config{Addons: instances, Layout: layout}}
-	key := s.sessions.issue(grant{role: access.User, expires: time.Now().Add(time.Minute)})
+	s := server{config: Config{Groups: access.Groups{User: "*"}, Addons: instances, Layout: layout}}
+	key, _, _ := s.sessions.start(grant{})
 	w := request(s.routes(), "GET", "/v1/views/network.devices", key, "")
 	if w.Body.String() != `[{"title":"Router","detail":"Online"}]`+"\n" {
 		t.Fatal(w.Code, w.Body.String())

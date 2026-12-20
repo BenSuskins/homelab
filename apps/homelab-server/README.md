@@ -13,7 +13,7 @@ clients. The repository's MIT license applies.
    Authelia HTTPS origin and choose two distinct group names.
 2. In Authelia register a confidential OIDC client matching `auth.client_id`
    with the authorization code grant, response type `code`, S256 PKCE,
-   scopes `openid profile groups`, and the exact redirect URI
+   scopes `openid profile groups offline_access` and refresh token grants, and the exact redirect URI
    `https://homelab.example.org/v1/callback` on your server origin. Include
    the user's groups in UserInfo. Store the hashed client secret in Authelia.
 3. Enable the addons you need. Set their origins to addresses reachable
@@ -56,10 +56,37 @@ Members of either configured group can use monitoring, media and downloads.
 permits them. Only admins can dispatch or cancel workflows and squash merge
 pull requests. Other users cannot sign in. Placement controls visibility only.
 
-Sessions and their role snapshots live in memory for eight hours. Restarting
-the server invalidates all sessions and reloads configuration. Sign out to
-revoke the current device and widget sessions. Changes to group membership
-take effect on a new login. Restart to revoke immediately.
+With `user: "*"`, every authenticated Authelia account gets normal access.
+The admin group must still match exactly. The app and its read-only widget
+share a rotating OIDC refresh grant. The first request after an hour
+refreshes the grant and reloads group membership. Temporary provider failures
+block access until revalidation succeeds. Revocation, refresh expiry or a
+changed client secret requires a new login. Sign-out revokes both local
+sessions when the server is reachable.
+
+Compose and Ansible mount a private directory at `HOMELAB_STATE_DIR`.
+The server encrypts session records using a key derived from the client
+secret and deployment identity. Use a strong, unique random client secret.
+Without a state directory the server keeps sessions in memory only.
+
+### Homelab deployment
+
+Update Homelab publishes a commit-tagged image to GHCR before running
+Ansible. The Docker host pulls that exact digest with a temporary workflow
+credential. Changes limited to apps still require a manual Update Homelab run.
+The private Traefik route is `https://homelab.suskins.co.uk`. Gatus checks
+`/v1/bootstrap`. No public DNS entry is needed.
+
+Add these four entries to the encrypted Ansible vault before enabling the
+service. Until all four are present, the server and Authelia client are skipped.
+
+- `HOMELAB_OIDC_SECRET` holds the random client secret.
+- `HOMELAB_OIDC_SECRET_HASH` holds its Authelia-compatible password digest.
+- `HOMELAB_GITHUB_TOKEN` grants repository-scoped access as described above.
+- `HOMELAB_QBITTORRENT_API_KEY` grants access to the shared queue.
+
+Do not remove Vault keys as a way of stopping a running container. Remove
+the service registration through a reviewed change and revoke credentials.
 
 ## Layout
 

@@ -88,6 +88,27 @@ public final class Session {
 #if os(iOS)
     public private(set) var backend: Backend?
 
+    public func refreshAccess() async {
+        guard let current = backend else { return }
+        do {
+            let updated = try await current.refreshed()
+            guard !Task.isCancelled, backend == current, updated != current else { return }
+            if !updated.manifest.isAdmin {
+                try? await KeychainTokenStore(account: "github-recovery").clear()
+            }
+            guard backend == current, !Task.isCancelled else { return }
+            try await updated.saveManifest()
+            guard backend == current else { return }
+            appState?.stop()
+            useBackend(updated)
+            appState?.start()
+        } catch let error as URLError where error.code == .userAuthenticationRequired {
+            if backend == current, !Task.isCancelled { await signOut() }
+        } catch {
+            // Keep the last known manifest during an outage for Actions recovery.
+        }
+    }
+
     public func useBackend(_ connection: Backend) {
         backend = connection
         healthMonitor = HealthMonitor(cache: HealthCache(appGroup: configuration.appGroup ?? ""))

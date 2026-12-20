@@ -19,16 +19,13 @@ var poster = regexp.MustCompile(`^/t/p/(w[0-9]+|original)/[a-zA-Z0-9_-]+\.(jpg|p
 func (s *server) authorized(w http.ResponseWriter, r *http.Request) {
 	key, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	logout := r.Method == "DELETE" && r.URL.Path == "/v1/session"
-	g, valid := s.sessions.lookup(key, logout)
-	if !ok || !valid {
+	if !ok {
 		w.WriteHeader(401)
 		return
 	}
-	if logout {
-		if g.child != "" {
-			s.sessions.lookup(g.child, true)
-		}
-		w.WriteHeader(204)
+	g, status := s.session(r.Context(), key, logout)
+	if status != 200 {
+		w.WriteHeader(status)
 		return
 	}
 	if r.URL.Path == "/v1/manifest" && r.Method == "GET" {

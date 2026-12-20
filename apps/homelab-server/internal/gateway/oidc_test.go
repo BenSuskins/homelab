@@ -17,6 +17,8 @@ import (
 
 func TestBrowserLogin(t *testing.T) {
 	cfg, _ := fixture(t)
+	dir := t.TempDir()
+	t.Setenv("HOMELAB_STATE_DIR", dir)
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
@@ -35,6 +37,16 @@ func TestBrowserLogin(t *testing.T) {
 		respond(w, jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &key.PublicKey, Use: "sig", Algorithm: "RS256"}}})
 	})
 	mux.HandleFunc("/token", func(w http.ResponseWriter, r *http.Request) {
+		if r.FormValue("grant_type") == "refresh_token" {
+			if r.FormValue("refresh_token") != "rotating" {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(400)
+				respond(w, map[string]string{"error": "invalid_grant"})
+				return
+			}
+			respond(w, map[string]string{"access_token": "refreshed", "refresh_token": "rotated", "token_type": "Bearer"})
+			return
+		}
 		if r.FormValue("code") != "demo" || oauth2.S256ChallengeFromVerifier(r.FormValue("code_verifier")) != auth.Get("code_challenge") {
 			w.WriteHeader(400)
 			return
@@ -50,9 +62,13 @@ func TestBrowserLogin(t *testing.T) {
 			t.Error(err)
 			return
 		}
-		respond(w, map[string]string{"id_token": serialized, "token_type": "Bearer", "access_token": "for-userinfo"})
+		respond(w, map[string]string{"id_token": serialized, "token_type": "Bearer", "access_token": "for-userinfo", "refresh_token": "rotating"})
 	})
 	mux.HandleFunc("/userinfo", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "Bearer refreshed" {
+			respond(w, map[string]any{"sub": "test-person", "groups": []string{"household"}})
+			return
+		}
 		if r.Header.Get("Authorization") != "Bearer for-userinfo" {
 			w.WriteHeader(401)
 			return
@@ -94,14 +110,51 @@ func TestBrowserLogin(t *testing.T) {
 	if json.Unmarshal(exchange.Body.Bytes(), &creds) != nil || creds.Token == creds.WidgetToken {
 		t.Fatal("invalid credentials")
 	}
+	h, err = New(context.Background(), cfg.config)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !strings.Contains(request(h, "GET", "/v1/manifest", creds.Token, "").Body.String(), `"isAdmin":true`) {
 		t.Fatal("missing admin role")
 	}
 	if request(h, "GET", "/v1/manifest", creds.WidgetToken, "").Code != 200 {
 		t.Fatal("widget unavailable")
 	}
-	request(h, "DELETE", "/v1/session", creds.Token, "")
+	// Force periodic revalidation and simulate a group change.
+	expire := func(expected string) {
+		var store sessions
+		if err := store.open(dir, cfg.config); err != nil {
+			t.Fatal(err)
+		}
+		record := store.devices[digest(creds.Token)].record
+		if record.Token.RefreshToken != expected {
+			t.Fatal("unexpected refresh credential")
+		}
+		record.Checked = time.Now().Add(-2 * time.Hour)
+		if err := store.persist(record); err != nil {
+			t.Fatal(err)
+		}
+		h, err = New(context.Background(), cfg.config)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	expire("rotating")
+	if request(h, "GET", "/v1/manifest", creds.WidgetToken, "").Code != 200 {
+		t.Fatal("widget failed to refresh")
+	}
+	if !strings.Contains(request(h, "GET", "/v1/manifest", creds.Token, "").Body.String(), `"isAdmin":false`) {
+		t.Fatal("admin access survived group change")
+	}
+	expire("rotated")
+	if request(h, "GET", "/v1/manifest", creds.Token, "").Code != 401 {
+		t.Fatal("invalid grant survived")
+	}
+	h, err = New(context.Background(), cfg.config)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if request(h, "GET", "/v1/manifest", creds.WidgetToken, "").Code != 401 {
-		t.Fatal("widget session survived logout")
+		t.Fatal("widget session survived revocation")
 	}
 }

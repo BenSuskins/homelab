@@ -1,15 +1,15 @@
 import Foundation
 
-public struct BackendManifest: Codable, Sendable {
-    public struct Addon: Codable, Sendable {
+public struct BackendManifest: Codable, Equatable, Sendable {
+    public struct Addon: Codable, Equatable, Sendable {
         public let id: String
         public let repository: String?
         public let branch: String?
         public let workflows: [String]?
     }
     public let addons: [Addon]
-    public struct Placement: Codable, Sendable {
-        public struct Options: Codable, Sendable {
+    public struct Placement: Codable, Equatable, Sendable {
+        public struct Options: Codable, Equatable, Sendable {
             public let limit: Int?
             public let show_duration: Bool?
             public let hide_when_empty: Bool?
@@ -18,7 +18,7 @@ public struct BackendManifest: Codable, Sendable {
         public let view: String
         public let options: Options?
     }
-    public struct Layout: Codable, Sendable {
+    public struct Layout: Codable, Equatable, Sendable {
         public let tabs: [String: [Placement]]
         public let widgets: [Placement]
     }
@@ -41,7 +41,7 @@ public struct BackendManifest: Codable, Sendable {
 }
 
 #if os(iOS)
-public struct Backend: Codable, Sendable, TokenProviding {
+public struct Backend: Codable, Equatable, Sendable, TokenProviding {
     public let origin: URL
     public let manifest: BackendManifest
     private let credential: String
@@ -117,12 +117,27 @@ public struct Backend: Codable, Sendable, TokenProviding {
         return backend
     }
 
-    public func isRevoked() async -> Bool {
+    func refreshed() async throws -> Backend {
         var request = URLRequest(url: origin.appendingPathComponent("v1/manifest"))
         request.setValue("Bearer " + credential, forHTTPHeaderField: "Authorization")
-        guard let (_, response) = try? await Self.network.data(for: request),
-              let http = response as? HTTPURLResponse else { return false }
-        return [401, 403].contains(http.statusCode)
+        let (data, response) = try await Self.network.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        if [401, 403].contains(http.statusCode) { throw URLError(.userAuthenticationRequired) }
+        guard http.statusCode == 200 else { throw URLError(.badServerResponse) }
+        let updated = try JSONDecoder().decode(BackendManifest.self, from: data)
+        return Backend(origin: origin, manifest: updated, credential: credential)
+    }
+
+    func saveManifest() async throws {
+        try await Self.store.save(String(decoding: JSONEncoder().encode(self), as: UTF8.self))
+        if let value = await Self.widgetStore.token(),
+           let previous = try? JSONDecoder().decode(Self.self, from: Data(value.utf8)),
+           previous.origin == origin {
+            let widget = Backend(origin: origin, manifest: manifest, credential: previous.credential)
+            try? await Self.widgetStore.save(String(decoding: JSONEncoder().encode(widget), as: UTF8.self))
+        }
+        UserDefaults(suiteName: HomelabConfiguration.iOS.appGroup)?.set(
+            manifest.layout.widgets.map(\.view), forKey: "enabledWidgets")
     }
 
     public func disconnect() async {

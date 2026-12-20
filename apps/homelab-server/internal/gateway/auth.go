@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"regexp"
 	"sync"
 	"time"
@@ -20,7 +21,8 @@ import (
 type grant struct {
 	login                        string
 	widget                       bool
-	child                        string
+	groups                       []string
+	token                        oauth2.Token
 	challenge, verifier, subject string
 	role                         access.Role
 	expires                      time.Time
@@ -57,10 +59,11 @@ func (t *tickets) lookup(key string, consume bool) (grant, bool) {
 }
 
 type server struct {
-	config                   Config
-	pending, codes, sessions tickets
-	provider                 *oidc.Provider
-	oauth                    oauth2.Config
+	config         Config
+	pending, codes tickets
+	sessions       sessions
+	provider       *oidc.Provider
+	oauth          oauth2.Config
 }
 
 func New(ctx context.Context, c Config) (http.Handler, error) {
@@ -70,8 +73,11 @@ func New(ctx context.Context, c Config) (http.Handler, error) {
 	}
 	s := &server{config: c, provider: p, oauth: oauth2.Config{
 		ClientID: c.ClientID, ClientSecret: c.Secret, Endpoint: p.Endpoint(), RedirectURL: c.Origin + "/v1/callback",
-		Scopes: []string{oidc.ScopeOpenID, "groups", "profile"},
+		Scopes: []string{oidc.ScopeOpenID, "groups", "profile", "offline_access"},
 	}}
+	if err := s.sessions.open(os.Getenv("HOMELAB_STATE_DIR"), c); err != nil {
+		return nil, err
+	}
 	return s.routes(), nil
 }
 func respond(w http.ResponseWriter, v any) {
@@ -107,7 +113,7 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 	verifier := oauth2.GenerateVerifier()
 	state := s.pending.issue(grant{challenge: challenge, verifier: verifier, expires: time.Now().Add(5 * time.Minute)})
 	http.SetCookie(w, &http.Cookie{Name: "__Host-login", Path: "/", Value: state, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: 300})
-	http.Redirect(w, r, s.oauth.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier), oidc.Nonce(state)), 302)
+	http.Redirect(w, r, s.oauth.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier), oidc.Nonce(state), oauth2.SetAuthURLParam("prompt", "consent")), 302)
 }
 func (s *server) callback(w http.ResponseWriter, r *http.Request) {
 	state := r.URL.Query().Get("state")
@@ -135,10 +141,7 @@ func (s *server) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	info, err := s.provider.UserInfo(ctx, oauth2.StaticTokenSource(token))
-	var user struct {
-		Groups []string `json:"groups"`
-		Login  string   `json:"preferred_username"`
-	}
+	var user identity
 	if err != nil || info.Subject != id.Subject || info.Claims(&user) != nil {
 		w.WriteHeader(401)
 		return
@@ -148,6 +151,12 @@ func (s *server) callback(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "No Homelab group assigned", 403)
 		return
 	}
+	if token.RefreshToken == "" {
+		http.Error(w, "Authelia must grant offline_access", 403)
+		return
+	}
+	g.groups = user.Groups
+	g.token.RefreshToken = token.RefreshToken
 	g.subject = id.Subject
 	g.login = user.Login
 	if g.login == "" {
@@ -169,8 +178,10 @@ func (s *server) exchange(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(401)
 		return
 	}
-	g.expires = time.Now().Add(8 * time.Hour)
-	widget := grant{widget: true, subject: g.subject, role: access.User, expires: g.expires}
-	g.child = s.sessions.issue(widget)
-	respond(w, map[string]string{"token": s.sessions.issue(g), "widgetToken": g.child})
+	app, widget, err := s.sessions.start(g)
+	if err != nil {
+		w.WriteHeader(500)
+		return
+	}
+	respond(w, map[string]string{"token": app, "widgetToken": widget})
 }
