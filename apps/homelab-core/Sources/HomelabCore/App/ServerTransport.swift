@@ -30,7 +30,8 @@ public struct HomelabTransport: ServerTransport {
     }
 
     public func send(_ request: URLRequest) async throws -> ServerResponse {
-        let routed = try await Backend.routed(request, addon: service.rawValue)
+        guard let backend = await Backend.current() else { throw URLError(.resourceUnavailable) }
+        let routed = try backend.routed(request, service: service)
         let (data, response) = try await Backend.network.data(for: routed)
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         var headers: [String: String] = [:]

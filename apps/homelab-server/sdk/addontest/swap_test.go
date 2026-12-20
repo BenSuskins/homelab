@@ -1,0 +1,53 @@
+package addontest_test
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/BenSuskins/homelab/apps/homelab-server/addons/loki"
+	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
+	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addontest"
+	"go.yaml.in/yaml/v3"
+)
+
+func TestSwapDuringLogQuery(test *testing.T) {
+	var config yaml.Node
+	if err := yaml.Unmarshal([]byte("enabled: true\nurl: https://logs.example.org"), &config); err != nil {
+		test.Fatal(err)
+	}
+	integration, err := loki.Definition().Configure(*config.Content[0])
+	if err != nil {
+		test.Fatal(err)
+	}
+
+	// Replace the provider before the same operation fetches its label lists.
+	var binding *addontest.Switch
+	initial := http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		if request.URL.Path == "/loki/api/v1/query_range" {
+			if err := binding.Swap(addontest.InMemory{Service: http.NotFoundHandler()}); err != nil {
+				test.Fatal(err)
+			}
+		}
+		addontest.Loki{Line: "before"}.ServeHTTP(response, request)
+	})
+	integration, binding = addontest.Bind(integration, addontest.InMemory{Service: initial})
+	routes := http.NewServeMux()
+	for _, operation := range integration.Operations(addon.Connection{Origin: integration.Origin}) {
+		routes.HandleFunc(operation.Pattern, operation.Handle)
+	}
+	query := func() *httptest.ResponseRecorder {
+		response := httptest.NewRecorder()
+		routes.ServeHTTP(response, httptest.NewRequest("GET", "/v1/addons/loki/logs?seconds=3600", nil))
+		return response
+	}
+	first := query()
+	if first.Code != 200 || !strings.Contains(first.Body.String(), `"hosts":["lab"]`) ||
+		!strings.Contains(first.Body.String(), `"containers":["app"]`) {
+		test.Fatalf("provider changed in flight: %s", first.Body)
+	}
+	if next := query(); next.Code != 502 {
+		test.Errorf("replacement ignored: %d", next.Code)
+	}
+}

@@ -82,6 +82,8 @@ func TestAddonContracts(test *testing.T) {
 		check(user, "GET", "prometheus/dashboard/hour", "", 200, "0.25")
 		check(user, "GET", "loki/logs?seconds=3600", "", 200, "hello")
 		check(widget, "GET", "loki/logs?seconds=3600", "", 403, "")
+		check(user, "POST", "plex/login", "", 200, "code=sample")
+		check(user, "GET", "plex/login/42", "", 200, `"token":"library"`)
 		check(user, "GET", "plex/arrivals", "", 200, "Arrival")
 		check(user, "GET", "seerr/auth/me", "", 200, `"canManageRequests":false`)
 		check(user, "POST", "seerr/request", `{"kind":"movie","id":42}`, 200, "pending")

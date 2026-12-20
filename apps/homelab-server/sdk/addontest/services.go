@@ -84,6 +84,16 @@ type Plex struct{ Title string }
 
 func (fake Plex) ServeHTTP(response http.ResponseWriter, request *http.Request) {
 	switch request.URL.Path {
+	case "/api/v2/pins":
+		if request.Method != "POST" || request.URL.Query().Get("strong") != "true" ||
+			request.Header.Get("X-Plex-Client-Identifier") == "" {
+			response.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		response.WriteHeader(http.StatusCreated)
+		io.WriteString(response, `{"id":42,"code":"sample","expires_in":300}`)
+	case "/api/v2/pins/42":
+		io.WriteString(response, `{"id":42,"authToken":"library"}`)
 	case "/identity":
 		io.WriteString(response, `{"MediaContainer":{"machineIdentifier":"home"}}`)
 	case "/api/v2/resources":

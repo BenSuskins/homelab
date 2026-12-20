@@ -25,19 +25,6 @@ extension SeerrRequest {
 }
 
 extension SeerrRequest {
-    public struct QueueItem: Decodable, Equatable, Sendable {
-        struct Episode: Decodable, Equatable, Sendable {
-            let seasonNumber: Int?
-        }
-
-        let episode: Episode?
-        let downloadId: String?
-        let status: String?
-        let size: Double?
-        let sizeLeft: Double?
-        let timeLeft: String?
-    }
-
     public struct Transfer: Decodable, Equatable, Sendable {
         public enum Stage: String, Decodable, Sendable {
             case failed = "Download failed"

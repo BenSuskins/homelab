@@ -65,3 +65,26 @@ struct BackendManifestTests {
         try await client.squashMerge(pullRequestNumber: 7)
     }
 }
+
+extension BackendManifestTests {
+    @Test func addonRequestsStayOnTheSignedInServer() throws {
+        let data = Data("""
+        {"origin":"https://lab.example.org","credential":"app-session","manifest":{
+          "name":"Test","login":"alex","isAdmin":false,"addons":[{"id":"seerr"}],
+          "layout":{"tabs":{},"widgets":[]}
+        }}
+        """.utf8)
+        let backend = try JSONDecoder().decode(Backend.self, from: data)
+        var search = URLRequest(url: URL(string: "/search?query=a%2Bb")!)
+        search.setValue("provider-cookie", forHTTPHeaderField: "Cookie")
+        search.setValue("media-session", forHTTPHeaderField: "X-Homelab-Media")
+        let request = try backend.routed(search, service: .seerr)
+        #expect(request.url?.absoluteString == "https://lab.example.org/v1/addons/seerr/search?query=a%2Bb")
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer app-session")
+        #expect(request.value(forHTTPHeaderField: "Cookie") == nil)
+        #expect(request.value(forHTTPHeaderField: "X-Homelab-Media") == "media-session")
+        #expect(throws: URLError.self) { try backend.routed(search, service: .qbittorrent) }
+        let external = URLRequest(url: URL(string: "https://provider.example.org/search")!)
+        #expect(throws: URLError.self) { try backend.routed(external, service: .seerr) }
+    }
+}

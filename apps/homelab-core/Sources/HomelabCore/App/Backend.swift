@@ -212,11 +212,13 @@ public struct Backend: HealthProviding, LogsProviding, Codable, Equatable, Senda
         URLSessionTransport(tokens: self, session: Self.network, apiRoot: origin.appendingPathComponent("v1/addons/github"), usesBackend: true)
     }
 
-    static func routed(_ input: URLRequest, addon: String) async throws -> URLRequest {
-        guard let backend = await current(), let source = input.url,
-              var components = URLComponents(url: backend.origin, resolvingAgainstBaseURL: false)
-        else { throw URLError(.resourceUnavailable) }
-        let enabled = backend.manifest.addons.map(\.id)
+    func routed(_ input: URLRequest, service: HomelabTransport.Service) throws -> URLRequest {
+        guard let source = input.url, source.scheme == nil, source.host == nil,
+              source.path.hasPrefix("/"), !source.pathComponents.contains(".."),
+              var components = URLComponents(url: origin, resolvingAgainstBaseURL: false)
+        else { throw URLError(.badURL) }
+        let addon = service.rawValue
+        let enabled = manifest.addons.map(\.id)
         let route = addon == "plex" && !enabled.contains("plex") && source.path.hasPrefix("/login") ? "seerr" : addon
         guard enabled.contains(route) else { throw URLError(.resourceUnavailable) }
         components.path = "/v1/addons/" + route + source.path
@@ -229,7 +231,7 @@ public struct Backend: HealthProviding, LogsProviding, Codable, Equatable, Senda
         for key in ["X-Homelab-Device", "X-Homelab-Library", "X-Homelab-Media"] {
             request.setValue(input.value(forHTTPHeaderField: key), forHTTPHeaderField: key)
         }
-        request.setValue("Bearer " + backend.credential, forHTTPHeaderField: "Authorization")
+        request.setValue("Bearer " + credential, forHTTPHeaderField: "Authorization")
         return request
     }
 }

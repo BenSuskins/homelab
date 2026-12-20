@@ -60,7 +60,7 @@ compile is what there is to prove.
 The two share HomelabCore models and polling logic. iOS authenticates with
 Authelia through the backend. macOS keeps its existing GitHub sign-in.
 
-- **GitHub writes- **Writes are behind Face ID.** Trigger, cancel and merge all deploy. Reads are
+- **GitHub writes are behind Face ID.** Trigger, cancel and merge all deploy. Reads are
   not gated — a status glance should not cost a prompt.
 - **There are no notifications.** A backgrounded iOS app is suspended within
   seconds, so the polling loop stops and a local notification could only fire
@@ -93,19 +93,15 @@ The backend queries the configured Prometheus origin. Service state comes from
 alert rule uses — and the host charts from `node_*`.
 
 Charts retain older samples when a host stops reporting.
-The window picker owns the Prometheus `step` and `rate()` interval for each
-span, so a 7-day chart is not sampled as if it were an hour.
-
-It groups by the Host Label, never `instance`, and never uses `up` for liveness,
-because those series are Remote-Written by Alloy and produce no `up`.
-
-GitHub remains available when the phone cannot reach Prometheus.
+The app sends the chosen time window to Homelab. The server picks the
+sampling step and rate interval, groups readings by host and returns the
+chart series and current snapshot. The widget fetches only service health.
 
 ## Logs under Health
 
-The backend forwards queries and WebSocket tails to Loki. It supports a one-hour history by default, host and container filters,
-and an explicit live-tail mode. Loki receives the same Friendly Name `host`
-label that Prometheus uses. The viewer does not include host journal logs.
+Homelab builds the Loki selector from the selected host and container.
+It returns a one-hour history by default. The live WebSocket sends batches
+of entries in the same format as the history response.
 
 Lines are read apart by `LogRecord`, because `loki.source.docker` ships
 container stdout verbatim — there is no level label to read, and every container
@@ -120,16 +116,6 @@ A level the line declared (`level=warn`, `"severity":"ERROR"`, a leading
 the detail sheet says which it is, and only a declared level is safe to filter
 on. Nothing is ever dropped for being misclassified — the level filter narrows
 what is shown, and the counts on the chips say what it is narrowing from.
-
-Two things about this screen were broken and are worth not re-breaking:
-
-- The unfiltered selector is `{container=~".+"}`. `URLComponents.queryItems`
-  does not escape `+`, and Go's `url.ParseQuery` reads a bare `+` as a space, so
-  Loki was being asked for `{container=~". "}` and answering — correctly — with
-  nothing. Both clients now build their query strings through `QueryEncoding`.
-- `/loki/api/v1/tail` answers with `{"streams": [...]}`, not the `status`/`data`
-  envelope the query endpoints use. Decoding a tail frame as a query response
-  fails on every frame, which is what made Live light up and show nothing.
 
 ### Request progress
 

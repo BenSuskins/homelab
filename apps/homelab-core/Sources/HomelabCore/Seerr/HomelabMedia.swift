@@ -425,8 +425,7 @@ public struct HomelabMedia: Sendable {
     }
 
     public func requests() async throws(SeerrFailure) -> [SeerrRequest] {
-        return try await requestPage().results
-
+        try await requestPage().results
     }
 
     public func requestPage(
@@ -506,7 +505,7 @@ public struct HomelabMedia: Sendable {
         preserveSessionOnUnauthorized: Bool = false
     ) async throws(SeerrFailure) -> Data {
         var components = URLComponents(url: apiURL(path), resolvingAgainstBaseURL: false)
-        if !query.isEmpty { components?.queryItems = query }
+        if !query.isEmpty { components?.percentEncodedQueryItems = QueryEncoding.encoded(query) }
         guard let url = components?.url else { throw .malformedResponse("Could not build request URL") }
         var request = URLRequest(url: url)
         request.httpMethod = method
@@ -549,7 +548,7 @@ public struct HomelabMedia: Sendable {
 
     private func get(_ path: String, query: [URLQueryItem] = []) async throws(SeerrFailure) -> Data {
         var components = URLComponents(url: apiURL(path), resolvingAgainstBaseURL: false)
-        if !query.isEmpty { components?.queryItems = query }
+        if !query.isEmpty { components?.percentEncodedQueryItems = QueryEncoding.encoded(query) }
         guard let url = components?.url else { throw .malformedResponse("Could not build request URL") }
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
@@ -605,7 +604,6 @@ public struct HomelabMedia: Sendable {
 
     private func apiURL(_ path: String) -> URL {
         baseURL.appendingPathComponent(path)
-
     }
 
     private func failure(for response: ServerResponse) -> SeerrFailure {
