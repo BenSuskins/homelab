@@ -1,0 +1,31 @@
+version: 1
+server:
+  name: Homelab
+  url: https://homelab.{{ domain }}
+auth:
+  issuer: https://authelia.{{ domain }}
+  client_id: homelab
+  groups:
+    user: "*"
+    admin: suskins_admin
+addons:
+  github:
+    enabled: true
+    repository: BenSuskins/homelab
+    branch: main
+    workflows: [update.yml, terraform.yml, clean.yml]
+  prometheus:
+    enabled: true
+    url: http://{{ monitor_ip }}:9090
+  loki:
+    enabled: true
+    url: http://{{ monitor_ip }}:3100
+  plex:
+    enabled: true
+    url: http://{{ mediaserver_ip }}:32400
+  seerr:
+    enabled: true
+    url: http://{{ mediaserver_ip }}:5055
+  qbittorrent:
+    enabled: true
+    url: http://{{ mediaserver_ip }}:9091

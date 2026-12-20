@@ -1,0 +1,46 @@
+---
+- name: Validate Homelab configuration and OIDC without live credentials
+  hosts: localhost
+  gather_facts: false
+  vars_files:
+    - ../group_vars/all.yml
+  vars:
+    AUTHELIA_OIDC_GATUS_SECRET: test
+    AUTHELIA_OIDC_GRAFANA_SECRET: test
+    AUTHELIA_OIDC_HOMEASSISTANT_SECRET: test
+    AUTHELIA_OIDC_PROXMOX_SECRET: test
+    AUTHELIA_OIDC_TREK_SECRET: test
+    AUTHELIA_OIDC_WEDDING_SECRET: test
+  tasks:
+    - name: Verify an unprovisioned lab omits the OIDC client
+      vars:
+        auth: "{{ lookup('template', '../config/authelia/configuration.yml.j2') | from_yaml }}"
+      ansible.builtin.assert:
+        that:
+          - not homelab_server_configured
+          - "'homelab' not in auth.identity_providers.oidc.clients | map(attribute='client_id')"
+
+    - name: Supply test credentials
+      ansible.builtin.set_fact:
+        HOMELAB_OIDC_SECRET: example-client
+        HOMELAB_OIDC_SECRET_HASH: example-hash
+        HOMELAB_GITHUB_TOKEN: example-github
+        HOMELAB_QBITTORRENT_API_KEY: example-qbt
+
+    - name: Render the server and Authelia templates
+      ansible.builtin.set_fact:
+        auth: "{{ lookup('template', '../config/authelia/configuration.yml.j2') | from_yaml }}"
+        backend: "{{ lookup('template', '../config/homelab-server/config.yml.j2') | from_yaml }}"
+
+    - name: Verify login, groups and service configuration
+      vars:
+        client: "{{ auth.identity_providers.oidc.clients | selectattr('client_id', 'equalto', backend.auth.client_id) | first }}"
+      ansible.builtin.assert:
+        that:
+          - homelab_server_configured
+          - client.redirect_uris == [backend.server.url + '/v1/callback']
+          - client.require_pkce and client.pkce_challenge_method == 'S256'
+          - "'offline_access' in client.scopes and 'refresh_token' in client.grant_types"
+          - backend.auth.groups.user == '*' and backend.auth.groups.admin == 'suskins_admin'
+          - backend.addons.github.repository == 'BenSuskins/homelab'
+          - "'example-' not in backend | to_json"

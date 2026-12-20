@@ -12,7 +12,38 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  publish-server:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ghcr.io/bensuskins/homelab-server@${{ steps.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: apps/homelab-server/go.mod
+          cache-dependency-path: apps/homelab-server/go.sum
+      - run: go test -race ./...
+        working-directory: apps/homelab-server
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: apps/homelab-server
+          push: true
+          tags: ghcr.io/bensuskins/homelab-server:${{ github.sha }}
+
   update:
+    needs: publish-server
+    permissions:
+      contents: read
+      packages: read
     runs-on: self-hosted
     steps:
       - name: Cleanup workspace
@@ -36,6 +67,9 @@ jobs:
           chmod 600 ~/.ansible_vault_pass ~/.ansible/vault.yml
 
       - name: Run Ansible
+        env:
+          HOMELAB_SERVER_IMAGE: ${{ needs.publish-server.outputs.image }}
+          HOMELAB_PULL_TOKEN: ${{ github.token }}
         run: |
           set -o pipefail
           ansible-playbook plays/update.yml --vault-password-file ~/.ansible_vault_pass 2>&1 | tee /tmp/ansible_output.txt

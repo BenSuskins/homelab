@@ -5,6 +5,7 @@
     traefik_private_networks: [192.168.0.0/24]
     cloudflare_ips: [173.245.48.0/20]
     all_services:
+      - {name: homelab-server, host: homelab.suskins.co.uk, ip: 192.168.0.202, port: 8793, scheme: http, secured: false, proxied: true, public: false}
       - {name: private, host: hub.suskins.co.uk, ip: 192.168.0.202, port: 8081, scheme: http, secured: false, proxied: true}
       - {name: authelia, host: authelia.suskins.co.uk, ip: 192.168.0.204, port: 9091, scheme: http, secured: false, proxied: true, public: true}
       - {name: family-archive, host: family-archive.suskins.co.uk, ip: 192.168.0.202, port: 8792, scheme: http, secured: false, proxied: true, public: false}
@@ -30,6 +31,15 @@
           - "'authelia' not in routes.http.routers['seerr-api'].middlewares"
           - "'ratelimit' in routes.http.routers['seerr-api'].middlewares"
           - "'security-headers' in routes.http.routers['seerr-api'].middlewares"
+    - name: Verify private native API ingress without browser forward-auth
+      vars:
+        api: "{{ routes.http.routers['homelab-server'] }}"
+      ansible.builtin.assert:
+        that:
+          - api.middlewares == ['private-network', 'ratelimit', 'security-headers']
+          - api.tls and api.entryPoints == ['websecure']
+          - routes.http.services['homelab-server'].loadBalancer.servers[0].url == 'http://192.168.0.202:8793'
+          - "'homelab' not in public_web_dns['suskins.co.uk'].cnames"
     - name: Verify the family archive uses only private-network ingress
       vars:
         archive: "{{ routes.http.routers['family-archive'] }}"

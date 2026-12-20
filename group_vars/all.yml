@@ -190,3 +190,11 @@ static_services:
 #    secured: true
 #    homepage: true
 #    proxied: true
+
+# Enable the OIDC client and service together once Vault is provisioned.
+homelab_server_configured: >-
+  {{ HOMELAB_OIDC_SECRET | default('') | length > 0
+     and HOMELAB_OIDC_SECRET_HASH | default('') | length > 0
+     and HOMELAB_GITHUB_TOKEN | default('') | length > 0
+     and HOMELAB_QBITTORRENT_API_KEY | default('') | length > 0 }}
+homelab_server_image: "{{ lookup('env', 'HOMELAB_SERVER_IMAGE') }}"
