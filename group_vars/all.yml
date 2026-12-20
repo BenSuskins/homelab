@@ -197,4 +197,3 @@ homelab_server_configured: >-
      and HOMELAB_OIDC_SECRET_HASH | default('') | length > 0
      and HOMELAB_GITHUB_TOKEN | default('') | length > 0
      and HOMELAB_QBITTORRENT_API_KEY | default('') | length > 0 }}
-homelab_server_image: "{{ lookup('env', 'HOMELAB_SERVER_IMAGE') }}"

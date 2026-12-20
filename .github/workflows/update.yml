@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths-ignore:
       - 'apps/**'
+      - '.github/workflows/publish-homelab-server.yml'
   workflow_dispatch:
 
 concurrency:
@@ -12,35 +13,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  publish-server:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-    outputs:
-      image: ghcr.io/bensuskins/homelab-server@${{ steps.build.outputs.digest }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: apps/homelab-server/go.mod
-          cache-dependency-path: apps/homelab-server/go.sum
-      - run: go test -race ./...
-        working-directory: apps/homelab-server
-      - uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ github.token }}
-      - id: build
-        uses: docker/build-push-action@v6
-        with:
-          context: apps/homelab-server
-          push: true
-          tags: ghcr.io/bensuskins/homelab-server:${{ github.sha }}
-
   update:
-    needs: publish-server
     permissions:
       contents: read
       packages: read
@@ -68,7 +41,6 @@ jobs:
 
       - name: Run Ansible
         env:
-          HOMELAB_SERVER_IMAGE: ${{ needs.publish-server.outputs.image }}
           HOMELAB_PULL_TOKEN: ${{ github.token }}
         run: |
           set -o pipefail

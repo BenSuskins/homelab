@@ -8,6 +8,35 @@
 - name: HOMELAB - Deploy backend
   when: homelab_server_configured
   block:
+    # Resolve once so a concurrent publication cannot change this deployment.
+    - name: HOMELAB - Request a pull-only registry token
+      ansible.builtin.uri:
+        url: https://ghcr.io/token?service=ghcr.io&scope=repository:bensuskins/homelab-server:pull
+        url_username: "{{ lookup('env', 'GITHUB_ACTOR') }}"
+        url_password: "{{ lookup('env', 'HOMELAB_PULL_TOKEN') }}"
+        force_basic_auth: true
+        return_content: true
+        follow_redirects: none
+      register: homelab_registry_token
+      no_log: true
+
+    - name: HOMELAB - Resolve the last published main image
+      ansible.builtin.uri:
+        url: https://ghcr.io/v2/bensuskins/homelab-server/manifests/main
+        method: HEAD
+        follow_redirects: none
+        headers:
+          Authorization: "Bearer {{ (homelab_registry_token.content | from_json).token }}"
+          Accept: >-
+            application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json,
+            application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json
+      register: homelab_manifest
+      no_log: true
+
+    - name: HOMELAB - Pin the deployment to the resolved digest
+      ansible.builtin.set_fact:
+        homelab_server_image: "ghcr.io/bensuskins/homelab-server@{{ homelab_manifest.docker_content_digest }}"
+
     - name: HOMELAB - Require a published image
       ansible.builtin.assert:
         that:

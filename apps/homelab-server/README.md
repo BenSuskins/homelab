@@ -71,9 +71,17 @@ Without a state directory the server keeps sessions in memory only.
 
 ### Homelab deployment
 
-Update Homelab publishes a commit-tagged image to GHCR before running
-Ansible. The Docker host pulls that exact digest with a temporary workflow
-credential. Changes limited to apps still require a manual Update Homelab run.
+Publish Homelab server tests and publishes the backend to GHCR on changes
+to this directory or its publishing workflow on main. It tags the image
+with the commit SHA and `main`. You can also run it manually on main.
+
+Update Homelab runs independently. Ansible resolves the latest published
+`main` tag once and pulls that digest using a temporary read-only credential.
+For the first installation, wait for publication before enabling the Vault
+entries. For server-only changes, run Update Homelab after publication.
+If a commit changes both infrastructure and backend, the concurrent update
+can pick up the previous image. Run Update Homelab again after publication
+to deploy the new one.
 The private Traefik route is `https://homelab.suskins.co.uk`. Gatus checks
 `/v1/bootstrap`. No public DNS entry is needed.
 
