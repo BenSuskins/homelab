@@ -6,15 +6,18 @@ public struct URLSessionTransport: GitHubTransport {
     private let session: URLSession
     private let tokens: any TokenProviding
     private let apiRoot: URL
+    public let usesBackend: Bool
 
     public init(
         tokens: any TokenProviding,
         session: URLSession = .shared,
-        apiRoot: URL = URL(string: "https://api.github.com")!
+        apiRoot: URL = URL(string: "https://api.github.com")!,
+        usesBackend: Bool = false
     ) {
         self.tokens = tokens
         self.session = session
         self.apiRoot = apiRoot
+        self.usesBackend = usesBackend
     }
 
     public func send(_ request: GitHubRequest) async throws(GitHubFailure) -> Data {

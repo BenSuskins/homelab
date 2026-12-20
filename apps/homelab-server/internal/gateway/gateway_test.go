@@ -6,193 +6,214 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/access"
+	"github.com/BenSuskins/homelab/apps/homelab-server/internal/session"
+	"github.com/BenSuskins/homelab/apps/homelab-server/internal/sessionfile"
 	"golang.org/x/oauth2"
-	"reflect"
 )
 
-func fixture(t *testing.T) (*server, []byte) {
-	t.Helper()
+func fixture(test *testing.T) (*server, []byte) {
+	test.Helper()
 	for _, name := range []string{"AUTHELIA_CLIENT_SECRET", "GITHUB_TOKEN", "QBITTORRENT_API_KEY"} {
-		t.Setenv(name, "sensitive-"+name)
+		test.Setenv(name, "sensitive-"+name)
 	}
 	data, err := os.ReadFile("../../config.example.yml")
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
-	c, err := Load(data)
+	config, err := Load(data)
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
-	return &server{config: c}, data
+	return &server{config: config, sessions: session.New(new(sessionfile.Store), nil, config.Groups, nil)}, data
 }
 
-func request(h http.Handler, method, path, key, body string) *httptest.ResponseRecorder {
-	r := httptest.NewRequest(method, path, strings.NewReader(body))
-	r.Header.Set("Authorization", "Bearer "+key)
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, r)
-	return w
+func request(handler http.Handler, method, path, key, body string) *httptest.ResponseRecorder {
+	incoming := httptest.NewRequest(method, path, strings.NewReader(body))
+	incoming.Header.Set("Authorization", "Bearer "+key)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, incoming)
+	return response
 }
 
-func TestConfig(t *testing.T) {
-	s, data := fixture(t)
+func TestConfig(test *testing.T) {
+	gateway, data := fixture(test)
 	for _, change := range [][2]string{{"  plex:", "  github:"}, {"  seerr:", "  unregistered:"}, {"github.activity", "loki.logs"}, {"enabled: true", "token: secret"}, {"update.yml", "../bad.yml"}, {"https://auth", "http://auth"}} {
 		if _, err := Load([]byte(strings.Replace(string(data), change[0], change[1], 1))); err == nil {
-			t.Errorf("accepted %v", change)
+			test.Errorf("accepted %v", change)
 		}
 	}
-	g := s.config.Groups
-	if g.Role(nil) != access.Denied || g.Role([]string{"household"}) != access.User || g.Role([]string{"household", "operators"}) != access.Admin {
-		t.Fatal("unexpected roles")
+	handoff := gateway.config.Groups
+	if handoff.Role(nil) != access.Denied || handoff.Role([]string{"household"}) != access.User ||
+		handoff.Role([]string{"household", "operators"}) != access.Admin {
+		test.Fatal("unexpected roles")
 	}
 }
-func TestHandoffAndLogout(t *testing.T) {
-	s, _ := fixture(t)
-	h := s.routes()
-	if request(h, "GET", "/v1/manifest", "", "").Code != 401 {
-		t.Fatal("anonymous access")
+
+func TestHandoffAndLogout(test *testing.T) {
+	gateway, _ := fixture(test)
+	handler := gateway.routes()
+	if request(handler, "GET", "/v1/manifest", "", "").Code != 401 {
+		test.Fatal("anonymous access")
 	}
-	v := oauth2.GenerateVerifier()
-	g := grant{groups: []string{"household"}, role: access.User, challenge: oauth2.S256ChallengeFromVerifier(v), expires: time.Now().Add(time.Minute)}
-	code := s.codes.issue(g)
-	exchange := func(code, v string) *httptest.ResponseRecorder {
-		return request(h, "POST", "/v1/session", "", `{"code":"`+code+`","verifier":"`+v+`"}`)
+	verifier := oauth2.GenerateVerifier()
+	handoff := grant{
+		user:      session.Identity{Groups: []string{"household"}},
+		challenge: oauth2.S256ChallengeFromVerifier(verifier),
+		expires:   time.Now().Add(time.Minute),
 	}
-	if exchange(s.codes.issue(g), "wrong").Code != 401 {
-		t.Fatal("wrong verifier accepted")
+	code := gateway.codes.issue(handoff)
+	exchange := func(code, verifier string) *httptest.ResponseRecorder {
+		return request(handler, "POST", "/v1/session", "", `{"code":"`+code+`","verifier":"`+verifier+`"}`)
 	}
-	w := exchange(code, v)
+	if exchange(gateway.codes.issue(handoff), "wrong").Code != 401 {
+		test.Fatal("wrong verifier accepted")
+	}
+	response := exchange(code, verifier)
 	var out struct{ Token string }
-	if json.Unmarshal(w.Body.Bytes(), &out) != nil || out.Token == "" || exchange(code, v).Code != 401 {
-		t.Fatal("invalid or reusable handoff")
+	if json.Unmarshal(response.Body.Bytes(), &out) != nil || out.Token == "" ||
+		exchange(code, verifier).Code != 401 {
+		test.Fatal("invalid or reusable handoff")
 	}
-	w = request(h, "GET", "/v1/manifest", out.Token, "")
-	if w.Code != 200 || strings.Contains(w.Body.String(), "sensitive") || strings.Contains(w.Body.String(), "http://") || !strings.Contains(w.Body.String(), `"isAdmin":false`) {
-		t.Fatal("manifest exposure")
+	response = request(handler, "GET", "/v1/manifest", out.Token, "")
+	if response.Code != 200 || strings.Contains(response.Body.String(), "sensitive") ||
+		strings.Contains(response.Body.String(), "http://") ||
+		!strings.Contains(response.Body.String(), `"isAdmin":false`) {
+		test.Fatal("manifest exposure")
 	}
-	if request(h, "DELETE", "/v1/session", out.Token, "").Code != 204 || request(h, "GET", "/v1/manifest", out.Token, "").Code != 401 {
-		t.Fatal("revocation failed")
+	if request(handler, "DELETE", "/v1/session", out.Token, "").Code != 204 ||
+		request(handler, "GET", "/v1/manifest", out.Token, "").Code != 401 {
+		test.Fatal("revocation failed")
 	}
 }
-func TestProviderBoundary(t *testing.T) {
-	s, _ := fixture(t)
-	github := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer sensitive-GITHUB_TOKEN" {
-			t.Error("credential mismatch")
+
+func TestProviderBoundary(test *testing.T) {
+	gateway, _ := fixture(test)
+	github := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, incoming *http.Request) {
+		if incoming.Header.Get("Authorization") != "Bearer sensitive-GITHUB_TOKEN" {
+			test.Error("credential mismatch")
 		}
-		b, _ := io.ReadAll(r.Body)
-		switch r.URL.Path {
+		payload, _ := io.ReadAll(incoming.Body)
+		switch incoming.URL.Path {
 		case "/graphql":
-			if strings.Contains(string(b), "mutation") || !strings.Contains(string(b), "mergeable") {
-				t.Error("arbitrary query or missing mergeability")
+			defer io.WriteString(response, `{"data":{"repository":{"pullRequests":{"nodes":[]}}}}`)
+			if strings.Contains(string(payload), "mutation") ||
+				!strings.Contains(string(payload), "mergeable") {
+				test.Error("arbitrary query or missing mergeability")
 			}
 		case "/repos/example/infrastructure/actions/workflows/update.yml/dispatches":
-			if string(b) != `{"ref":"main","inputs":{"env":"test"}}` {
-				t.Errorf("bad dispatch %s", b)
+			if string(payload) != `{"ref":"main","inputs":{"env":"test"}}` {
+				test.Errorf("bad dispatch %s", payload)
 			}
 		default:
-			t.Error("unexpected path", r.URL.Path)
+			test.Error("unexpected path", incoming.URL.Path)
 		}
-		w.Header().Set("Set-Cookie", "secret=x")
-		w.WriteHeader(200)
+		response.Header().Set("Set-Cookie", "secret=x")
+		response.WriteHeader(200)
 	}))
 	defer github.Close()
-	s.config.Addons[0].URL = github.URL
-	h := s.routes()
+	gateway.config.Addons[0].URL = github.URL
+	handler := gateway.routes()
 	issue := func(role access.Role) string {
 		group := "household"
 		if role == access.Admin {
 			group = "operators"
 		}
-		key, _, err := s.sessions.start(grant{groups: []string{group}})
+		key, _, err := gateway.sessions.Start(session.Identity{Groups: []string{group}}, "")
 		if err != nil {
-			t.Fatal(err)
+			test.Fatal(err)
 		}
 		return key
 	}
 	read, write := issue(access.User), issue(access.Admin)
-	const dispatch = "/actions/workflows/update.yml/dispatches"
+	const dispatch = "/dispatch/update.yml"
 	for _, tc := range []struct {
 		method, path, key, body string
 		status                  int
 	}{
 		{"POST", dispatch, read, "", 403}, {"POST", dispatch, write, `{"ref":"other"}`, 400},
 		{"POST", dispatch, write, `{"ref":"main","inputs":{"env":"test"}}`, 200},
-		{"POST", "/graphql", read, `{"query":"mutation{}"}`, 200},
+		{"GET", "/pulls", read, "", 200},
+		{"POST", "/graphql", read, `{"query":"mutation{}"}`, 403},
 		{"GET", "/repos/evil/other/pulls/1", write, "", 403},
-		{"POST", "/actions/workflows/unknown.yml/dispatches", write, "", 400},
-		{"POST", "/actions/runs/1/cancel", read, "", 403},
-		{"PUT", "/pulls/3/merge", read, "", 403},
+		{"POST", "/dispatch/unknown.yml", write, "", 400},
+		{"POST", "/cancel/1", read, "", 403},
+		{"PUT", "/merge/3", read, "", 403},
 	} {
-		w := request(h, tc.method, "/v1/addons/github"+tc.path, tc.key, tc.body)
-		if w.Code != tc.status || w.Header().Get("Set-Cookie") != "" {
-			t.Errorf("%s got %d, expected %d", tc.path, w.Code, tc.status)
+		response := request(handler, tc.method, "/v1/addons/github"+tc.path, tc.key, tc.body)
+		if response.Code != tc.status || response.Header().Get("Set-Cookie") != "" {
+			test.Errorf("%s got %d, expected %d", tc.path, response.Code, tc.status)
 		}
 	}
 	for _, path := range []string{"prometheus/api/v1/admin/tsdb/delete_series"} {
-		if request(h, "POST", "/v1/addons/"+path, read, "").Code != 403 {
-			t.Fatal(path)
+		if request(handler, "POST", "/v1/addons/"+path, read, "").Code != 403 {
+			test.Fatal(path)
 		}
 	}
 }
 
-func TestUserMediaAndWidgetIsolation(t *testing.T) {
-	s, _ := fixture(t)
-	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "" {
-			t.Error("leaked bearer token")
+func TestUserMediaAndWidgetIsolation(test *testing.T) {
+	gateway, _ := fixture(test)
+	svc := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, incoming *http.Request) {
+		if incoming.Header.Get("Authorization") != "" {
+			test.Error("leaked bearer token")
 		}
-		if r.URL.Path == "/api/v2/torrents/pause" && r.Header.Get("X-API-Key") != "sensitive-QBITTORRENT_API_KEY" {
-			t.Error("missing API key")
+		if incoming.URL.Path == "/api/v2/app/version" {
+			io.WriteString(response, "v5.0.0")
+			return
 		}
-		w.WriteHeader(201)
+		if incoming.URL.Path == "/api/v2/torrents/stop" &&
+			incoming.Header.Get("X-API-Key") != "sensitive-QBITTORRENT_API_KEY" {
+			test.Error("missing API key")
+		}
+		response.WriteHeader(201)
 	}))
 	defer svc.Close()
-	for i := range s.config.Addons {
-		s.config.Addons[i].URL = svc.URL
+	for index := range gateway.config.Addons {
+		gateway.config.Addons[index].URL = svc.URL
 	}
-	h := s.routes()
-	user, widget, err := s.sessions.start(grant{groups: []string{"household"}})
+	handler := gateway.routes()
+	user, widget, err := gateway.sessions.Start(session.Identity{Groups: []string{"household"}}, "")
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
-	for _, path := range []string{"seerr/api/v1/request", "qbittorrent/api/v2/torrents/pause"} {
-		if request(h, "POST", "/v1/addons/"+path, user, "{}").Code != 201 {
-			t.Fatal("user blocked", path)
+	for path, body := range map[string]string{"seerr/api/v1/request": `{"mediaType":"movie","mediaId":12}`, "qbittorrent/api/v2/torrents/pause": "hashes=all"} {
+		if request(handler, "POST", "/v1/addons/"+path, user, body).Code != 201 {
+			test.Fatal("user blocked", path)
 		}
-		if request(h, "POST", "/v1/addons/"+path, widget, "{}").Code != 403 {
-			t.Fatal("widget allowed", path)
+		if request(handler, "POST", "/v1/addons/"+path, widget, body).Code != 403 {
+			test.Fatal("widget allowed", path)
 		}
 	}
 }
 
-func TestLayoutAndSecrets(t *testing.T) {
-	s, data := fixture(t)
+func TestLayoutAndSecrets(test *testing.T) {
+	gateway, data := fixture(test)
 	base, _, _ := strings.Cut(string(data), "layout:")
 	defaults, err := Load([]byte(base))
-	if err != nil || !reflect.DeepEqual(defaults.Layout, s.config.Layout) {
-		t.Errorf("defaults differ: %v %+v", err, defaults.Layout)
+	if err != nil || !reflect.DeepEqual(defaults.Layout, gateway.config.Layout) {
+		test.Errorf("defaults differ: %v %+v", err, defaults.Layout)
 	}
 	example := base + "layout:\n  tabs:\n    home:\n      - view: github.activity\n        options: {limit: 3, show_duration: false}\n  widgets: []\n"
-	c, err := Load([]byte(example))
-	if err != nil || c.Layout.Tabs["home"][0].Options["limit"] != 3 || len(c.Layout.Widgets) != 0 {
-		t.Fatal("options", err)
+	config, err := Load([]byte(example))
+	if err != nil || config.Layout.Tabs["home"][0].Options["limit"] != 3 || len(config.Layout.Widgets) != 0 {
+		test.Fatal("options", err)
 	}
 	for _, bad := range []string{"limit: -1", "limit: true", "unknown: 1"} {
 		if _, err := Load([]byte(strings.Replace(example, "limit: 3", bad, 1))); err == nil {
-			t.Fatal(bad)
+			test.Fatal(bad)
 		}
 	}
-	t.Setenv("GITHUB_TOKEN", "")
+	test.Setenv("GITHUB_TOKEN", "")
 	if _, err := Load(data); err == nil {
-		t.Fatal("missing env var")
+		test.Fatal("missing env var")
 	}
 	if _, err := Load([]byte(strings.Replace(base, "enabled: true", "enabled: false", 1))); err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
 }

@@ -5,6 +5,7 @@ RUN --mount=type=secret,id=build_ca,target=/etc/ssl/certs/ca-certificates.crt go
 COPY cmd cmd
 COPY internal internal
 COPY sdk sdk
+COPY addons addons
 RUN mkdir /sessions && CGO_ENABLED=0 go build -trimpath -o /homelab ./cmd/homelab
 
 FROM scratch

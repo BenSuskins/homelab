@@ -271,11 +271,17 @@ public struct LokiClient: Sendable {
     }
 
     public static func selector(host: String?, container: String?) -> String {
+        #if os(iOS)
+        return QueryEncoding.encoded([URLQueryItem(name: "host", value: host),
+                                      URLQueryItem(name: "container", value: container)].filter { $0.value != nil })
+            .map { ($0.name) + "=" + ($0.value ?? "") }.joined(separator: "&")
+        #else
         let values = [("host", host), ("container", container)].compactMap { name, value in
             value.map { "\(name)=\"\(escape($0))\"" }
         }
         if values.isEmpty { return "{container=~\".+\"}" }
         return "{\(values.joined(separator: ", "))}"
+        #endif
     }
 
     static func decodeEntries(from data: Data) throws(LokiFailure) -> [LokiLogEntry] {
@@ -355,6 +361,15 @@ public struct LokiClient: Sendable {
     }
 
     private func makeURL(path: String, queryItems: [URLQueryItem]) throws(LokiFailure) -> URL {
+        #if os(iOS)
+        let path = String(path.dropFirst("loki/api/v1/".count))
+        let queryItems = queryItems.flatMap { item -> [URLQueryItem] in
+            guard item.name == "query" else { return [item] }
+            var filters = URLComponents()
+            filters.percentEncodedQuery = item.value
+            return filters.queryItems ?? []
+        }
+        #endif
         guard var components = URLComponents(
             url: baseURL.appendingPathComponent(path),
             resolvingAgainstBaseURL: false

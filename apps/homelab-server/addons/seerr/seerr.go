@@ -1,0 +1,136 @@
+package seerr
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"path"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/BenSuskins/homelab/apps/homelab-server/addons/plex"
+	"github.com/BenSuskins/homelab/apps/homelab-server/internal/upstream"
+	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
+)
+
+func Definition() addon.Definition {
+	return addon.Definition{
+		ID: "seerr",
+		Views: []addon.View{
+			{Name: "my_requests", Tab: "home", Options: "limit hide_when_empty"},
+			{Name: "discovery", Tab: "media", Options: "limit"},
+			{Name: "requests", Tab: "media"},
+		},
+		Configure: addon.Service(operations),
+	}
+}
+
+func operations(connection addon.Connection) []addon.Operation {
+	routes := plex.SignIn(connection, "seerr")
+	routes = append(
+		routes,
+		addon.Operation{
+			Pattern:  "GET /v1/images/t/p/{size}/{file}",
+			Audience: addon.Members,
+			Handle:   poster(connection),
+		},
+	)
+	for _, pattern := range []string{
+		"GET auth/me", "GET search", "GET discover/trending", "GET discover/genreslider/movie", "GET discover/genreslider/tv",
+		"GET discover/movies", "GET discover/tv", "GET discover/movies/upcoming", "GET discover/tv/upcoming",
+		"GET discover/movies/genre/{id}", "GET discover/tv/genre/{id}",
+		"GET movie/{id}", "GET tv/{id}", "GET movie/{id}/recommendations", "GET tv/{id}/recommendations", "GET tv/{id}/season/{season}",
+		"GET request", "GET request/{id}", "GET service/sonarr", "GET service/radarr", "GET service/sonarr/{id}", "GET service/radarr/{id}",
+		"POST auth/plex", "POST auth/logout", "POST request", "PUT request/{id}", "DELETE request/{id}", "DELETE media/{id}", "DELETE media/{id}/file",
+	} {
+		method, path, _ := strings.Cut(pattern, " ")
+		routes = append(
+			routes,
+			addon.Operation{
+				Pattern:  method + " /v1/addons/seerr/api/v1/" + path,
+				Audience: addon.Members,
+				Handle:   endpoint(connection, path),
+			},
+		)
+	}
+	return routes
+}
+
+func poster(connection addon.Connection) http.HandlerFunc {
+	return func(response http.ResponseWriter, request *http.Request) {
+		size, file := request.PathValue("size"), request.PathValue("file")
+		width, err := strconv.Atoi(strings.TrimPrefix(size, "w"))
+		if size != "original" && (err != nil || width <= 0 || size != "w"+strconv.Itoa(width)) {
+			response.WriteHeader(400)
+			return
+		}
+		if !slices.Contains([]string{".jpg", ".png", ".webp"}, path.Ext(file)) ||
+			strings.ContainsAny(file, "/\\%") {
+			response.WriteHeader(400)
+			return
+		}
+		image := upstream.Request{Origin: "https://image.tmdb.org", Path: "/t/p/" + size + "/" + file}
+		image.Send(response, request, connection.Transport)
+	}
+}
+
+func endpoint(connection addon.Connection, path string) http.HandlerFunc {
+	return func(response http.ResponseWriter, request *http.Request) {
+		outbound := upstream.Request{
+			Origin: connection.Origin, Path: upstream.NumericPath(request, "/api/v1/"+path),
+			Headers: make(http.Header), Response: sessionCookie,
+			Query: upstream.Params(
+				request,
+				"query",
+				"page",
+				"mediaType",
+				"timeWindow",
+				"take",
+				"skip",
+				"filter",
+				"sort",
+				"sortDirection",
+				"requestedBy",
+				"is4k",
+			),
+		}
+		outbound.Headers.Set("Cookie", request.Header.Get("X-Homelab-Seerr"))
+		if request.Method == "POST" || request.Method == "PUT" {
+			payload, err := body(request, path)
+			if err != nil {
+				response.WriteHeader(400)
+				return
+			}
+			outbound.Body = string(payload)
+			outbound.Headers.Set("Content-Type", "application/json")
+		}
+		outbound.Send(response, request, connection.Transport)
+	}
+}
+
+func body(request *http.Request, path string) ([]byte, error) {
+	var fields map[string]json.RawMessage
+	if err := json.NewDecoder(request.Body).Decode(&fields); err != nil {
+		return nil, err
+	}
+	allowed := map[string][]string{
+		"auth/plex":    {"authToken"},
+		"request":      {"mediaType", "mediaId", "profileId", "seasons"},
+		"request/{id}": {"serverId", "profileId", "rootFolder", "languageProfileId", "tags", "seasons"},
+	}
+	for key := range fields {
+		if !slices.Contains(allowed[path], key) {
+			return nil, errors.New("unknown field")
+		}
+	}
+	return json.Marshal(fields)
+}
+
+func sessionCookie(result *http.Response, headers http.Header) {
+	for _, cookie := range result.Cookies() {
+		if cookie.Name == "connect.sid" {
+			headers.Set("X-Homelab-Seerr", cookie.String())
+		}
+	}
+}

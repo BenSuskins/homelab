@@ -3,6 +3,9 @@ import Foundation
 public struct BackendManifest: Codable, Equatable, Sendable {
     public struct Addon: Codable, Equatable, Sendable {
         public let id: String
+        public let settings: Settings?
+    }
+    public struct Settings: Codable, Equatable, Sendable {
         public let repository: String?
         public let branch: String?
         public let workflows: [String]?
@@ -19,6 +22,16 @@ public struct BackendManifest: Codable, Equatable, Sendable {
         public let options: Options?
     }
     public struct Layout: Codable, Equatable, Sendable {
+        public struct Tab: Codable, Equatable, Sendable, Identifiable {
+            public let id, title, symbol: String
+
+            public init(id: String, title: String, symbol: String) {
+                self.id = id
+                self.title = title
+                self.symbol = symbol
+            }
+        }
+        public let navigation: [Tab]?
         public let tabs: [String: [Placement]]
         public let widgets: [Placement]
     }
@@ -28,11 +41,11 @@ public struct BackendManifest: Codable, Equatable, Sendable {
     public let isAdmin: Bool
     public var github: Addon? { addons.first { $0.id == "github" } }
     public var repository: RepositoryReference? {
-        guard let parts = github?.repository?.split(separator: "/"), parts.count == 2 else { return nil }
-        return RepositoryReference(owner: String(parts[0]), name: String(parts[1]), defaultBranch: github?.branch ?? "main")
+        guard let parts = github?.settings?.repository?.split(separator: "/"), parts.count == 2 else { return nil }
+        return RepositoryReference(owner: String(parts[0]), name: String(parts[1]), defaultBranch: github?.settings?.branch ?? "main")
     }
     public var workflows: [DispatchableWorkflow] {
-        github?.workflows?.compactMap { DispatchableWorkflow(rawValue: $0) } ?? []
+        github?.settings?.workflows?.compactMap { DispatchableWorkflow(rawValue: $0) } ?? []
     }
     public func shows(_ tab: String) -> Bool { layout.tabs[tab] != nil }
     public func placement(_ view: String) -> Placement? {
@@ -174,16 +187,19 @@ public struct Backend: Codable, Equatable, Sendable, TokenProviding {
     }
 
     public var github: URLSessionTransport {
-        URLSessionTransport(tokens: self, session: Self.network, apiRoot: origin.appendingPathComponent("v1/addons/github"))
+        URLSessionTransport(tokens: self, session: Self.network, apiRoot: origin.appendingPathComponent("v1/addons/github"), usesBackend: true)
     }
 
     static func routed(_ input: URLRequest, addon: String) async throws -> URLRequest {
         guard let backend = await current(), let source = input.url,
-              backend.manifest.addons.contains(where: { $0.id == addon }),
               var components = URLComponents(url: backend.origin, resolvingAgainstBaseURL: false)
         else { throw URLError(.resourceUnavailable) }
+        let enabled = backend.manifest.addons.map(\.id)
+        let usesSeerrPIN = addon == "plex" && !enabled.contains("plex") && source.path.hasPrefix("/api/v2/pins")
+        let route = usesSeerrPIN ? "seerr" : addon
+        guard enabled.contains(route) else { throw URLError(.resourceUnavailable) }
         if ["ws", "wss"].contains(source.scheme ?? "") { components.scheme = "wss" }
-        components.path = "/v1/addons/" + addon + source.path
+        components.path = "/v1/addons/" + route + source.path
         components.percentEncodedQuery = URLComponents(url: source, resolvingAgainstBaseURL: false)?.percentEncodedQuery
         guard let url = components.url else { throw URLError(.badURL) }
         var request = URLRequest(url: url)

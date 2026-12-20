@@ -3,26 +3,19 @@ package main
 import (
 	"context"
 	"flag"
-	"github.com/BenSuskins/homelab/apps/homelab-server/internal/gateway"
 	"log"
 	"net/http"
 	"os"
 	"time"
+
+	"github.com/BenSuskins/homelab/apps/homelab-server/internal/gateway"
 )
 
 func main() {
 	file := flag.String("config", "config.yml", "configuration path")
 	check := flag.Bool("check", false, "validate configuration and secret references")
 	flag.Parse()
-	data := []byte(os.Getenv("HOMELAB_CONFIG_YAML"))
-	if len(data) == 0 {
-		var err error
-		data, err = os.ReadFile(*file)
-		if err != nil {
-			log.Fatal(err)
-		}
-	}
-	c, err := gateway.Load(data)
+	configuration, err := loadConfig(*file)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -31,10 +24,22 @@ func main() {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	h, err := gateway.New(ctx, c)
+	handler, err := gateway.New(ctx, configuration)
 	if err != nil {
 		log.Fatal(err)
 	}
-	srv := http.Server{Addr: ":8080", Handler: h, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 20 * time.Second, WriteTimeout: 45 * time.Second, IdleTimeout: 90 * time.Second}
-	log.Fatal(srv.ListenAndServe())
+	httpServer := http.Server{Addr: ":8080", Handler: handler,
+		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 20 * time.Second, WriteTimeout: 45 * time.Second, IdleTimeout: 90 * time.Second}
+	log.Fatal(httpServer.ListenAndServe())
+}
+
+func loadConfig(path string) (gateway.Config, error) {
+	if inline := os.Getenv("HOMELAB_CONFIG_YAML"); inline != "" {
+		return gateway.Load([]byte(inline))
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return gateway.Config{}, err
+	}
+	return gateway.Load(data)
 }

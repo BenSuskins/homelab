@@ -5,28 +5,47 @@ import (
 	"testing"
 
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/access"
+	"github.com/BenSuskins/homelab/apps/homelab-server/internal/session"
+	"github.com/BenSuskins/homelab/apps/homelab-server/internal/sessionfile"
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
 )
 
-func TestCustomTab(t *testing.T) {
+func TestCustomTab(test *testing.T) {
 	var registry addon.Registry
-	def := addon.Definition{ID: "network", Views: []addon.View{{Name: "devices", Tab: "networking", Options: "limit", List: func(ctx context.Context, origin, token string) ([]addon.Item, error) {
-		return []addon.Item{{Title: "Router", Detail: "Online"}, {Title: "Switch"}}, nil
-	}}}}
+	def := addon.Definition{
+		ID: "network",
+		Views: []addon.View{
+			{
+				Name:    "devices",
+				Tab:     "networking",
+				Options: "limit",
+				List: func(ctx context.Context, origin, token string) ([]addon.Item, error) {
+					return []addon.Item{{Title: "Router", Detail: "Online"}, {Title: "Switch"}}, nil
+				},
+			},
+		},
+	}
 	if err := registry.Register(def); err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
 	def.Views[0].Tab = "broken"
 	registered, _ := registry.Lookup("network")
 	instances := []Instance{{ID: "network", definition: registered}}
-	layout, err := resolveLayout(instances, map[string][]Placement{"networking": {{View: "network.devices", Options: map[string]any{"limit": 1}}}}, nil)
+	layout, err := resolveLayout(
+		instances,
+		map[string][]Placement{"networking": {{View: "network.devices", Options: map[string]any{"limit": 1}}}},
+		nil,
+	)
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
-	s := server{config: Config{Groups: access.Groups{User: "*"}, Addons: instances, Layout: layout}}
-	key, _, _ := s.sessions.start(grant{})
-	w := request(s.routes(), "GET", "/v1/views/network.devices", key, "")
-	if w.Body.String() != `[{"title":"Router","detail":"Online"}]`+"\n" {
-		t.Fatal(w.Code, w.Body.String())
+	gateway := server{
+		config: Config{Groups: access.Groups{AllowAuthenticated: true}, Addons: instances, Layout: layout},
+	}
+	gateway.sessions = session.New(new(sessionfile.Store), nil, gateway.config.Groups, nil)
+	key, _, _ := gateway.sessions.Start(session.Identity{}, "")
+	response := request(gateway.routes(), "GET", "/v1/views/network.devices", key, "")
+	if response.Body.String() != `[{"title":"Router","detail":"Online"}]`+"\n" {
+		test.Fatal(response.Code, response.Body.String())
 	}
 }

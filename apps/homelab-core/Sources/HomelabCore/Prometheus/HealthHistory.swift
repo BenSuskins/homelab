@@ -8,6 +8,15 @@ import Foundation
 /// the monitor means the instant tiles and the charts are provably reading the
 /// same thing.
 public enum HealthQuery {
+    #if os(iOS)
+    public static func cpuBusyFraction(rate interval: String) -> String { "cpu" }
+    public static let memoryUsedFraction = "memory"
+    public static let rootDiskUsedFraction = "disk"
+    public static let load1 = "load"
+    public static let serviceSuccess = "success"
+    static let serviceReadings = "services"
+    public static let servicesDown = "down"
+    #else
     public static func cpuBusyFraction(rate interval: String) -> String {
         "1 - avg by (host) (rate(node_cpu_seconds_total{mode=\"idle\"}[\(interval)]))"
     }
@@ -37,6 +46,7 @@ public enum HealthQuery {
     public static func networkBytes(rate interval: String) -> String {
         "sum by (host) (rate(node_network_receive_bytes_total{device!~\"lo|veth.*|docker.*|br-.*\"}[\(interval)]))"
     }
+    #endif
 }
 
 /// Which line a chart is asking for. An enum rather than four properties so a

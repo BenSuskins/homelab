@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"os"
 	"regexp"
@@ -14,174 +13,187 @@ import (
 	"time"
 
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/access"
-	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/BenSuskins/homelab/apps/homelab-server/internal/authelia"
+	"github.com/BenSuskins/homelab/apps/homelab-server/internal/session"
+	"github.com/BenSuskins/homelab/apps/homelab-server/internal/sessionfile"
 	"golang.org/x/oauth2"
 )
 
 type grant struct {
-	login                        string
-	widget                       bool
-	groups                       []string
-	token                        oauth2.Token
-	challenge, verifier, subject string
-	role                         access.Role
-	expires                      time.Time
+	user                session.Identity
+	refreshToken        string
+	challenge, verifier string
+	expires             time.Time
 }
+
 type tickets struct {
 	mu    sync.Mutex
 	items map[[32]byte]grant
 }
 
-func (t *tickets) issue(g grant) string {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.items == nil {
-		t.items = make(map[[32]byte]grant)
+func (pool *tickets) issue(ticket grant) string {
+	pool.mu.Lock()
+	defer pool.mu.Unlock()
+	if pool.items == nil {
+		pool.items = make(map[[32]byte]grant)
 	}
-	for key, v := range t.items {
-		if time.Now().After(v.expires) {
-			delete(t.items, key)
+	for key, value := range pool.items {
+		if time.Now().After(value.expires) {
+			delete(pool.items, key)
 		}
 	}
 	key := rand.Text()
-	t.items[sha256.Sum256([]byte(key))] = g
+	pool.items[sha256.Sum256([]byte(key))] = ticket
 	return key
 }
-func (t *tickets) lookup(key string, consume bool) (grant, bool) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
+
+func (pool *tickets) consume(key string) (grant, bool) {
+	pool.mu.Lock()
+	defer pool.mu.Unlock()
 	hash := sha256.Sum256([]byte(key))
-	g, ok := t.items[hash]
-	if consume {
-		delete(t.items, hash)
-	}
-	return g, ok && time.Now().Before(g.expires)
+	ticket, ok := pool.items[hash]
+	delete(pool.items, hash)
+	return ticket, ok && time.Now().Before(ticket.expires)
+}
+
+type loginProvider interface {
+	LoginURL(state, verifier string) string
+	Exchange(ctx context.Context, code, verifier, state string) (session.Identity, string, error)
 }
 
 type server struct {
 	config         Config
 	pending, codes tickets
-	sessions       sessions
-	provider       *oidc.Provider
-	oauth          oauth2.Config
+	sessions       *session.Service
+	provider       loginProvider
 }
 
-func New(ctx context.Context, c Config) (http.Handler, error) {
-	p, err := oidc.NewProvider(ctx, c.Issuer)
+func New(ctx context.Context, config Config) (http.Handler, error) {
+	provider, err := authelia.Discover(ctx, config.Issuer, config.ClientID, config.Secret, config.Origin)
 	if err != nil {
-		return nil, fmt.Errorf("OIDC discovery: %w", err)
-	}
-	s := &server{config: c, provider: p, oauth: oauth2.Config{
-		ClientID: c.ClientID, ClientSecret: c.Secret, Endpoint: p.Endpoint(), RedirectURL: c.Origin + "/v1/callback",
-		Scopes: []string{oidc.ScopeOpenID, "groups", "profile", "offline_access"},
-	}}
-	if err := s.sessions.open(os.Getenv("HOMELAB_STATE_DIR"), c); err != nil {
 		return nil, err
 	}
-	return s.routes(), nil
+	store := new(sessionfile.Store)
+	err = store.Open(
+		os.Getenv("HOMELAB_STATE_DIR"),
+		config.Secret,
+		config.Issuer,
+		config.ClientID,
+		config.Origin,
+	)
+	if err != nil {
+		return nil, err
+	}
+	service := session.New(store, provider, config.Groups, store.Records)
+	gateway := server{config: config, provider: provider, sessions: service}
+	return gateway.routes(), nil
 }
-func respond(w http.ResponseWriter, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(v)
+
+func respond(response http.ResponseWriter, value any) {
+	response.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(response).Encode(value)
 }
-func (s *server) routes() http.Handler {
-	m := http.NewServeMux()
-	m.HandleFunc("GET /v1/bootstrap", func(w http.ResponseWriter, r *http.Request) {
-		respond(w, map[string]any{"version": 1, "issuer": s.config.Issuer})
+
+func (gateway *server) routes() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/bootstrap", func(response http.ResponseWriter, request *http.Request) {
+		respond(response, map[string]any{"version": 1, "issuer": gateway.config.Issuer})
 	})
-	m.HandleFunc("GET /v1/login", s.login)
-	m.HandleFunc("GET /v1/callback", s.callback)
-	m.HandleFunc("POST /v1/session", s.exchange)
-	m.HandleFunc("/v1/", s.authorized)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Referrer-Policy", "no-referrer")
-		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-		m.ServeHTTP(w, r)
+	mux.HandleFunc("GET /v1/login", gateway.login)
+	mux.HandleFunc("GET /v1/callback", gateway.callback)
+	mux.HandleFunc("POST /v1/session", gateway.exchange)
+	mux.Handle("/v1/", gateway.protectedRoutes())
+	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		response.Header().Set("Cache-Control", "no-store")
+		response.Header().Set("X-Content-Type-Options", "nosniff")
+		response.Header().Set("Referrer-Policy", "no-referrer")
+		request.Body = http.MaxBytesReader(response, request.Body, 1<<20)
+		mux.ServeHTTP(response, request)
 	})
 }
 
 var challengePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
 
-func (s *server) login(w http.ResponseWriter, r *http.Request) {
-	challenge := r.URL.Query().Get("challenge")
+func (gateway *server) login(response http.ResponseWriter, request *http.Request) {
+	challenge := request.URL.Query().Get("challenge")
 	if !challengePattern.MatchString(challenge) {
-		w.WriteHeader(400)
+		response.WriteHeader(400)
 		return
 	}
 	verifier := oauth2.GenerateVerifier()
-	state := s.pending.issue(grant{challenge: challenge, verifier: verifier, expires: time.Now().Add(5 * time.Minute)})
-	http.SetCookie(w, &http.Cookie{Name: "__Host-login", Path: "/", Value: state, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: 300})
-	http.Redirect(w, r, s.oauth.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier), oidc.Nonce(state), oauth2.SetAuthURLParam("prompt", "consent")), 302)
+	state := gateway.pending.issue(
+		grant{challenge: challenge, verifier: verifier, expires: time.Now().Add(5 * time.Minute)},
+	)
+	http.SetCookie(
+		response,
+		&http.Cookie{
+			Name:     "__Host-login",
+			Path:     "/",
+			Value:    state,
+			Secure:   true,
+			HttpOnly: true,
+			SameSite: http.SameSiteLaxMode,
+			MaxAge:   300,
+		},
+	)
+	http.Redirect(response, request, gateway.provider.LoginURL(state, verifier), 302)
 }
-func (s *server) callback(w http.ResponseWriter, r *http.Request) {
-	state := r.URL.Query().Get("state")
-	cookie, err := r.Cookie("__Host-login")
+
+func (server *server) callback(response http.ResponseWriter, request *http.Request) {
+	state := request.URL.Query().Get("state")
+	cookie, err := request.Cookie("__Host-login")
 	if err != nil || cookie.Value != state {
-		w.WriteHeader(403)
+		response.WriteHeader(http.StatusForbidden)
 		return
 	}
-	g, ok := s.pending.lookup(state, true)
+	pending, ok := server.pending.consume(state)
 	if !ok {
-		w.WriteHeader(403)
+		response.WriteHeader(http.StatusForbidden)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+
+	ctx, cancel := context.WithTimeout(request.Context(), 12*time.Second)
 	defer cancel()
-	token, err := s.oauth.Exchange(ctx, r.URL.Query().Get("code"), oauth2.VerifierOption(g.verifier))
+	code := request.URL.Query().Get("code")
+	user, refreshToken, err := server.provider.Exchange(ctx, code, pending.verifier, state)
 	if err != nil {
-		w.WriteHeader(401)
+		response.WriteHeader(http.StatusUnauthorized)
 		return
 	}
-	raw, _ := token.Extra("id_token").(string)
-	id, err := s.provider.Verifier(&oidc.Config{ClientID: s.config.ClientID}).Verify(ctx, raw)
-	if err != nil || id.Nonce != state || id.Subject == "" {
-		w.WriteHeader(401)
+	if server.config.Groups.Role(user.Groups) == access.Denied {
+		http.Error(response, "No Homelab group assigned", http.StatusForbidden)
 		return
 	}
-	info, err := s.provider.UserInfo(ctx, oauth2.StaticTokenSource(token))
-	var user identity
-	if err != nil || info.Subject != id.Subject || info.Claims(&user) != nil {
-		w.WriteHeader(401)
+	if refreshToken == "" {
+		http.Error(response, "Authelia must grant offline_access", http.StatusForbidden)
 		return
 	}
-	g.role = s.config.Groups.Role(user.Groups)
-	if g.role == access.Denied {
-		http.Error(w, "No Homelab group assigned", 403)
-		return
+	if user.Login == "" {
+		user.Login = "Authelia"
 	}
-	if token.RefreshToken == "" {
-		http.Error(w, "Authelia must grant offline_access", 403)
-		return
-	}
-	g.groups = user.Groups
-	g.token.RefreshToken = token.RefreshToken
-	g.subject = id.Subject
-	g.login = user.Login
-	if g.login == "" {
-		g.login = "Authelia"
-	}
-	g.verifier = ""
-	g.expires = time.Now().Add(time.Minute)
-	http.Redirect(w, r, "homelab://login?code="+s.codes.issue(g), 302)
+	handoff := server.codes.issue(grant{
+		user: user, refreshToken: refreshToken, challenge: pending.challenge,
+		expires: time.Now().Add(time.Minute),
+	})
+	http.Redirect(response, request, "homelab://login?code="+handoff, http.StatusFound)
 }
-func (s *server) exchange(w http.ResponseWriter, r *http.Request) {
+
+func (gateway *server) exchange(response http.ResponseWriter, request *http.Request) {
 	var in struct{ Code, Verifier string }
-	if json.NewDecoder(r.Body).Decode(&in) != nil {
-		w.WriteHeader(400)
+	if json.NewDecoder(request.Body).Decode(&in) != nil {
+		response.WriteHeader(400)
 		return
 	}
-	g, ok := s.codes.lookup(in.Code, true)
+	ticket, ok := gateway.codes.consume(in.Code)
 	hash := sha256.Sum256([]byte(in.Verifier))
-	if !ok || g.challenge != base64.RawURLEncoding.EncodeToString(hash[:]) {
-		w.WriteHeader(401)
+	if !ok || ticket.challenge != base64.RawURLEncoding.EncodeToString(hash[:]) {
+		response.WriteHeader(401)
 		return
 	}
-	app, widget, err := s.sessions.start(g)
+	app, widget, err := gateway.sessions.Start(ticket.user, ticket.refreshToken)
 	if err != nil {
-		w.WriteHeader(500)
+		response.WriteHeader(500)
 		return
 	}
-	respond(w, map[string]string{"token": app, "widgetToken": widget})
+	respond(response, map[string]string{"token": app, "widgetToken": widget})
 }

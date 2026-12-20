@@ -2,10 +2,13 @@
 package addon
 
 import (
+	"bytes"
 	"context"
 	"fmt"
-	"regexp"
+	"net/http"
 	"slices"
+
+	"go.yaml.in/yaml/v3"
 )
 
 // List returns data for a native list on an addon-defined tab. Implementations
@@ -14,6 +17,7 @@ type Item struct {
 	Title  string `json:"title"`
 	Detail string `json:"detail"`
 }
+
 type List func(ctx context.Context, origin, token string) ([]Item, error)
 
 // View identifies a native presentation. A view may also supply a widget.
@@ -24,49 +28,101 @@ type View struct {
 	Options   string // Space-separated supported option names
 }
 
+type Connection struct {
+	Origin    string
+	Secret    string
+	Transport http.RoundTripper
+}
+
+type Audience uint8
+
+const (
+	Members Audience = iota + 1
+	Administrators
+	MembersAndWidgets
+)
+
+type Operation struct {
+	Pattern  string
+	Audience Audience
+	Handle   http.HandlerFunc
+}
+
+type Integration struct {
+	Enabled bool
+	Origin  string
+	// Public is the optional, non-secret metadata included in the manifest.
+	Public     any
+	Operations func(Connection) []Operation
+}
+
 type Definition struct {
-	ID          string
-	Views       []View
-	SecretEnv   string
-	Read, Write *regexp.Regexp // Match METHOD followed by a space and a canonical provider path.
+	ID        string
+	Views     []View
+	SecretEnv string
+	Configure func(yaml.Node) (Integration, error)
 }
 
-func (d Definition) Operation(method, path string) (write, ok bool) {
-	key := method + " " + path
-	if d.Read != nil && d.Read.MatchString(key) {
-		return false, true
-	}
-	if d.Write != nil && d.Write.MatchString(key) {
-		return true, true
-	}
-	return false, false
+type Registry struct {
+	entries map[string]Definition
+	order   []string
 }
 
-type Registry struct{ entries map[string]Definition }
+func (registry Registry) Order() []string { return slices.Clone(registry.order) }
 
-func (r *Registry) Register(d Definition) error {
-	if r.entries == nil {
-		r.entries = make(map[string]Definition)
+func (registry *Registry) Register(definition Definition) error {
+	if registry.entries == nil {
+		registry.entries = make(map[string]Definition)
 	}
-	if _, ok := r.entries[d.ID]; ok || d.ID == "" || len(d.Views) == 0 {
-		return fmt.Errorf("invalid or duplicate addon %q", d.ID)
+	if _, ok := registry.entries[definition.ID]; ok || definition.ID == "" || len(definition.Views) == 0 {
+		return fmt.Errorf("invalid or duplicate addon %q", definition.ID)
 	}
-	d.Views = slices.Clone(d.Views)
+	definition.Views = slices.Clone(definition.Views)
 	seen := map[string]bool{}
-	for _, view := range d.Views {
+	for _, view := range definition.Views {
 		if view.Name == "" || seen[view.Name] || view.Tab == "" && !view.Widget {
-			return fmt.Errorf("invalid view on %q", d.ID)
+			return fmt.Errorf("invalid view on %q", definition.ID)
 		}
-		if !slices.Contains([]string{"", "home", "deployments", "health", "media"}, view.Tab) && view.List == nil {
+		if !slices.Contains([]string{"", "home", "deployments", "health", "media"}, view.Tab) &&
+			view.List == nil {
 			return fmt.Errorf("custom tab %q requires a list provider", view.Tab)
 		}
 		seen[view.Name] = true
 	}
-	r.entries[d.ID] = d
+	registry.entries[definition.ID] = definition
+	registry.order = append(registry.order, definition.ID)
 	return nil
 }
-func (r Registry) Lookup(id string) (Definition, bool) {
-	d, ok := r.entries[id]
-	d.Views = slices.Clone(d.Views)
-	return d, ok
+
+func (registry Registry) Lookup(id string) (Definition, bool) {
+	definition, ok := registry.entries[id]
+	definition.Views = slices.Clone(definition.Views)
+	return definition, ok
+}
+
+// Decode keeps unknown keys an error even when settings are decoded by a plugin.
+func Decode(node yaml.Node, settings any) error {
+	data, err := yaml.Marshal(node)
+	if err != nil {
+		return err
+	}
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
+	decoder.KnownFields(true)
+	if err := decoder.Decode(settings); err != nil {
+		return fmt.Errorf("invalid addon settings")
+	}
+	return nil
+}
+
+func Service(operations func(Connection) []Operation) func(yaml.Node) (Integration, error) {
+	return func(node yaml.Node) (Integration, error) {
+		var config struct {
+			Enabled bool
+			URL     string
+		}
+		if err := Decode(node, &config); err != nil {
+			return Integration{}, err
+		}
+		return Integration{Enabled: config.Enabled, Origin: config.URL, Operations: operations}, nil
+	}
 }

@@ -135,6 +135,9 @@ public actor DownloadClient {
     public enum QueueAction: Sendable { case pause, resume }
 
     private func queueOperation(for action: QueueAction) async throws -> String {
+        #if os(iOS)
+        if key == nil { return action == .pause ? "pause" : "resume" }
+        #endif
         let version = try await call("app/version")
         guard let major = Int(String(decoding: version, as: UTF8.self)
             .drop(while: { $0 == "v" }).prefix(while: \.isNumber)) else { throw Failure.invalid }

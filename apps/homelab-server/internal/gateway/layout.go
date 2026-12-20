@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -15,85 +16,129 @@ type Placement struct {
 	Options map[string]any `json:"options,omitempty"`
 }
 
-func (p *Placement) UnmarshalYAML(n *yaml.Node) error {
-	if n.Kind == yaml.ScalarNode {
-		return n.Decode(&p.View)
+func (placement *Placement) UnmarshalYAML(node *yaml.Node) error {
+	if node.Kind == yaml.ScalarNode {
+		return node.Decode(&placement.View)
 	}
 	type plain Placement
-	for i := 0; i < len(n.Content); i += 2 {
-		if key := n.Content[i].Value; key != "view" && key != "options" {
+	for index := 0; index < len(node.Content); index += 2 {
+		if key := node.Content[index].Value; key != "view" && key != "options" {
 			return fmt.Errorf("invalid placement field")
 		}
 	}
-	return n.Decode((*plain)(p))
+	return node.Decode((*plain)(placement))
 }
 
 type Layout struct {
-	Tabs    map[string][]Placement `json:"tabs"`
-	Widgets []Placement            `json:"widgets"`
+	Navigation []Tab                  `json:"navigation"`
+	Tabs       map[string][]Placement `json:"tabs"`
+	Widgets    []Placement            `json:"widgets"`
 }
 
 func resolveLayout(instances []Instance, tabs map[string][]Placement, widgets []Placement) (Layout, error) {
-	l := Layout{Tabs: tabs, Widgets: widgets}
+	layout := Layout{Tabs: tabs, Widgets: widgets}
 	if tabs == nil {
-		l.Tabs = map[string][]Placement{}
+		layout.Tabs = map[string][]Placement{}
 	}
 	if widgets == nil {
-		l.Widgets = []Placement{}
+		layout.Widgets = []Placement{}
 	}
 	views := map[string]addon.View{}
-	// Built-in defaults match the order of the native screens.
-	order := []string{"github", "prometheus", "loki", "qbittorrent", "plex", "seerr"}
-	instances = slices.Clone(instances)
-	slices.SortStableFunc(instances, func(a, b Instance) int { return slices.Index(order, a.ID) - slices.Index(order, b.ID) })
-	for _, a := range instances {
-		for _, v := range a.definition.Views {
-			id := a.ID + "." + v.Name
-			views[id] = v
-			if tabs == nil && v.Tab != "" {
-				l.Tabs[v.Tab] = append(l.Tabs[v.Tab], Placement{View: id})
+	for _, instance := range instances {
+		for _, view := range instance.definition.Views {
+			id := instance.ID + "." + view.Name
+			views[id] = view
+			if tabs == nil && view.Tab != "" {
+				layout.Tabs[view.Tab] = append(layout.Tabs[view.Tab], Placement{View: id})
 			}
-			if widgets == nil && v.Widget {
-				l.Widgets = append(l.Widgets, Placement{View: id})
+			if widgets == nil && view.Widget {
+				layout.Widgets = append(layout.Widgets, Placement{View: id})
 			}
 		}
 	}
-	validate := func(tab string, items []Placement) error {
-		seen := map[string]bool{}
-		for _, p := range items {
-			v, ok := views[p.View]
-			if !ok || seen[p.View] || (tab == "" && !v.Widget) || (tab != "" && tab != v.Tab) {
-				return fmt.Errorf("unsupported, disabled or duplicate placement %q in %q", p.View, tab)
-			}
-			seen[p.View] = true
-			for name, val := range p.Options {
-				valid := false
-				switch name {
-				case "limit":
-					n, ok := val.(int)
-					valid = ok && n > 0 && n <= 100
-				case "show_duration", "hide_when_empty":
-					_, valid = val.(bool)
-				case "refresh_interval":
-					raw, _ := val.(string)
-					d, e := time.ParseDuration(raw)
-					valid = e == nil && d >= 10*time.Second && d <= time.Hour
-					p.Options[name] = int(d.Seconds())
-				}
-				if !valid || tab == "" || !slices.Contains(strings.Fields(v.Options), name) {
-					return fmt.Errorf("invalid option %s on %s", name, p.View)
-				}
-			}
-		}
-		return nil
-	}
-	for tab, items := range l.Tabs {
+	for tab, items := range layout.Tabs {
 		if tab == "" || len(items) == 0 {
-			return l, fmt.Errorf("empty tab")
+			return layout, fmt.Errorf("empty tab")
 		}
-		if err := validate(tab, items); err != nil {
-			return l, err
+		if err := validate(views, tab, items); err != nil {
+			return layout, err
 		}
 	}
-	return l, validate("", l.Widgets)
+	layout.Navigation = navigation(layout.Tabs)
+	return layout, validate(views, "", layout.Widgets)
+}
+
+type Tab struct {
+	ID     string `json:"id"`
+	Title  string `json:"title"`
+	Symbol string `json:"symbol"`
+}
+
+func navigation(tabs map[string][]Placement) []Tab {
+	// Home also provides access to account settings on minimal installations.
+	result := []Tab{{"home", "Home", "square.grid.2x2"}}
+	custom := maps.Clone(tabs)
+	delete(custom, "home")
+	for _, tab := range []Tab{
+		{"deployments", "Deployments", "arrow.triangle.2.circlepath"},
+		{"health", "Health", "waveform.path.ecg"},
+		{"media", "Media", "play.rectangle.on.rectangle"},
+	} {
+		if _, enabled := tabs[tab.ID]; enabled {
+			result = append(result, tab)
+		}
+		delete(custom, tab.ID)
+	}
+	for _, id := range slices.Sorted(maps.Keys(custom)) {
+		title := strings.ToUpper(id[:1]) + id[1:]
+		result = append(result, Tab{id, title, "square.grid.2x2"})
+	}
+	return result
+}
+
+func validate(views map[string]addon.View, tab string, items []Placement) error {
+	seen := map[string]bool{}
+	for _, placement := range items {
+		view, ok := views[placement.View]
+		if !ok || seen[placement.View] || (tab == "" && !view.Widget) || (tab != "" && tab != view.Tab) {
+			return fmt.Errorf("unsupported, disabled or duplicate placement %q in %q", placement.View, tab)
+		}
+		seen[placement.View] = true
+		if err := validateOptions(view, placement, tab == ""); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateOptions(view addon.View, placement Placement, widget bool) error {
+	for name, val := range placement.Options {
+		valid := false
+		switch name {
+		case "limit":
+			limit, ok := val.(int)
+			valid = ok && limit > 0 && limit <= 100
+		case "show_duration", "hide_when_empty":
+			_, valid = val.(bool)
+		case "refresh_interval":
+			raw, _ := val.(string)
+			duration, err := time.ParseDuration(raw)
+			valid = err == nil && duration >= 10*time.Second && duration <= time.Hour
+			placement.Options[name] = int(duration.Seconds())
+		}
+		if !valid || widget || !slices.Contains(strings.Fields(view.Options), name) {
+			return fmt.Errorf("invalid option %s on %s", name, placement.View)
+		}
+	}
+	return nil
+}
+
+func (layout Layout) placements() map[string]Placement {
+	result := make(map[string]Placement)
+	for _, items := range layout.Tabs {
+		for _, placement := range items {
+			result[placement.View] = placement
+		}
+	}
+	return result
 }

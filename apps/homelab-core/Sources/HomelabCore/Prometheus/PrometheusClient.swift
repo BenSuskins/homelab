@@ -145,6 +145,12 @@ public struct PrometheusClient: Sendable {
         path: String,
         items: [URLQueryItem]
     ) async throws(PrometheusFailure) -> Data {
+        #if os(iOS)
+        let path = path == "api/v1/query" ? "current" : "history"
+        let items = items.map { item in
+            item.name == "query" ? URLQueryItem(name: "metric", value: item.value) : item
+        }
+        #endif
         var components = URLComponents(
             url: baseURL.appendingPathComponent(path),
             resolvingAgainstBaseURL: false

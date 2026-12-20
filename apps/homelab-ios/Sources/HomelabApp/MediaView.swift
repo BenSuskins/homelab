@@ -50,7 +50,12 @@ final class MediaStore {
     private(set) var pinGrant: PlexPINGrant?
     private(set) var failure: String?
 
-    init(isDemo: Bool = false) {
+    private let usesSeerr: Bool
+    private let usesLibrary: Bool
+
+    init(isDemo: Bool = false, manifest: BackendManifest? = nil) {
+        usesSeerr = isDemo || manifest?.layout.tabs.values.joined().contains { $0.view.hasPrefix("seerr.") } == true
+        usesLibrary = manifest?.placement("plex.recently_added") != nil
         self.isDemo = isDemo
         let preferences = UserDefaults.standard
         let identifierKey = "plex.clientIdentifier"
@@ -70,12 +75,12 @@ final class MediaStore {
 
     func restore() async {
         guard isRestoring else { return }
-        let savedSession = await client.hasSession()
-        let savedPlexToken = savedSession && !isDemo ? await plexTokens.token() : nil
+        let savedSession = usesSeerr ? await client.hasSession() : false
+        let savedPlexToken = usesLibrary && (!usesSeerr || savedSession) && !isDemo ? await plexTokens.token() : nil
         // If the scene became inactive, the next activation can retry the check.
         guard !Task.isCancelled, isRestoring else { return }
         plexToken = savedPlexToken
-        access = savedSession ? .signedIn : .signedOut
+        access = (savedSession || savedPlexToken != nil) ? .signedIn : .signedOut
         if savedSession { await refreshRequests() }
     }
 
@@ -93,7 +98,7 @@ final class MediaStore {
 
     func completeLogin(using token: String) async {
         do {
-            try await client.login(plexToken: token)
+            if usesSeerr { try await client.login(plexToken: token) }
             pinGrant = nil
             try? await plexTokens.save(token)
             plexToken = token
@@ -195,6 +200,7 @@ final class MediaStore {
     }
 
     func refreshPicks() async {
+        guard usesSeerr else { return }
         guard isSignedIn, !isDemo else { return }
         let session = sessionID
         let requests = (requestSummaryRequests ?? []).filter {
@@ -207,7 +213,7 @@ final class MediaStore {
     }
 
     func refreshArrivals(onlyMissing: Bool = false) async {
-        guard let plexToken, isSignedIn, arrivalLoad == nil,
+        guard usesLibrary, let plexToken, isSignedIn, arrivalLoad == nil,
               !onlyMissing || arrivals == nil else { return }
         let load = UUID()
         arrivalLoad = load
@@ -321,12 +327,14 @@ final class MediaStore {
     }
 
     func refreshSuggestions(onlyMissing: Bool = false) async {
+        guard usesSeerr else { return }
         async let movies: Void = refreshSuggestions(for: .movie, onlyMissing: onlyMissing)
         async let shows: Void = refreshSuggestions(for: .tv, onlyMissing: onlyMissing)
         _ = await (movies, shows)
     }
 
     func refreshHomeDiscovery(onlyMissing: Bool = false) async {
+        guard usesSeerr else { return }
         async let movieTrending: Void = refreshDiscoveryRow(.trending(.movie), onlyMissing: onlyMissing)
         async let tvTrending: Void = refreshDiscoveryRow(.trending(.tv), onlyMissing: onlyMissing)
         async let movieUpcoming: Void = refreshDiscoveryRow(.upcoming(.movie), onlyMissing: onlyMissing)
@@ -393,6 +401,7 @@ final class MediaStore {
         append: Bool = false,
         replaceInFlight: Bool = false
     ) async {
+        guard usesSeerr else { return }
         guard isSignedIn, replaceInFlight || !isLoadingRequests else { return }
         let load = UUID()
         requestLoad = load
@@ -453,7 +462,7 @@ final class MediaStore {
         failure = nil
         do {
             try await downloadTokens.clear()
-            try await client.signOut()
+            if usesSeerr { try await client.signOut() }
             clearSessionContent()
             try? await plexTokens.clear()
         } catch {
@@ -518,21 +527,17 @@ struct MediaView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
-                if !session.displays("seerr.discovery") && !session.displays("seerr.requests") && session.displays("qbittorrent.downloads") {
+                if media.isSignedIn && session.displays("seerr.discovery") { searchField }
+                if !media.isDemo && session.displays("qbittorrent.downloads") && query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     NavigationLink { DownloadsView() } label: {
                         DashboardLinkLabel(title: "Downloads", detail: "Manage qBittorrent", symbol: "arrow.down.circle")
                     }
-                } else if media.isRestoring {
+                    .buttonStyle(.plain)
+                }
+                if media.isRestoring {
                     ProgressView("Restoring media session…")
                 } else if media.isSignedIn {
-                    if session.displays("seerr.discovery") { searchField }
                     if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        if !media.isDemo && session.displays("qbittorrent.downloads") {
-                            NavigationLink { DownloadsView() } label: {
-                                DashboardLinkLabel(title: "Downloads", detail: "Manage qBittorrent", symbol: "arrow.down.circle")
-                            }
-                            .buttonStyle(.plain)
-                        }
                         if session.displays("plex.recently_added"), media.hasPlexAccess { arrivalsSection }
                         if session.displays("seerr.discovery") {
                             ForEach(media.personalShelves) { shelf in
@@ -556,7 +561,7 @@ struct MediaView: View {
                     } else {
                         searchSection
                     }
-                } else {
+                } else if session.displays("seerr.discovery") || session.displays("seerr.requests") || session.displays("plex.recently_added") {
                     signInCard
                 }
             }

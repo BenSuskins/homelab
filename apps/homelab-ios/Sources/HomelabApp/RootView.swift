@@ -123,7 +123,7 @@ struct RootView: View {
             DeviceCodeView(grant: grant)
         case .signedIn:
             if let state = session.appState {
-                SignedInView(state: state, isDemo: session.isDemo)
+                SignedInView(state: state, isDemo: session.isDemo, manifest: session.backend?.manifest)
             } else {
                 LoadingScreen()
             }
@@ -155,9 +155,9 @@ private struct SignedInView: View {
         }
     }
 
-    init(state: AppState, isDemo: Bool) {
+    init(state: AppState, isDemo: Bool, manifest: BackendManifest?) {
         self.state = state
-        _media = State(initialValue: MediaStore(isDemo: isDemo))
+        _media = State(initialValue: MediaStore(isDemo: isDemo, manifest: manifest))
     }
     @Environment(Session.self) private var session
     @Environment(AppNavigation.self) private var navigation
@@ -165,62 +165,81 @@ private struct SignedInView: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.palette) private var palette
 
+    private var tabs: [BackendManifest.Layout.Tab] {
+        if let navigation = session.backend?.manifest.layout.navigation { return navigation }
+        // Demo mode and previously cached manifests predate server navigation.
+        let defaults: [BackendManifest.Layout.Tab] = [
+            .init(id: "home", title: "Home", symbol: "square.grid.2x2"),
+            .init(id: "deployments", title: "Deployments", symbol: "arrow.triangle.2.circlepath"),
+            .init(id: "health", title: "Health", symbol: "waveform.path.ecg"),
+            .init(id: "media", title: "Media", symbol: "play.rectangle.on.rectangle")
+        ]
+        return defaults.filter { session.isDemo || $0.id == "home" || session.backend?.manifest.shows($0.id) == true }
+    }
+
+    private func destination(for id: String) -> AppTab {
+        switch id {
+        case "home": .home
+        case "deployments": .deployments
+        case "health": .health
+        case "media": .media
+        default: .addon(id)
+        }
+    }
+
+    @ViewBuilder
+    private func screen(for tab: BackendManifest.Layout.Tab) -> some View {
+        @Bindable var navigation = navigation
+        switch destination(for: tab.id) {
+        case .home:
+            NavigationStack { HomeView() }
+        case .deployments:
+            NavigationStack { DeploymentsView() }
+        case .health:
+            NavigationStack(path: $navigation.healthPath) {
+                HealthView()
+                    .navigationDestination(for: HealthDestination.self) { destination in
+                        switch destination {
+                        case .host(let host):
+                            HostDetailView(hostName: host)
+                        case .logs(let host):
+                            LogsView(hostFilter: host)
+                        }
+                    }
+            }
+        case .media:
+            NavigationStack(path: $navigation.mediaPath) {
+                MediaView()
+                    .navigationDestination(for: MediaDestination.self) { destination in
+                        switch destination {
+                        case .requests: MediaRequestsView()
+                        case .discovery(let feed): MediaDiscoveryView(feed: feed)
+                        case .arrivals: MediaArrivalsView()
+                        case .genres(let type): MediaGenresView(type: type)
+                        }
+                    }
+            }
+        case .addon(let identifier):
+            if let backend = session.backend {
+                NavigationStack {
+                    List {
+                        ForEach(backend.manifest.layout.tabs[identifier] ?? [], id: \.view) { placement in
+                            AddonList(backend: backend, view: placement.view)
+                        }
+                    }
+                    .navigationTitle(tab.title)
+                }
+            }
+        }
+    }
+
     var body: some View {
         @Bindable var navigation = navigation
 
         TabView(selection: $navigation.selectedTab) {
-            Tab("Home", systemImage: "square.grid.2x2", value: .home) {
-                NavigationStack { HomeView() }
-            }
-            if session.isDemo || session.backend?.manifest.shows("deployments") == true {
-                Tab("Deployments", systemImage: "arrow.triangle.2.circlepath", value: .deployments) {
-                    NavigationStack { DeploymentsView() }
-                }
-            }
-            if session.isDemo || session.backend?.manifest.shows("health") == true {
-                Tab("Health", systemImage: "waveform.path.ecg", value: .health) {
-                    NavigationStack(path: $navigation.healthPath) {
-                        HealthView()
-                            .navigationDestination(for: HealthDestination.self) { destination in
-                                switch destination {
-                                case .host(let host):
-                                    HostDetailView(hostName: host)
-                                case .logs(let host):
-                                    LogsView(hostFilter: host)
-                                }
-                            }
-                    }
-                }
-            }
-            if session.isDemo || session.backend?.manifest.shows("media") == true {
-                Tab("Media", systemImage: "play.rectangle.on.rectangle", value: .media) {
-                    NavigationStack(path: $navigation.mediaPath) {
-                        MediaView()
-                            .navigationDestination(for: MediaDestination.self) { destination in
-                                switch destination {
-                                case .requests: MediaRequestsView()
-                                case .discovery(let feed): MediaDiscoveryView(feed: feed)
-                                case .arrivals: MediaArrivalsView()
-                                case .genres(let type): MediaGenresView(type: type)
-                                }
-                            }
-                    }
-                }
-            }
-            if let backend = session.backend {
-                ForEach(backend.manifest.layout.tabs.keys.sorted().filter {
-                    !["home", "deployments", "health", "media"].contains($0)
-                }, id: \.self) { tab in
-                    Tab(tab.capitalized, systemImage: "square.grid.2x2", value: AppTab.addon(tab)) {
-                        NavigationStack {
-                            List {
-                                ForEach(backend.manifest.layout.tabs[tab] ?? [], id: \.view) { placement in
-                                    AddonList(backend: backend, view: placement.view)
-                                }
-                            }
-                            .navigationTitle(tab.capitalized)
-                        }
-                    }
+            ForEach(tabs) { tab in
+                Tab(tab.title, systemImage: tab.symbol, value: destination(for: tab.id)) {
+                    screen(for: tab)
                 }
             }
         }

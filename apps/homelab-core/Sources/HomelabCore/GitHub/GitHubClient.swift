@@ -28,6 +28,10 @@ public struct GitHubClient: Sendable {
         for workflow: DispatchableWorkflow,
         limit: Int = 20
     ) async throws(GitHubFailure) -> [WorkflowRunSummary] {
+        if transport.usesBackend {
+            let summaries = try await transport.send(.get("runs/\(workflow.fileName)?limit=\(limit)"))
+            return try decode([WorkflowRunSummary].self, from: summaries)
+        }
         let data = try await transport.send(.get(
             "repos/\(repository.slug)/actions/workflows/\(workflow.fileName)/runs"
                 + "?per_page=\(max(1, limit))&branch=\(repository.defaultBranch)"
@@ -70,6 +74,10 @@ public struct GitHubClient: Sendable {
     /// GraphQL returns it as MERGEABLE/CONFLICTING/UNKNOWN, which is exactly
     /// what `MergeReadiness` already decodes, and both transports can issue it.
     public func openPullRequests() async throws(GitHubFailure) -> [PullRequestSummary] {
+        if transport.usesBackend {
+            let summaries = try await transport.send(.get("pulls"))
+            return try decode([PullRequestSummary].self, from: summaries)
+        }
         let data = try await transport.send(.graphQL(
             Self.pullRequestQuery,
             variables: ["owner": repository.owner, "name": repository.name]
@@ -90,7 +98,8 @@ public struct GitHubClient: Sendable {
     }
 
     public func pullRequestDescription(number: Int) async throws(GitHubFailure) -> PullRequestDescription {
-        let data = try await transport.send(.get("repos/\(repository.slug)/pulls/\(number)"))
+        let path = transport.usesBackend ? "pulls/\(number)" : "repos/\(repository.slug)/pulls/\(number)"
+        let data = try await transport.send(.get(path))
         let payload = try decode(PullRequestDescriptionPayload.self, from: data)
         return PullRequestDescription(body: payload.body ?? "", baseBranch: payload.base.ref)
     }
@@ -116,6 +125,10 @@ public struct GitHubClient: Sendable {
     // MARK: Writes
 
     public func dispatch(_ workflow: DispatchableWorkflow) async throws(GitHubFailure) {
+        if transport.usesBackend {
+            _ = try await transport.send(.post("dispatch/\(workflow.fileName)"))
+            return
+        }
         _ = try await transport.send(.post(
             "repos/\(repository.slug)/actions/workflows/\(workflow.fileName)/dispatches",
             fields: ["ref": repository.defaultBranch]
@@ -123,6 +136,10 @@ public struct GitHubClient: Sendable {
     }
 
     public func cancelRun(identifier: Int) async throws(GitHubFailure) {
+        if transport.usesBackend {
+            _ = try await transport.send(.post("cancel/\(identifier)"))
+            return
+        }
         _ = try await transport.send(.post(
             "repos/\(repository.slug)/actions/runs/\(identifier)/cancel"
         ))
@@ -131,6 +148,10 @@ public struct GitHubClient: Sendable {
     /// Squash, always: one commit on `main` per pull request, which is one
     /// Update Homelab run, which is one line in the deploy log.
     public func squashMerge(pullRequestNumber: Int) async throws(GitHubFailure) {
+        if transport.usesBackend {
+            _ = try await transport.send(.put("merge/\(pullRequestNumber)"))
+            return
+        }
         _ = try await transport.send(.put(
             "repos/\(repository.slug)/pulls/\(pullRequestNumber)/merge",
             fields: ["merge_method": "squash"]

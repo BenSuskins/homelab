@@ -8,7 +8,7 @@ struct BackendManifestTests {
         let data = Data("""
         {
           "name": "Test lab", "login": "alex", "isAdmin": false,
-          "addons": [{"id":"github","repository":"example/ops","branch":"prod","workflows":["restart.yaml"]}],
+          "addons": [{"id":"github","settings":{"repository":"example/ops","branch":"prod","workflows":["restart.yaml"]}}],
           "layout": {"tabs":{"home":[{"view":"github.activity","options":{"limit":3,"show_duration":false}}]},"widgets":[]}
         }
         """.utf8)
