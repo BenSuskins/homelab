@@ -999,7 +999,13 @@ struct MediaDiscoveryView: View {
             updated.append(contentsOf: response.results.filter { seen.insert($0.id).inserted })
             results = updated
             nextPage = page + 1
-            lastPage = response.results.isEmpty ? page : (response.totalPages ?? (page == 1 ? nil : lastPage))
+            if response.results.isEmpty {
+                lastPage = page
+            } else if let totalPages = response.totalPages {
+                lastPage = totalPages
+            } else if page == 1 {
+                lastPage = nil
+            }
         } catch {
             guard !Task.isCancelled, media.isSignedIn else { return }
             failure = error.displayMessage
