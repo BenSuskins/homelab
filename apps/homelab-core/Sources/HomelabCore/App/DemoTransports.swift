@@ -79,19 +79,10 @@ public struct DemoMediaTransport: ServerTransport {
              "seasonHeading":"Requested seasons","profiles":[],"quality":"","defaultLabel":"Service default",
              "requestLabel":"Request title","more":false,"edit":false,"deleteRequest":false,"summary":"Demo"}
             """
+        } else if let discovery = discoveryJSON(for: request, path: path) {
+            json = discovery
         } else if path.hasSuffix("request") { json = "{\"viewer\":{\"canManageRequests\":false},\"summary\":\"1 processing\",\"homeSummary\":\"1 processing\",\"nextOffset\":1,\"hasMore\":false,\"results\":[{\"id\":1,\"status\":2,\"category\":\"processing\",\"media\":{\"tmdbId\":1,\"mediaType\":\"movie\",\"title\":\"Example film\",\"status\":3}}]}" }
-        else if path.hasSuffix("discover/movies") {
-            json = #"{"results":[{"id":1,"title":"Example film","releaseDate":"2025-04-12"},{"id":2,"title":"Night Train","releaseDate":"2024-08-19"}]}"#
-        } else if path.hasSuffix("discover/tv") {
-            json = #"{"results":[{"id":3,"name":"Example series","firstAirDate":"2025-06-01"},{"id":4,"name":"Field Notes","firstAirDate":"2026-02-05"}]}"#
-        } else if path.hasSuffix("discover/trending") {
-            let mediaType = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "mediaType" })?.value
-            json = mediaType == "tv"
-                ? #"{"totalPages":1,"results":[{"id":3,"mediaType":"tv","name":"Example series"}]}"#
-                : #"{"totalPages":1,"results":[{"id":1,"mediaType":"movie","title":"Example film"}]}"#
-        } else if path.hasSuffix("discover/movies/upcoming") {
-            json = #"{"totalPages":1,"results":[{"id":2,"title":"Night Train","releaseDate":"2026-12-20"}]}"#
-        } else if path.hasSuffix("discover/tv/upcoming") {
+        else if path.hasSuffix("discover/tv/upcoming") {
             json = #"{"totalPages":1,"results":[{"id":4,"name":"Field Notes","firstAirDate":"2026-12-20"}]}"#
         } else if path.hasSuffix("discover/genreslider/movie") || path.hasSuffix("discover/genreslider/tv") {
             json = #"[{"id":878,"name":"Science Fiction","backdrops":["/sample-backdrop.jpg"]},{"id":18,"name":"Drama","backdrops":["/sample-drama.jpg"]}]"#
@@ -107,5 +98,22 @@ public struct DemoMediaTransport: ServerTransport {
         else if path.hasSuffix("search") { json = "{\"results\":[{\"id\":1,\"mediaType\":\"movie\",\"title\":\"Example film\",\"overview\":\"A sample title.\"}]}" }
         else { json = "{\"id\":1,\"title\":\"Example film\",\"overview\":\"A sample title.\"}" }
         return ServerResponse(statusCode: 200, headers: [:], data: Data(json.utf8))
+    }
+
+    private func discoveryJSON(for request: URLRequest, path: String) -> String? {
+        if path.hasSuffix("discover/movies/upcoming") {
+            return #"{"totalPages":1,"results":[{"id":2,"title":"Night Train","releaseDate":"2026-12-20"}]}"#
+        }
+        if path.hasSuffix("discover/movies") {
+            return #"{"results":[{"id":1,"title":"Example film","releaseDate":"2025-04-12"},{"id":2,"title":"Night Train","releaseDate":"2024-08-19"}]}"#
+        }
+        if path.hasSuffix("discover/tv") {
+            return #"{"results":[{"id":3,"name":"Example series","firstAirDate":"2025-06-01"},{"id":4,"name":"Field Notes","firstAirDate":"2026-02-05"}]}"#
+        }
+        guard path.hasSuffix("discover/trending"), let url = request.url else { return nil }
+        let mediaType = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "mediaType" })?.value
+        return mediaType == "tv"
+            ? #"{"totalPages":1,"results":[{"id":3,"mediaType":"tv","name":"Example series"}]}"#
+            : #"{"totalPages":1,"results":[{"id":1,"mediaType":"movie","title":"Example film"}]}"#
     }
 }

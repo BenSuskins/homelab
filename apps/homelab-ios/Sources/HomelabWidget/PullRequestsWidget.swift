@@ -62,7 +62,7 @@ struct PullRequestWidgetView: View {
                     .foregroundStyle(palette.textPrimary)
             }
 
-            Text(entry.refreshedAt == nil ? "" : (entry.pullRequests.isEmpty ? "none open" : "\(entry.mergeable.count) ready"))
+            Text(summary)
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(entry.isStale || entry.mergeable.isEmpty ? palette.textSecondary : palette.accent)
 
@@ -75,6 +75,11 @@ struct PullRequestWidgetView: View {
                     .lineLimit(2)
             }
         }
+    }
+
+    private var summary: String {
+        guard entry.refreshedAt != nil else { return "" }
+        return entry.pullRequests.isEmpty ? "none open" : "\(entry.mergeable.count) ready"
     }
 
     private var medium: some View {

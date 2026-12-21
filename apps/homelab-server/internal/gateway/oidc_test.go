@@ -53,73 +53,8 @@ func TestBrowserLogin(test *testing.T) {
 			jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &key.PublicKey, Use: "sig", Algorithm: "RS256"}}},
 		)
 	})
-	mux.HandleFunc("/token", func(response http.ResponseWriter, incoming *http.Request) {
-		if incoming.FormValue("grant_type") == "refresh_token" {
-			if incoming.FormValue("refresh_token") != "rotating" {
-				response.Header().Set("Content-Type", "application/json")
-				response.WriteHeader(400)
-				respond(response, map[string]string{"error": "invalid_grant"})
-				return
-			}
-			respond(
-				response,
-				map[string]string{
-					"access_token":  "refreshed",
-					"refresh_token": "rotated",
-					"token_type":    "Bearer",
-				},
-			)
-			return
-		}
-		if incoming.FormValue("code") != "demo" ||
-			oauth2.S256ChallengeFromVerifier(
-				incoming.FormValue("code_verifier"),
-			) != auth.Get(
-				"code_challenge",
-			) {
-			response.WriteHeader(400)
-			return
-		}
-		claims, _ := json.Marshal(
-			map[string]any{
-				"iss":   issuer,
-				"aud":   cfg.config.ClientID,
-				"sub":   "test-person",
-				"nonce": auth.Get("nonce"),
-				"exp":   time.Now().Add(time.Minute).Unix(),
-			},
-		)
-		token, err := signer.Sign(claims)
-		if err != nil {
-			test.Error(err)
-			return
-		}
-		serialized, err := token.CompactSerialize()
-		if err != nil {
-			test.Error(err)
-			return
-		}
-		respond(
-			response,
-			map[string]string{
-				"id_token":      serialized,
-				"token_type":    "Bearer",
-				"access_token":  "for-userinfo",
-				"refresh_token": "rotating",
-			},
-		)
-	})
-	mux.HandleFunc("/userinfo", func(response http.ResponseWriter, incoming *http.Request) {
-		if incoming.Header.Get("Authorization") == "Bearer refreshed" {
-			respond(response, map[string]any{"sub": "test-person", "groups": []string{"household"}})
-			return
-		}
-		if incoming.Header.Get("Authorization") != "Bearer for-userinfo" {
-			response.WriteHeader(401)
-			return
-		}
-		respond(response, map[string]any{"sub": "test-person", "groups": []string{"operators"}})
-	})
+	mux.HandleFunc("/token", browserTokenHandler(test, cfg.config.ClientID, &issuer, &auth, signer))
+	mux.HandleFunc("/userinfo", browserUserinfoHandler())
 	provider := httptest.NewServer(mux)
 	defer provider.Close()
 	issuer = provider.URL
@@ -214,5 +149,78 @@ func TestBrowserLogin(test *testing.T) {
 	}
 	if request(handler, "GET", "/v1/manifest", creds.WidgetToken, "").Code != 401 {
 		test.Fatal("widget session survived revocation")
+	}
+}
+
+func browserTokenHandler(test *testing.T, clientID string, issuer *string, auth *url.Values, signer jose.Signer) http.HandlerFunc {
+	return func(response http.ResponseWriter, incoming *http.Request) {
+		if incoming.FormValue("grant_type") == "refresh_token" {
+			if incoming.FormValue("refresh_token") != "rotating" {
+				response.Header().Set("Content-Type", "application/json")
+				response.WriteHeader(400)
+				respond(response, map[string]string{"error": "invalid_grant"})
+				return
+			}
+			respond(
+				response,
+				map[string]string{
+					"access_token":  "refreshed",
+					"refresh_token": "rotated",
+					"token_type":    "Bearer",
+				},
+			)
+			return
+		}
+		if incoming.FormValue("code") != "demo" ||
+			oauth2.S256ChallengeFromVerifier(
+				incoming.FormValue("code_verifier"),
+			) != auth.Get(
+				"code_challenge",
+			) {
+			response.WriteHeader(400)
+			return
+		}
+		claims, _ := json.Marshal(
+			map[string]any{
+				"iss":   *issuer,
+				"aud":   clientID,
+				"sub":   "test-person",
+				"nonce": auth.Get("nonce"),
+				"exp":   time.Now().Add(time.Minute).Unix(),
+			},
+		)
+		token, err := signer.Sign(claims)
+		if err != nil {
+			test.Error(err)
+			return
+		}
+		serialized, err := token.CompactSerialize()
+		if err != nil {
+			test.Error(err)
+			return
+		}
+		respond(
+			response,
+			map[string]string{
+				"id_token":      serialized,
+				"token_type":    "Bearer",
+				"access_token":  "for-userinfo",
+				"refresh_token": "rotating",
+			},
+		)
+	}
+}
+
+func browserUserinfoHandler() http.HandlerFunc {
+	return func(response http.ResponseWriter, incoming *http.Request) {
+		if incoming.Header.Get("Authorization") == "Bearer refreshed" {
+			respond(response, map[string]any{"sub": "test-person", "groups": []string{"household"}})
+			return
+		}
+		if incoming.Header.Get("Authorization") != "Bearer for-userinfo" {
+			response.WriteHeader(401)
+			return
+		}
+		respond(response, map[string]any{"sub": "test-person", "groups": []string{"operators"}})
 	}
 }

@@ -148,12 +148,7 @@ func (service *Service) Authenticate(ctx context.Context, token string) (Princip
 	}
 	record := &shared.record
 	if time.Since(record.Checked) >= time.Hour {
-		if err := service.revalidate(ctx, record); err != nil {
-			if errors.Is(err, ErrRevoked) {
-				if failure := service.revoke(shared); failure != nil {
-					return Principal{}, failure
-				}
-			}
+		if err := service.revalidateSession(ctx, shared); err != nil {
 			return Principal{}, err
 		}
 	}
@@ -169,6 +164,16 @@ func (service *Service) Authenticate(ctx context.Context, token string) (Princip
 		role = access.User
 	}
 	return Principal{Login: record.Login, Role: role, Widget: widget}, nil
+}
+
+func (service *Service) revalidateSession(ctx context.Context, shared *device) error {
+	err := service.revalidate(ctx, &shared.record)
+	if errors.Is(err, ErrRevoked) {
+		if failure := service.revoke(shared); failure != nil {
+			return failure
+		}
+	}
+	return err
 }
 
 func (service *Service) revalidate(ctx context.Context, record *Record) error {
