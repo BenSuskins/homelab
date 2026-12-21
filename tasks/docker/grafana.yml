@@ -133,6 +133,7 @@
       - "3000:3000"
     networks:
       - name: homelab
+    etc_hosts: "{{ authelia_etc_hosts }}"
     volumes:
       - "{{ base_dir }}/grafana:/var/lib/grafana"
       - "{{ base_dir }}/grafana/provisioning:/etc/grafana/provisioning:ro"

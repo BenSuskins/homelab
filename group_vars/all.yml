@@ -5,6 +5,9 @@ monitor_ip: 192.168.0.203
 nas_ip: 192.168.0.100
 timezone: Europe/London
 
+# Docker clients reach the private HTTPS issuer through Traefik.
+authelia_etc_hosts: "{{ {('authelia.' ~ domain): groups['gateway'][0]} }}"
+
 traefik_private_networks:
   - "192.168.0.0/24"
 
