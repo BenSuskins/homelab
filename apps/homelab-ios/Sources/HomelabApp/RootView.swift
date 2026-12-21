@@ -189,24 +189,14 @@ private struct SignedInView: View {
             NavigationStack(path: $navigation.healthPath) {
                 HealthView()
                     .navigationDestination(for: HealthDestination.self) { destination in
-                        switch destination {
-                        case .host(let host):
-                            HostDetailView(hostName: host)
-                        case .logs(let host):
-                            LogsView(hostFilter: host)
-                        }
+                        healthScreen(for: destination)
                     }
             }
         case .media:
             NavigationStack(path: $navigation.mediaPath) {
                 MediaView()
                     .navigationDestination(for: MediaDestination.self) { destination in
-                        switch destination {
-                        case .requests: MediaRequestsView()
-                        case .discovery(let feed): MediaDiscoveryView(feed: feed)
-                        case .arrivals: MediaArrivalsView()
-                        case .genres(let type): MediaGenresView(type: type)
-                        }
+                        mediaScreen(for: destination)
                     }
             }
         case .addon(let identifier):
@@ -220,6 +210,24 @@ private struct SignedInView: View {
                     .navigationTitle(tab.title)
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func healthScreen(for destination: HealthDestination) -> some View {
+        switch destination {
+        case .host(let host): HostDetailView(hostName: host)
+        case .logs(let host): LogsView(hostFilter: host)
+        }
+    }
+
+    @ViewBuilder
+    private func mediaScreen(for destination: MediaDestination) -> some View {
+        switch destination {
+        case .requests: MediaRequestsView()
+        case .discovery(let feed): MediaDiscoveryView(feed: feed)
+        case .arrivals: MediaArrivalsView()
+        case .genres(let type): MediaGenresView(type: type)
         }
     }
 

@@ -202,25 +202,30 @@ func (source *mediaRequest) decorate(availability int) {
 		source.Badges = append(source.Badges, state)
 	}
 	source.Cover = cover(availability, source.Status, true)
-	if current := source.Transfer; current != nil {
-		symbol := map[string]string{"Download failed": "exclamationmark", "Downloaded": "arrow.down.to.line", "Paused": "pause.fill", "Downloading": "arrow.down"}[current.Stage]
-		if symbol == "" {
-			symbol = "clock"
-		}
-		source.Cover = &addon.Component{Symbol: symbol, Label: current.Stage, Tone: "progress"}
-		if current.Stage == "Download failed" {
-			source.Cover.Tone = "negative"
-		}
-		current.Label = current.Stage
-		if current.Fraction != nil {
-			current.Label += " · " + strconv.Itoa(int(*current.Fraction*100)) + "%"
-		}
-		if current.Remaining != "" {
-			current.Label += " · " + current.Remaining + " left"
-		}
-		source.Subtitle = current.Label
-		if source.ultra() {
-			source.Subtitle = "4K · " + source.Subtitle
-		}
+	if source.Transfer != nil {
+		source.decorateTransfer()
+	}
+}
+
+func (source *mediaRequest) decorateTransfer() {
+	current := source.Transfer
+	symbol := map[string]string{"Download failed": "exclamationmark", "Downloaded": "arrow.down.to.line", "Paused": "pause.fill", "Downloading": "arrow.down"}[current.Stage]
+	if symbol == "" {
+		symbol = "clock"
+	}
+	source.Cover = &addon.Component{Symbol: symbol, Label: current.Stage, Tone: "progress"}
+	if current.Stage == "Download failed" {
+		source.Cover.Tone = "negative"
+	}
+	current.Label = current.Stage
+	if current.Fraction != nil {
+		current.Label += " · " + strconv.Itoa(int(*current.Fraction*100)) + "%"
+	}
+	if current.Remaining != "" {
+		current.Label += " · " + current.Remaining + " left"
+	}
+	source.Subtitle = current.Label
+	if source.ultra() {
+		source.Subtitle = "4K · " + source.Subtitle
 	}
 }

@@ -1,6 +1,7 @@
 package seerr
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 )
@@ -22,6 +23,13 @@ type ranking struct {
 	excluded map[identity]bool
 	rows     []shelf
 	gems     []card
+}
+
+type genrePreferences struct {
+	used   map[identity]bool
+	counts map[string]map[int]int
+	names  map[string]map[int]string
+	best   map[string]int
 }
 
 func (ranking *ranking) add(id, name, kind string, items []candidate) {
@@ -94,6 +102,36 @@ func (provider client) picks(response http.ResponseWriter, request *http.Request
 		watched.seeds = append(watched.seeds, key)
 		ranking.excluded[key] = true
 	}
+	requested = session.requestedSeeds(ctx, viewer, &ranking)
+	preferences := genrePreferences{
+		used:   map[identity]bool{},
+		counts: map[string]map[int]int{"movie": {}, "tv": {}},
+		names:  map[string]map[int]string{"movie": {}, "tv": {}},
+		best:   map[string]int{},
+	}
+	for _, group := range []source{watched, requested} {
+		session.recommendations(ctx, group, &ranking, &preferences)
+	}
+	for _, kind := range []string{"movie", "tv"} {
+		id := preferences.best[kind]
+		if id == 0 {
+			continue
+		}
+		path, label := "movies", "Movies"
+		if kind == "tv" {
+			path, label = "tv", "TV"
+		}
+		var suggestions catalogPage
+		route := "discover/" + path + "/genre/" + strconv.Itoa(id) + "?page=1"
+		if session.get(ctx, route, &suggestions) == nil {
+			ranking.add(kind, "More "+preferences.names[kind][id]+" · "+label, kind, suggestions.Results)
+		}
+	}
+	send(response, ranking.shelves())
+}
+
+func (session *session) requestedSeeds(ctx context.Context, viewer account, ranking *ranking) source {
+	requested := source{name: "requested"}
 	var page struct{ Results []mediaRequest }
 	path := "request?take=100&skip=0&filter=all&mediaType=all&sort=added&sortDirection=desc&requestedBy=" + strconv.Itoa(
 		viewer.ID,
@@ -115,69 +153,51 @@ func (provider client) picks(response http.ResponseWriter, request *http.Request
 			}
 		}
 	}
-	used := map[identity]bool{}
-	counts := map[string]map[int]int{"movie": {}, "tv": {}}
-	names := map[string]map[int]string{"movie": {}, "tv": {}}
-	best := map[string]int{}
-	for _, group := range []source{watched, requested} {
-		attempts, found := 0, false
-		for _, key := range group.seeds {
-			if attempts >= 3 || request.Context().Err() != nil {
-				break
-			}
-			if used[key] || counts[key.Kind] == nil || key.ID <= 0 {
-				continue
-			}
-			used[key] = true
-			attempts++
-			route := key.Kind + "/" + strconv.Itoa(key.ID)
-			var detail struct {
-				Title, Name string
-				Genres      []genre
-			}
-			if session.get(ctx, route, &detail) != nil {
-				continue
-			}
-			for _, genre := range detail.Genres {
-				if genre.ID <= 0 {
-					continue
-				}
-				scores := counts[key.Kind]
-				scores[genre.ID]++
-				names[key.Kind][genre.ID] = genre.Name
-				if scores[genre.ID] > scores[best[key.Kind]] {
-					best[key.Kind] = genre.ID
-				}
-			}
-			if found {
-				continue
-			}
-			var suggestions catalogPage
-			if session.get(ctx, route+"/recommendations?page=1", &suggestions) != nil ||
-				len(suggestions.Results) == 0 {
-				continue
-			}
-			if detail.Title == "" {
-				detail.Title = detail.Name
-			}
-			ranking.add(group.name, "Because you "+group.name+" "+detail.Title, key.Kind, suggestions.Results)
-			found = true
+	return requested
+}
+
+func (session *session) recommendations(ctx context.Context, group source, ranking *ranking, preferences *genrePreferences) {
+	attempts, found := 0, false
+	for _, key := range group.seeds {
+		if attempts >= 3 || ctx.Err() != nil {
+			break
 		}
-	}
-	for _, kind := range []string{"movie", "tv"} {
-		id := best[kind]
-		if id == 0 {
+		if preferences.used[key] || preferences.counts[key.Kind] == nil || key.ID <= 0 {
 			continue
 		}
-		path, label := "movies", "Movies"
-		if kind == "tv" {
-			path, label = "tv", "TV"
+		preferences.used[key] = true
+		attempts++
+		route := key.Kind + "/" + strconv.Itoa(key.ID)
+		var detail struct {
+			Title, Name string
+			Genres      []genre
+		}
+		if session.get(ctx, route, &detail) != nil {
+			continue
+		}
+		for _, genre := range detail.Genres {
+			if genre.ID <= 0 {
+				continue
+			}
+			scores := preferences.counts[key.Kind]
+			scores[genre.ID]++
+			preferences.names[key.Kind][genre.ID] = genre.Name
+			if scores[genre.ID] > scores[preferences.best[key.Kind]] {
+				preferences.best[key.Kind] = genre.ID
+			}
+		}
+		if found {
+			continue
 		}
 		var suggestions catalogPage
-		route := "discover/" + path + "/genre/" + strconv.Itoa(id) + "?page=1"
-		if session.get(ctx, route, &suggestions) == nil {
-			ranking.add(kind, "More "+names[kind][id]+" · "+label, kind, suggestions.Results)
+		if session.get(ctx, route+"/recommendations?page=1", &suggestions) != nil ||
+			len(suggestions.Results) == 0 {
+			continue
 		}
+		if detail.Title == "" {
+			detail.Title = detail.Name
+		}
+		ranking.add(group.name, "Because you "+group.name+" "+detail.Title, key.Kind, suggestions.Results)
+		found = true
 	}
-	send(response, ranking.shelves())
 }

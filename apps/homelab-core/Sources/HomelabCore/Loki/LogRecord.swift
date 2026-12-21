@@ -182,36 +182,7 @@ public struct LogRecord: Sendable, Equatable {
             let key = String(line[keyStart..<index])
             index = line.index(after: index)
 
-            var value = ""
-            if index < line.endIndex, line[index] == "\"" {
-                index = line.index(after: index)
-                var isEscaped = false
-                while index < line.endIndex {
-                    let character = line[index]
-                    index = line.index(after: index)
-                    if isEscaped {
-                        switch character {
-                        case "n": value.append("\n")
-                        case "t": value.append("\t")
-                        case "r": value.append("\r")
-                        default: value.append(character)
-                        }
-                        isEscaped = false
-                    } else if character == "\\" {
-                        isEscaped = true
-                    } else if character == "\"" {
-                        break
-                    } else {
-                        value.append(character)
-                    }
-                }
-            } else {
-                let valueStart = index
-                while index < line.endIndex, line[index] != " " {
-                    index = line.index(after: index)
-                }
-                value = String(line[valueStart..<index])
-            }
+            let value = readValue(in: line, from: &index)
 
             if !key.isEmpty {
                 fields.append(LogField(key: key, value: value))
@@ -219,6 +190,39 @@ public struct LogRecord: Sendable, Equatable {
         }
 
         return fields
+    }
+
+    private static func readValue(in line: String, from index: inout String.Index) -> String {
+        guard index < line.endIndex, line[index] == "\"" else {
+            let start = index
+            while index < line.endIndex, line[index] != " " {
+                index = line.index(after: index)
+            }
+            return String(line[start..<index])
+        }
+        index = line.index(after: index)
+        var value = ""
+        var isEscaped = false
+        while index < line.endIndex {
+            let character = line[index]
+            index = line.index(after: index)
+            if isEscaped {
+                switch character {
+                case "n": value.append("\n")
+                case "t": value.append("\t")
+                case "r": value.append("\r")
+                default: value.append(character)
+                }
+                isEscaped = false
+            } else if character == "\\" {
+                isEscaped = true
+            } else if character == "\"" {
+                break
+            } else {
+                value.append(character)
+            }
+        }
+        return value
     }
 
     // MARK: Plain

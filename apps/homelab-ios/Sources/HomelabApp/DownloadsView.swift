@@ -237,14 +237,7 @@ struct DownloadsView: View {
         busy = true
         defer { busy = false }
         do {
-            switch action {
-            case .torrent(let command, let item): try await client.perform(command, on: item)
-            case .queue(let command): try await client.performAll(command)
-            case .turtle(let enabled): try await client.setTurtleMode(enabled)
-            case .limit(let edit, let value):
-                try await client.setLimit(edit.direction, kib: value, turtle: edit.limits.turtle)
-            case nil: break
-            }
+            try await perform(action, using: client)
             // A missing speed route must not prevent the queue from loading.
             async let settings = try? client.limits()
             items = try await client.list()
@@ -263,6 +256,17 @@ struct DownloadsView: View {
             if !Task.isCancelled {
                 message = action == nil ? "Refresh failed. Showing last reading." : "Could not verify the action. Refresh before retrying."
             }
+        }
+    }
+
+    private func perform(_ action: Change?, using client: HomelabDownloads) async throws {
+        switch action {
+        case .torrent(let command, let item): try await client.perform(command, on: item)
+        case .queue(let command): try await client.performAll(command)
+        case .turtle(let enabled): try await client.setTurtleMode(enabled)
+        case .limit(let edit, let value):
+            try await client.setLimit(edit.direction, kib: value, turtle: edit.limits.turtle)
+        case nil: break
         }
     }
 }
