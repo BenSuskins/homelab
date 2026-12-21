@@ -250,6 +250,7 @@ public struct LokiClient: Sendable {
                     }
                     continuation.finish()
                 } catch {
+                    if !Task.isCancelled { Diagnostics.shared.failure(.loki, .stream, error: error) }
                     continuation.finish(throwing: error)
                 }
             }
@@ -273,6 +274,7 @@ public struct LokiClient: Sendable {
         do {
             payload = try JSONDecoder().decode(Payload.self, from: data)
         } catch {
+            Diagnostics.shared.record(DiagnosticEvent(feature: .loki, operation: .decode, outcome: .decoding))
             throw LokiFailure.malformedResponse(String(describing: error))
         }
         guard payload.status == "success" else {
@@ -291,6 +293,7 @@ public struct LokiClient: Sendable {
         do {
             payload = try JSONDecoder().decode(TailPayload.self, from: data)
         } catch {
+            Diagnostics.shared.record(DiagnosticEvent(feature: .loki, operation: .decode, outcome: .decoding))
             throw LokiFailure.malformedResponse(String(describing: error))
         }
         return entries(in: payload.streams ?? [])
@@ -325,6 +328,7 @@ public struct LokiClient: Sendable {
         } catch let failure as LokiFailure {
             throw failure
         } catch {
+            Diagnostics.shared.record(DiagnosticEvent(feature: .loki, operation: .decode, outcome: .decoding))
             throw LokiFailure.malformedResponse(String(describing: error))
         }
     }
@@ -335,10 +339,12 @@ public struct LokiClient: Sendable {
         do {
             (data, response) = try await transport.data(from: url)
         } catch {
+            Diagnostics.shared.failure(.loki, .request, error: error)
             throw .unreachable((error as NSError).localizedDescription)
         }
 
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            Diagnostics.shared.record(DiagnosticEvent(feature: .loki, operation: .request, outcome: .http, status: http.statusCode))
             throw .queryRejected("HTTP \(http.statusCode)")
         }
         return data

@@ -21,7 +21,10 @@ public struct URLSessionTransport: GitHubTransport {
         // Not `notAuthenticated`: the credential may well be there and simply
         // unreadable because the device is locked. Signing out on that deletes
         // a perfectly good token and makes the user enrol again.
-        guard let token = await tokens.token() else { throw .credentialUnavailable }
+        guard let token = await tokens.token() else {
+            Diagnostics.shared.record(DiagnosticEvent(feature: .github, operation: .authentication, outcome: .unavailable))
+            throw .credentialUnavailable
+        }
 
         let urlRequest: URLRequest
         do {
@@ -37,6 +40,7 @@ public struct URLSessionTransport: GitHubTransport {
         do {
             (data, response) = try await session.data(for: urlRequest)
         } catch {
+            Diagnostics.shared.failure(.github, .request, error: error)
             throw .transportUnavailable((error as NSError).localizedDescription)
         }
 
@@ -44,11 +48,18 @@ public struct URLSessionTransport: GitHubTransport {
             throw .malformedResponse("Response was not HTTP")
         }
 
+        if !(200..<300).contains(http.statusCode) {
+            Diagnostics.shared.record(DiagnosticEvent(feature: .github, operation: .request, outcome: .http, status: http.statusCode))
+        }
         switch http.statusCode {
         case 200..<300:
             // GraphQL reports its own errors with a 200 and an `errors` array,
             // so a success status is not on its own a success.
-            try Self.rejectGraphQLErrors(in: data, for: request)
+            do { try Self.rejectGraphQLErrors(in: data, for: request) }
+            catch {
+                Diagnostics.shared.record(DiagnosticEvent(feature: .github, operation: .request, outcome: .other))
+                throw error
+            }
             return data
         case 401:
             // GitHub has seen the token and rejected it, which is the one

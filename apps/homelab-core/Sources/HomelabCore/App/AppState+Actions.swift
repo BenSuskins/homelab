@@ -42,6 +42,7 @@ extension AppState {
 
         do {
             try await client.squashMerge(pullRequestNumber: pullRequest.number)
+            Diagnostics.shared.record(DiagnosticEvent(feature: .github, operation: .pullRequest, outcome: .success))
         } catch {
             actionFailure = error
             record(error)
@@ -72,6 +73,7 @@ extension AppState {
             case .dispatch:
                 let previousID = snapshot.row(for: workflow)?.run?.identifier
                 try await client.dispatch(workflow)
+                Diagnostics.shared.record(DiagnosticEvent(feature: .github, operation: .deployment, outcome: .success))
                 pendingDispatches[workflow] = PendingDispatch(
                     previousRunIdentifier: previousID,
                     requestedAt: Date()
@@ -88,6 +90,7 @@ extension AppState {
                 cache.save(pendingSnapshot)
             case .cancel(let runIdentifier):
                 try await client.cancelRun(identifier: runIdentifier)
+                Diagnostics.shared.record(DiagnosticEvent(feature: .github, operation: .deployment, outcome: .success))
             }
         } catch {
             actionFailure = error

@@ -61,3 +61,43 @@ After deployment, verify these behaviours.
 If anonymous access is possible, disable the API exception through a reviewed
 change and correct Web UI authentication. Reverting to the previous router
 alone restores the broader password-login exception.
+
+## iOS diagnostics and media monitoring
+
+In the iOS app, open Profile → Diagnostics after reproducing a problem. The
+history can be reviewed, shared as JSON, or cleared. The app and its widgets
+share up to 500 recent events on the device. Events contain fixed feature,
+operation and outcome categories, timestamps, and sometimes HTTP status or
+elapsed time. Repeated identical consecutive events are suppressed for 30
+seconds. Credentials, addresses, request content, user identifiers, media titles
+and raw errors are not included. No events are uploaded automatically. System
+crash reports remain controlled by iOS settings. An empty history can also mean
+that the shared App Group storage was unavailable.
+
+For “Could not load recent additions from Plex”, reproduce with Retry and check
+Plex discovery and connection events. Timeout or network suggests checking the
+phone's connectivity to the Plex server and Plex's advertised connections; TLS
+indicates a certificate or secure-connection problem; HTTP 401/403 suggests an
+access issue; decoding indicates an unexpected Plex response. These categories
+do not by themselves establish the root cause. The phone discovers the user's
+servers through Plex and contacts them directly, so a failure before reaching a
+server will not appear in Seerr's Docker logs. The app tries Plex connection
+candidates in order and may report a failed attempt before a later one works.
+
+On the monitoring host, Prometheus scrapes Gatus and Traefik using the generated
+service configuration. Gatus probes Plex `/identity` and the Seerr service;
+its results and Traefik's request metrics show server-side availability and
+traffic. Alloy sends host and container resource metrics to Prometheus and
+collects Docker stdout/stderr into Loki, including Seerr's console output. In
+Grafana Explore, select Loki and use `{container="seerr"}` for Seerr's Docker
+logs. Traefik access logs are written to its host-mounted `traefik/logs` files,
+not Docker stdout; the existing Docker log collector does not collect those
+files. Seerr also keeps rotating application logs under its mounted config
+folder. Treat those files as sensitive and do not share them without review.
+
+After deployment, check Prometheus Targets for Gatus and Traefik and query
+`gatus_results_endpoint_success`, Traefik request metrics and container metrics.
+The existing Grafana scrape-target-down and Gatus endpoint-down rules cover
+scrape and probe failures. These checks do not show phone-side requests that
+never arrive. Seerr does not have a configured native Prometheus scrape target;
+these are service, proxy and container signals, not Seerr application metrics.

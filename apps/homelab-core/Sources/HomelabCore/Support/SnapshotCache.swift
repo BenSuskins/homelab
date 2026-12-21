@@ -41,7 +41,11 @@ public struct SnapshotCache: Sendable {
 
     public func load() -> StatusSnapshot? {
         guard let data = try? Data(contentsOf: fileURL) else { return nil }
-        return try? JSONCoding.decoder.decode(StatusSnapshot.self, from: data)
+        do { return try JSONCoding.decoder.decode(StatusSnapshot.self, from: data) }
+        catch {
+            Diagnostics.shared.record(DiagnosticEvent(feature: .cache, operation: .decode, outcome: .decoding))
+            return nil
+        }
     }
 
     public func save(_ snapshot: StatusSnapshot) {
@@ -51,6 +55,7 @@ public struct SnapshotCache: Sendable {
             withIntermediateDirectories: true
         )
         guard let data = try? JSONCoding.encoder.encode(snapshot) else { return }
-        try? data.write(to: fileURL, options: .atomic)
+        do { try data.write(to: fileURL, options: .atomic) }
+        catch { Diagnostics.shared.record(DiagnosticEvent(feature: .cache, operation: .write, outcome: .storage)) }
     }
 }

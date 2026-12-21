@@ -17,6 +17,7 @@ struct BiometricWriteAuthorisation: WriteAuthorising {
 
         var error: NSError?
         guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
+            Diagnostics.shared.record(DiagnosticEvent(feature: .authentication, operation: .authentication, outcome: .fallback))
             // No passcode set at all. Refusing would brick the app's write half
             // on a device the owner has deliberately left unsecured; allowing it
             // matches what every other app on that device already does.
@@ -29,6 +30,7 @@ struct BiometricWriteAuthorisation: WriteAuthorising {
                 localizedReason: reason
             )
         } catch {
+            Diagnostics.shared.record(DiagnosticEvent(feature: .authentication, operation: .authentication, outcome: .cancelled))
             // A cancel lands here too, which is the common case and is not an
             // error worth surfacing — the user changed their mind.
             return false

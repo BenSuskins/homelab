@@ -46,7 +46,10 @@ enum WidgetData {
         // On a locked device the Keychain item is unreadable by design. That is
         // the normal case for a widget, not an error: the caller falls back to
         // the App Group cache.
-        guard await tokens.token() != nil else { return nil }
+        guard await tokens.token() != nil else {
+            Diagnostics.shared.record(DiagnosticEvent(feature: .widget, operation: .authentication, outcome: .fallback))
+            return nil
+        }
         return GitHubClient(transport: URLSessionTransport(tokens: tokens))
     }
 
@@ -70,6 +73,7 @@ enum WidgetData {
             return StatusSnapshot.make(runs: runs, pullRequests: pullRequests, lastRefreshedAt: Date())
         } catch {
             // Preserve the last complete snapshot if any GitHub read failed.
+            Diagnostics.shared.record(DiagnosticEvent(feature: .widget, operation: .refresh, outcome: .fallback))
             return nil
         }
     }
@@ -77,7 +81,10 @@ enum WidgetData {
     static func fetchHealth() async -> HealthSnapshot? {
         let client = PrometheusClient()
         guard let samples = try? await client.instantQuery(HealthQuery.serviceSuccess),
-              !samples.isEmpty else { return nil }
+              !samples.isEmpty else {
+            Diagnostics.shared.record(DiagnosticEvent(feature: .widget, operation: .refresh, outcome: .fallback))
+            return nil
+        }
 
         let services = HealthMonitor.services(from: samples)
         guard !services.isEmpty else { return nil }
