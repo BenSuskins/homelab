@@ -210,7 +210,7 @@ func TestOptionalLookupRotatesCookieWithoutCommittingResponse(test *testing.T) {
 			io.WriteString(response, `{"id":7}`)
 		case "/api/v1/request":
 			http.SetCookie(response, &http.Cookie{Name: "connect.sid", Value: "rotated"})
-			http.Error(response, "optional request unavailable", 503)
+			http.Error(response, "optional request unavailable", http.StatusServiceUnavailable)
 		case "/api/v1/movie/10":
 			if request.Header.Get("Cookie") != "connect.sid=rotated" {
 				test.Error("missed rotated cookie")

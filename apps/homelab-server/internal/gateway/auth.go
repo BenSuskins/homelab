@@ -136,7 +136,7 @@ func (gateway *server) login(response http.ResponseWriter, request *http.Request
 			MaxAge:   300,
 		},
 	)
-	http.Redirect(response, request, gateway.provider.LoginURL(state, verifier), 302)
+	http.Redirect(response, request, gateway.provider.LoginURL(state, verifier), http.StatusFound)
 }
 
 func (server *server) callback(response http.ResponseWriter, request *http.Request) {

@@ -96,13 +96,13 @@ func (provider client) picks(response http.ResponseWriter, request *http.Request
 	}
 
 	ranking := ranking{excluded: map[identity]bool{}}
-	watched, requested := source{name: "watched"}, source{name: "requested"}
+	watched := source{name: "watched"}
 	for _, item := range history(request) {
 		key := identity{item.Type, item.ID}
 		watched.seeds = append(watched.seeds, key)
 		ranking.excluded[key] = true
 	}
-	requested = session.requestedSeeds(ctx, viewer, &ranking)
+	requested := session.requestedSeeds(ctx, viewer, &ranking)
 	preferences := genrePreferences{
 		used:   map[identity]bool{},
 		counts: map[string]map[int]int{"movie": {}, "tv": {}},
