@@ -27,6 +27,7 @@
     pull: false
     networks:
       - name: homelab
+    etc_hosts: "{{ authelia_etc_hosts }}"
     volumes:
       - "{{ base_dir }}/family-hub:/data"
     ports:

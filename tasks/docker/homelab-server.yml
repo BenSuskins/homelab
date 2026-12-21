@@ -34,8 +34,7 @@
     read_only: true
     networks:
       - name: homelab
-    # Resolve the private OIDC issuer through Traefik while keeping its HTTPS hostname.
-    etc_hosts: "{{ {('authelia.' ~ domain): groups['gateway'][0]} }}"
+    etc_hosts: "{{ authelia_etc_hosts }}"
     ports:
       - "{{ inventory_hostname }}:8793:8080"
     volumes:
