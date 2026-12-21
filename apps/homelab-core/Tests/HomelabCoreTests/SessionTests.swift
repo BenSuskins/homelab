@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import HomelabCore
+#if !os(iOS)
 
 /// The regression these exist for: the app asked for a fresh sign-in roughly
 /// once a day. The OAuth device flow issues no refresh token and the access
@@ -16,7 +17,7 @@ struct SessionTests {
     ) -> (Session, InMemoryTokenStore) {
         let tokens = InMemoryTokenStore(token: token)
         let session = Session(
-            configuration: .iOS,
+            configuration: .macOS,
             tokens: tokens,
             cache: SnapshotCache(
                 fileURL: URL.temporaryDirectory
@@ -70,9 +71,6 @@ struct SessionTests {
         #expect(stored == "gho_stored")
     }
 
-    /// The iOS scene's `.task` re-fires when the scene reconnects, and a second
-    /// restore used to rebuild `AppState` — or, mid-sign-in, replace the
-    /// device-code screen with the sign-in one.
     @Test("a second restore leaves the session it already built alone")
     func restoreIsIdempotent() async {
         let (session, _) = makeSession(token: "gho_stored")
@@ -82,17 +80,6 @@ struct SessionTests {
         await session.restore()
 
         #expect(session.appState === state)
-    }
-
-    @Test("resuming a sign-in does nothing when there is no flow to resume")
-    func resumeSignInIsInert() async {
-        let (session, _) = makeSession(token: "gho_stored")
-        await session.restore()
-
-        // Called on every return to the foreground, signed in or not.
-        session.resumeSignIn()
-
-        #expect(session.isSignedIn)
     }
 
     @Test("an explicit sign out still clears the token")
@@ -107,6 +94,8 @@ struct SessionTests {
         #expect(stored == nil)
     }
 }
+
+#endif
 
 @Suite("URLSessionTransport credentials")
 struct URLSessionTransportCredentialTests {

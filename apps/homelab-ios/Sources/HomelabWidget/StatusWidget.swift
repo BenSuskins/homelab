@@ -30,12 +30,14 @@ struct StatusEntry: TimelineEntry {
 }
 
 struct StatusProvider: TimelineProvider {
+    var placement = "github.status"
+
     func placeholder(in context: Context) -> StatusEntry {
         StatusEntry(date: Date(), snapshot: .placeholder, isStale: false)
     }
 
     func getSnapshot(in context: Context, completion: @escaping (StatusEntry) -> Void) {
-        let cached = WidgetData.snapshotCache.load() ?? .placeholder
+        let cached = WidgetData.enabled(placement) ? (WidgetData.snapshotCache.load() ?? .placeholder) : .placeholder
         completion(StatusEntry(
             date: Date(),
             snapshot: cached,
@@ -44,6 +46,10 @@ struct StatusProvider: TimelineProvider {
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<StatusEntry>) -> Void) {
+        guard WidgetData.enabled(placement) else {
+            completion(Timeline(entries: [StatusEntry(date: Date(), snapshot: .placeholder, isStale: true)], policy: .never))
+            return
+        }
         let handler = UncheckedSendable(completion)
 
         Task {

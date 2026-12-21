@@ -1,44 +1,5 @@
 import Foundation
 
-/// The queries the health screen is built from, in one place.
-///
-/// They are written against the Host Label and never `instance`, and they never
-/// use `up` for liveness — host metrics are Remote-Written by Alloy and produce
-/// no `up` series at all. Keeping them here rather than inline in
-/// the monitor means the instant tiles and the charts are provably reading the
-/// same thing.
-public enum HealthQuery {
-    public static func cpuBusyFraction(rate interval: String) -> String {
-        "1 - avg by (host) (rate(node_cpu_seconds_total{mode=\"idle\"}[\(interval)]))"
-    }
-
-    public static let memoryUsedFraction =
-        "1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)"
-
-    public static let rootDiskUsedFraction = """
-    1 - (node_filesystem_avail_bytes{mountpoint="/"} \
-    / node_filesystem_size_bytes{mountpoint="/"})
-    """
-
-    public static let load1 = "node_load1"
-
-    /// Gatus exports one series per endpoint. Keep this metric aligned with the
-    /// `gatus-endpoint-down` alert rule.
-    public static let serviceSuccess = "gatus_results_endpoint_success"
-    static let serviceReadings = #"\#(serviceSuccess) or up{job="gatus"}"#
-
-    /// How many endpoints were failing at each moment — the one line that says
-    /// whether this is a blip or a bad afternoon.
-    public static let servicesDown = "sum(1 - \(serviceSuccess))"
-
-    /// Availability across every endpoint, as a fraction.
-    public static let serviceAvailability = "avg(\(serviceSuccess))"
-
-    public static func networkBytes(rate interval: String) -> String {
-        "sum by (host) (rate(node_network_receive_bytes_total{device!~\"lo|veth.*|docker.*|br-.*\"}[\(interval)]))"
-    }
-}
-
 /// Which line a chart is asking for. An enum rather than four properties so a
 /// view can iterate the set and a chart row is one generic component instead of
 /// four near-identical ones.
@@ -71,16 +32,35 @@ public enum MetricKind: String, CaseIterable, Sendable, Identifiable, Codable {
     /// The ladder from `docs/grafana-dashboard-style.md`: nothing is coloured
     /// until it deserves to be.
     public func severity(for value: Double) -> MetricSeverity {
+        value >= criticalThreshold ? .critical : (value >= warningThreshold ? .warning : .nominal)
+    }
+
+    private var warningThreshold: Double {
         switch self {
-        case .cpu:
-            value >= 0.9 ? .critical : (value >= 0.75 ? .warning : .nominal)
-        case .memory:
-            value >= 0.9 ? .critical : (value >= 0.8 ? .warning : .nominal)
-        case .disk:
-            value >= 0.9 ? .critical : (value >= 0.8 ? .warning : .nominal)
-        case .load:
-            value >= 8 ? .critical : (value >= 4 ? .warning : .nominal)
+        case .cpu: 0.75
+        case .memory, .disk: 0.8
+        case .load: 4
         }
+    }
+
+    private var criticalThreshold: Double {
+        switch self {
+        case .cpu, .memory, .disk: 0.9
+        case .load: 8
+        }
+    }
+
+    func pressureDescription(for value: Double) -> String? {
+        guard value.isFinite else { return nil }
+        let level = severity(for: value)
+        guard level != .nominal else { return nil }
+        let threshold = level == .critical ? criticalThreshold : warningThreshold
+        let name = switch self {
+        case .cpu, .memory: title
+        case .disk: "Root disk"
+        case .load: "1-minute load"
+        }
+        return "\(name) \(format(value)) (\(level.rawValue) at \(format(threshold)))"
     }
 
     public func format(_ value: Double) -> String {
@@ -99,7 +79,7 @@ public enum MetricSeverity: String, Sendable, Equatable, Codable {
 /// Every line the health screen draws, for one window. Produced whole by a
 /// refresh so the screen never shows one metric from now and another from ten
 /// minutes ago.
-public struct HealthHistory: Sendable, Equatable {
+public struct HealthHistory: Decodable, Sendable, Equatable {
     public var window: MetricWindow
     public var cpu: [MetricSeries]
     public var memory: [MetricSeries]

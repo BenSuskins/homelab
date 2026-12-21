@@ -76,10 +76,11 @@ public struct StatusSnapshot: Equatable, Sendable, Codable {
         runs: [DispatchableWorkflow: WorkflowRunSummary],
         pullRequests: [PullRequestSummary],
         lastRefreshedAt: Date?,
-        errorMessage: String? = nil
+        errorMessage: String? = nil,
+        workflows: [DispatchableWorkflow] = DispatchableWorkflow.allCases
     ) -> StatusSnapshot {
         StatusSnapshot(
-            runRows: DispatchableWorkflow.allCases.map {
+            runRows: workflows.map {
                 RunRow(workflow: $0, run: runs[$0])
             },
             pullRequests: pullRequests.sorted { $0.number > $1.number },

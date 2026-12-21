@@ -22,6 +22,7 @@ containers:
   # Apps
   - display
   - family-hub
+  - homelab-server
   - family-hub-web
   - family-archive
   - pubgolf-backend

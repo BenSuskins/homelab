@@ -1,8 +1,13 @@
 # HomelabCore
 
-Everything both apps agree on: the domain types, the GitHub client, the
-`StatusSnapshot` they render, the polling schedule, and the Prometheus client
-behind the iOS health screen.
+The shared package contains domain types, the Homelab server API, the
+rendered snapshots and the polling schedule. iOS sends requests to the
+signed-in server, including artwork and live logs. Direct GitHub access is
+available for Actions recovery. The desktop monitoring adapter lives in
+`HomelabMenuBarCore`.
+
+Tests inject `ServerTransport`, `HealthProviding` and `LogsProviding` to
+exercise the server response formats without provider credentials.
 
 ```bash
 swift test        # or `make test-core` from ../homelab-menubar

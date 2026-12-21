@@ -112,16 +112,10 @@ struct DeviceFlowTests {
             #"{"access_token":"ghu_abc"}"#,
         ])
 
-        let notices = FailureRecorder()
-        let token = try await flow(session).awaitToken(
-            for: grant(),
-            onTransientFailure: { failure in notices.record(failure) },
-            sleep: { _ in }
-        )
-
+        let recorder = SleepRecorder()
+        let token = try await flow(session).awaitToken(for: grant(), sleep: { await recorder.record($0) })
         #expect(token == "ghu_abc")
-        // Reported, so the screen can say what is happening — but not thrown.
-        #expect(notices.count == 2)
+        #expect(await recorder.intervals == [.seconds(1), .seconds(1), .seconds(3), .seconds(5)])
     }
 
     @Test("still gives up on a transport failure once the grant has expired")
@@ -136,23 +130,6 @@ struct DeviceFlowTests {
                 sleep: { _ in }
             )
         }
-    }
-
-    @Test("polls straight away when a suspended flow is picked back up")
-    func resumesWithoutWaitingOutTheInterval() async throws {
-        let session = ScriptedURLProtocol.session(responses: [#"{"access_token":"ghu_abc"}"#])
-
-        let recorder = SleepRecorder()
-        let token = try await flow(session).awaitToken(
-            for: grant(interval: .seconds(5)),
-            firstDelay: .zero,
-            sleep: { await recorder.record($0) }
-        )
-
-        #expect(token == "ghu_abc")
-        // Coming back from Safari having just authorised should not then sit
-        // on a spinner for the whole polling interval.
-        #expect(await recorder.intervals == [.zero])
     }
 
     @Test("asks for the scopes the app actually needs and no others")
@@ -179,19 +156,6 @@ struct DeviceFlowTests {
 actor SleepRecorder {
     var intervals: [Duration] = []
     func record(_ interval: Duration) { intervals.append(interval) }
-}
-
-/// Counts the transient failures reported out of a poll loop. A class with a
-/// lock rather than an actor because `onTransientFailure` is synchronous.
-final class FailureRecorder: @unchecked Sendable {
-    private let lock = NSLock()
-    private var failures: [DeviceFlowFailure] = []
-
-    var count: Int { lock.withLock { failures.count } }
-
-    func record(_ failure: DeviceFlowFailure) {
-        lock.withLock { failures.append(failure) }
-    }
 }
 
 /// Answers each request with the next canned body, so a poll loop can be walked

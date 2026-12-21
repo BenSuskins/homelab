@@ -1,0 +1,91 @@
+// Package upstream sends requests built by trusted addons. Neither the destination
+// nor the outbound headers are inherited from the incoming request.
+package upstream
+
+import (
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+var Transport = &http.Transport{ResponseHeaderTimeout: 15 * time.Second, IdleConnTimeout: time.Minute}
+
+type Request struct {
+	Origin, Path string
+	Query        url.Values
+	Headers      http.Header
+	Body         string
+	Response     func(*http.Response, http.Header)
+}
+
+// NumericPath expands only unsigned decimal path components in an addon-owned template.
+func NumericPath(request *http.Request, template string) string {
+	parts := strings.Split(template, "/")
+	for index, part := range parts {
+		if !strings.HasPrefix(part, "{") {
+			continue
+		}
+		number, err := strconv.ParseUint(request.PathValue(strings.Trim(part, "{}")), 10, 64)
+		if err != nil {
+			return ""
+		}
+		parts[index] = strconv.FormatUint(number, 10)
+	}
+	return strings.Join(parts, "/")
+}
+
+func Params(request *http.Request, names ...string) url.Values {
+	input := request.URL.Query()
+	result := url.Values{}
+	for _, name := range names {
+		if input.Has(name) {
+			result.Set(name, input.Get(name))
+		}
+	}
+	return result
+}
+
+// Send is for operations that stream the provider's response body as-is.
+// Build a fresh request so app credentials and caller headers stay local.
+func (outbound Request) Send(response http.ResponseWriter, request *http.Request, transport http.RoundTripper) {
+	destination, err := url.Parse(outbound.Origin)
+	if err != nil || outbound.Path == "" {
+		response.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	destination.Path = outbound.Path
+	destination.RawQuery = outbound.Query.Encode()
+	target, err := http.NewRequestWithContext(
+		request.Context(),
+		request.Method,
+		destination.String(),
+		strings.NewReader(outbound.Body),
+	)
+	if err != nil {
+		response.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	target.Header.Set("Accept", "application/json")
+	for name, values := range outbound.Headers {
+		target.Header[name] = values
+	}
+	result, err := transport.RoundTrip(target)
+	if err != nil {
+		response.WriteHeader(http.StatusBadGateway)
+		return
+	}
+	defer result.Body.Close()
+	if result.StatusCode < 200 || result.StatusCode >= 300 && result.StatusCode < 400 {
+		response.WriteHeader(http.StatusBadGateway)
+		return
+	}
+	response.Header().Set("Content-Type", result.Header.Get("Content-Type"))
+	if outbound.Response != nil {
+		outbound.Response(result, response.Header())
+	}
+	response.WriteHeader(result.StatusCode)
+	io.Copy(response, result.Body)
+}

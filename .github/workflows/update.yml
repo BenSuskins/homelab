@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths-ignore:
       - 'apps/**'
+      - '.github/workflows/publish-homelab-server.yml'
   workflow_dispatch:
 
 concurrency:

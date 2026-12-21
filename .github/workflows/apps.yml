@@ -20,6 +20,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  server:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/homelab-server
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: apps/homelab-server/go.mod
+          cache-dependency-path: apps/homelab-server/go.sum
+      - run: go vet ./...
+      - run: go test -race ./...
+      - run: docker build .
   test:
     runs-on: macos-26
     steps:

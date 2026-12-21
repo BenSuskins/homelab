@@ -13,36 +13,40 @@ struct HealthView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
-                windowPicker
-                if let failure = monitor.failure {
-                    RequestFailure(message: failure.displayMessage) { await monitor.refresh() }
-                    if !monitor.snapshot.isEmpty {
-                        OffTailnetNotice(detail: "Showing the last successful reading")
+                if session.displays("prometheus.services") || session.displays("prometheus.hosts") {
+                    windowPicker
+                    if let failure = monitor.failure {
+                        RequestFailure(message: failure.displayMessage) { await monitor.refresh() }
+                        if !monitor.snapshot.isEmpty {
+                            OffTailnetNotice(detail: "Showing the last successful reading")
+                        }
+                    }
+                    if !monitor.snapshot.isEmpty { statusStrip }
+                    if let issue = monitor.snapshot.serviceReadIssue {
+                        Label(issue.message, systemImage: "exclamationmark.circle")
+                            .font(Typeface.caption)
+                            .foregroundStyle(palette.textSecondary)
+                    }
+                    if monitor.snapshot.isEmpty {
+                        if monitor.isRefreshing { ProgressView("Loading health…") }
+                        else if monitor.failure == nil && monitor.snapshot.serviceReadIssue == nil {
+                            EmptyState(title: "No health data", message: "Prometheus reports no hosts or services.")
+                        }
+                    } else if session.displays("prometheus.hosts") {
+                        section("Hosts") { hosts }
                     }
                 }
-                if !monitor.snapshot.isEmpty { statusStrip }
-                if let issue = monitor.snapshot.serviceReadIssue {
-                    Label(issue.message, systemImage: "exclamationmark.circle")
-                        .font(Typeface.caption)
-                        .foregroundStyle(palette.textSecondary)
-                }
-                if monitor.snapshot.isEmpty {
-                    if monitor.isRefreshing { ProgressView("Loading health…") }
-                    else if monitor.failure == nil && monitor.snapshot.serviceReadIssue == nil {
-                        EmptyState(title: "No health data", message: "Prometheus reports no hosts or services.")
+                if session.displays("loki.logs") {
+                    section("Logs") {
+                        NavigationLink(value: HealthDestination.logs(nil)) {
+                            DashboardLinkLabel(
+                                title: "Search and filter logs",
+                                detail: "All hosts · all services · 24 hours",
+                                symbol: "doc.text.magnifyingglass"
+                            )
+                        }
+                        .buttonStyle(.plain)
                     }
-                } else {
-                    section("Hosts") { hosts }
-                }
-                section("Logs") {
-                    NavigationLink(value: HealthDestination.logs(nil)) {
-                        DashboardLinkLabel(
-                            title: "Search and filter logs",
-                            detail: "All hosts · all services · 24 hours",
-                            symbol: "doc.text.magnifyingglass"
-                        )
-                    }
-                    .buttonStyle(.plain)
                 }
             }
             .padding(.horizontal, Metrics.gutter)
@@ -176,7 +180,7 @@ struct HealthView: View {
     private var hosts: some View {
         Card(padding: 0) {
             VStack(spacing: 0) {
-                ForEach(Array(monitor.snapshot.hosts.enumerated()), id: \.element.id) { index, host in
+                ForEach(Array(monitor.snapshot.hosts.prefix(session.options("prometheus.hosts")?.limit ?? Int.max).enumerated()), id: \.element.id) { index, host in
                     if index > 0 { Divider().overlay(palette.border).padding(.leading, 60).padding(.trailing, 16) }
                     NavigationLink(value: HealthDestination.host(host.host)) {
                         HostCard(host: host, history: monitor.history)
@@ -252,7 +256,9 @@ private struct HostCard: View {
     }
 
     private var readings: some View {
-        Text("CPU \(host.reading(.cpu).map(MetricKind.cpu.format) ?? "—") · Memory \(host.reading(.memory).map(MetricKind.memory.format) ?? "—")")
+        Text(host.severity == .nominal
+             ? "CPU \(host.reading(.cpu).map(MetricKind.cpu.format) ?? "—") · Memory \(host.reading(.memory).map(MetricKind.memory.format) ?? "—")"
+             : host.pressureDetail)
             .font(Typeface.footnote.monospacedDigit())
             .foregroundStyle(palette.textSecondary)
     }
@@ -265,7 +271,7 @@ private struct HostCard: View {
 
     private var statusLabel: String {
         guard host.isReporting else { return "No data" }
-        return host.severity == .nominal ? "Healthy" : "Issue"
+        return host.severity == .nominal ? "Healthy" : host.severity.rawValue.capitalized
     }
 }
 
@@ -349,16 +355,28 @@ struct HostDetailView: View {
 
     private func hostStatus(_ host: HostHealth) -> some View {
         let tint = host.isReporting ? palette.color(for: host.severity) : palette.textTertiary
+        let title: String = if host.isReporting {
+            switch host.severity {
+            case .nominal: "Host healthy"
+            case .warning: "Resource warning"
+            case .critical: "Critical readings"
+            }
+        } else {
+            "No readings available"
+        }
         return Card(padding: 16) {
             HStack(spacing: 12) {
                 DashboardIcon(symbol: "server.rack", tint: tint)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(host.isReporting ? (host.severity == .nominal ? "Host healthy" : "Needs attention") : "No readings available")
+                    Text(title)
                         .font(Typeface.headline)
                         .foregroundStyle(palette.textPrimary)
-                    Text(host.isReporting ? "Reporting now" : "Waiting for host metrics")
+                    Text(host.isReporting
+                         ? (host.severity == .nominal ? "Reporting now" : host.pressureDetail)
+                         : "Waiting for host metrics")
                         .font(Typeface.caption)
                         .foregroundStyle(palette.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .frame(minHeight: 44)

@@ -2,6 +2,7 @@ import Foundation
 
 extension AppState {
     public func start() {
+        guard !workflows.isEmpty else { return }
         guard pollingTask == nil else { return }
         invalidateHistory()
         Task { await notifier.requestAuthorization() }
@@ -34,6 +35,7 @@ extension AppState {
     }
 
     public func refresh() async {
+        guard !workflows.isEmpty else { return }
         if let refreshTask {
             await refreshTask.value
             return
@@ -87,7 +89,7 @@ extension AppState {
                 var fresh = StatusSnapshot.make(
                     runs: runs,
                     pullRequests: pullRequests,
-                    lastRefreshedAt: now
+                    lastRefreshedAt: now, workflows: workflows
                 )
                 fresh.runRows = fresh.runRows.map { row in
                     pendingDispatches[row.workflow] != nil
@@ -124,7 +126,7 @@ extension AppState {
 
     private func fetchRuns(limit: Int) async throws(GitHubFailure) -> [RunHistory] {
         var histories: [RunHistory] = []
-        for workflow in DispatchableWorkflow.allCases {
+        for workflow in workflows {
             let runs = try await client.recentRuns(for: workflow, limit: limit)
             histories.append(RunHistory(workflow: workflow, runs: runs))
         }

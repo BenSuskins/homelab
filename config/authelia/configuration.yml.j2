@@ -18,7 +18,7 @@ log:
   level: info
   format: text
 
-theme: light
+theme: dark
 
 totp:
   disable: true
@@ -109,6 +109,21 @@ identity_providers:
       allowed_origins_from_client_redirect_uris: true
 
     clients:
+      - client_id: homelab
+        client_name: Homelab
+        client_secret: '{{ AUTHELIA_HOMELAB_OIDC_SECRET }}'
+        public: false
+        authorization_policy: two_factor
+        require_pkce: true
+        pkce_challenge_method: S256
+        redirect_uris:
+          - 'https://homelab.{{ domain }}/v1/callback'
+        scopes: [openid, profile, groups, offline_access]
+        response_types: [code]
+        grant_types: [authorization_code, refresh_token]
+        token_endpoint_auth_method: client_secret_basic
+        userinfo_signed_response_alg: none
+
       - client_id: family-hub
         client_name: Family Hub
         public: true

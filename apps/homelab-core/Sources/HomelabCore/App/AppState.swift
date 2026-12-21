@@ -26,9 +26,11 @@ public final class AppState {
     public internal(set) var loginItemStatus: LoginItemStatus = .disabled
     public internal(set) var launchAtLoginError: String?
 
+    public let workflows: [DispatchableWorkflow]
+    public let canWrite: Bool
     public let repository: RepositoryReference
 
-    public let client: GitHubClient
+    public let client: any DeploymentService
     public let cache: SnapshotCache
     public let notifier: any FailureNotifying
     public let loginItem: any LoginItemControlling
@@ -43,14 +45,18 @@ public final class AppState {
     var historyRefreshedAt: Date?
 
     public init(
-        client: GitHubClient,
+        client: any DeploymentService,
         repository: RepositoryReference = .homelab,
+        workflows: [DispatchableWorkflow] = DispatchableWorkflow.allCases,
+        canWrite: Bool = true,
         cache: SnapshotCache = SnapshotCache(),
         notifier: any FailureNotifying = SilentFailureNotifier(),
         loginItem: any LoginItemControlling = UnsupportedLoginItemService(),
         launchAtLoginPreference: LaunchAtLoginPreference = LaunchAtLoginPreference(),
         writeAuthorisation: any WriteAuthorising = AlwaysAuthorised()
     ) {
+        self.workflows = workflows
+        self.canWrite = canWrite
         self.client = client
         self.repository = repository
         self.cache = cache
@@ -58,7 +64,7 @@ public final class AppState {
         self.loginItem = loginItem
         self.launchAtLoginPreference = launchAtLoginPreference
         self.writeAuthorisation = writeAuthorisation
-        self.snapshot = cache.load() ?? .placeholder
+        self.snapshot = cache.load() ?? .make(runs: [:], pullRequests: [], lastRefreshedAt: nil, workflows: workflows)
     }
 
     public var quickLinks: [QuickLink] {
@@ -66,13 +72,13 @@ public final class AppState {
     }
 
     public func canTrigger(_ workflow: DispatchableWorkflow) -> Bool {
-        guard !busyWorkflows.contains(workflow), pendingDispatches[workflow] == nil,
+        guard canWrite, !busyWorkflows.contains(workflow), pendingDispatches[workflow] == nil,
               snapshot.lastRefreshedAt != nil else { return false }
         return snapshot.row(for: workflow)?.canTrigger ?? false
     }
 
     public func canCancel(_ workflow: DispatchableWorkflow) -> Bool {
-        guard !busyWorkflows.contains(workflow) else { return false }
+        guard canWrite, !busyWorkflows.contains(workflow) else { return false }
         return snapshot.row(for: workflow)?.canCancel ?? false
     }
 

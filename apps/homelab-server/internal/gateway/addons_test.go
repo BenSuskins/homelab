@@ -1,0 +1,171 @@
+package gateway
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/BenSuskins/homelab/apps/homelab-server/internal/session"
+	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addontest"
+)
+
+// Exercise the same contracts over real HTTP without contacting a live provider.
+type loopback struct {
+	origin    *url.URL
+	transport http.RoundTripper
+}
+
+func (local loopback) RoundTrip(request *http.Request) (*http.Response, error) {
+	outbound := request.Clone(request.Context())
+	outbound.URL.Scheme = local.origin.Scheme
+	outbound.URL.Host = local.origin.Host
+	outbound.Host = local.origin.Host
+	return local.transport.RoundTrip(outbound)
+}
+
+func TestAddonContracts(test *testing.T) {
+	gateway, _ := fixture(test)
+	providers := map[string]http.Handler{
+		"github":      &addontest.GitHub{},
+		"seerr":       &addontest.Seerr{},
+		"qbittorrent": &addontest.Queue{},
+		"prometheus":  addontest.Prometheus{Host: "lab"},
+		"plex":        addontest.Plex{Title: "Arrival"},
+		"loki":        addontest.Loki{Line: "hello"},
+	}
+	switches := map[string]*addontest.Switch{}
+	for index := range gateway.config.Addons {
+		instance := &gateway.config.Addons[index]
+		instance.integration, switches[instance.ID] = addontest.Bind(instance.integration,
+			addontest.InMemory{Service: providers[instance.ID]})
+	}
+	handler := gateway.routes()
+	user, widget, err := gateway.sessions.Start(session.Identity{Groups: []string{"household"}}, "")
+	if err != nil {
+		test.Fatal(err)
+	}
+	admin, _, err := gateway.sessions.Start(session.Identity{Groups: []string{"operators"}}, "")
+	if err != nil {
+		test.Fatal(err)
+	}
+
+	check := func(key, method, path, body string, status int, contains string) {
+		test.Helper()
+		incoming := httptest.NewRequest(method, "/v1/addons/"+path, strings.NewReader(body))
+		incoming.Header.Set("Authorization", "Bearer "+key)
+		incoming.Header.Set("X-Homelab-Media", "session")
+		incoming.Header.Set("X-Homelab-Library", "library")
+		incoming.Header.Set("X-Homelab-Device", "device")
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, incoming)
+		if response.Code != status || !strings.Contains(response.Body.String(), contains) {
+			test.Errorf(
+				"%s %s expected %d containing %q, got %d %.160s",
+				method,
+				path,
+				status,
+				contains,
+				response.Code,
+				response.Body.String(),
+			)
+		}
+	}
+
+	exercise := func() {
+		check(user, "POST", "github/dispatch/update.yml", "", 403, "")
+		check(admin, "POST", "github/dispatch/update.yml", "", 204, "")
+		check(user, "GET", "github/runs/update.yml?limit=1", "", 200, "queued")
+		check(widget, "GET", "prometheus/services", "", 200, "web")
+		check(user, "GET", "prometheus/dashboard/hour", "", 200, "0.25")
+		check(user, "GET", "loki/logs?seconds=3600", "", 200, "hello")
+		check(widget, "GET", "loki/logs?seconds=3600", "", 403, "")
+		check(user, "POST", "plex/login", "", 200, "code=sample")
+		check(user, "GET", "plex/login/42", "", 200, `"token":"library"`)
+		check(user, "GET", "plex/arrivals", "", 200, "Arrival")
+		check(
+			user,
+			"GET",
+			"seerr/request?kind=all&status=all&offset=0&scope=mine",
+			"",
+			200,
+			`"canManageRequests":false`,
+		)
+		check(user, "POST", "seerr/request", `{"kind":"movie","id":42}`, 200, "pending")
+		check(user, "GET", "seerr/request?kind=all&status=all&offset=0&scope=mine", "", 200, "pending")
+		check(user, "GET", "seerr/request?kind=all&status=all&offset=0&scope=all", "", 403, "")
+		const commands = "qbittorrent/commands"
+		check(user, "GET", "qbittorrent/queue", "", 200, "Stalled")
+		check(user, "POST", commands, `{"action":"pause","all":true}`, 204, "")
+		check(user, "GET", "qbittorrent/queue", "", 200, `"stopped":true`)
+		check(user, "POST", commands, `{"action":"deleteFiles","id":"all"}`, 400, "")
+		check(user, "POST", commands, `{"action":"deleteFiles","all":true}`, 400, "")
+		check(user, "POST", commands, `{"action":"pause"}`, 400, "")
+		check(user, "POST", commands, `{"action":"setLimit","kib":20,"turtle":false}`, 400, "")
+		check(user, "POST", commands, `{"action":"setMode","turtle":true}`, 204, "")
+		check(
+			user,
+			"POST",
+			commands,
+			`{"action":"setLimit","direction":"download","kib":20,"turtle":false}`,
+			409,
+			"",
+		)
+		check(
+			user,
+			"POST",
+			commands,
+			`{"action":"setLimit","direction":"download","kib":20,"turtle":true}`,
+			204,
+			"",
+		)
+		check(user, "GET", "qbittorrent/limits", "", 200, "20480")
+		check(user, "POST", commands, `{"action":"resume","all":true}`, 204, "")
+		check(user, "POST", commands, `{"action":"setMode","turtle":false}`, 204, "")
+	}
+	exercise()
+	for name, provider := range providers {
+		server := httptest.NewServer(provider)
+		test.Cleanup(server.Close)
+		origin, err := url.Parse(server.URL)
+		if err != nil {
+			test.Fatal(err)
+		}
+		if err := switches[name].Swap(loopback{origin, server.Client().Transport}); err != nil {
+			test.Fatal(err)
+		}
+	}
+	exercise()
+
+	// Only Plex is swapped. Seerr must resolve watched titles through its sibling.
+	historyRead := false
+	library := http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		if request.URL.Query().Get("sort") == "lastViewedAt:desc" {
+			historyRead = true
+		}
+		providers["plex"].ServeHTTP(response, request)
+	})
+	if err := switches["plex"].Swap(addontest.InMemory{Service: library}); err != nil {
+		test.Fatal(err)
+	}
+	check(user, "GET", "seerr/picks", "", 200, "[]")
+	if !historyRead {
+		test.Fatal("Plex swap did not reach personal picks")
+	}
+
+	logs := switches["loki"]
+	if err := logs.Swap(addontest.InMemory{Service: http.NotFoundHandler()}); err != nil {
+		test.Fatal(err)
+	}
+	check(user, "GET", "loki/logs?seconds=3600", "", 502, "")
+	var readers sync.WaitGroup
+	for range 20 {
+		if err := logs.Swap(addontest.InMemory{Service: providers["loki"]}); err != nil {
+			test.Fatal(err)
+		}
+		readers.Go(func() { check(user, "GET", "loki/logs?seconds=3600", "", 200, "hello") })
+	}
+	readers.Wait()
+}

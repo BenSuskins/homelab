@@ -4,16 +4,13 @@ import SwiftUI
 
 @main
 struct HomelabMenuBarApp: App {
-    /// One sign-in path with iOS. `gh` used to be this app's whole credential
-    /// story; it now holds an OAuth token like
-    /// the phone does, which is what removed the two-transport split — and the
-    /// `PATH`-hunting that a GUI app needed to find `gh` at all.
     @State private var session = Session(
         configuration: .macOS,
         tokens: KeychainTokenStore(service: HomelabConfiguration.macOS.keychainService),
         cache: SnapshotCache(),
         notifier: FailureNotifier(),
-        loginItem: LoginItemService()
+        loginItem: LoginItemService(),
+        healthMonitor: HealthMonitor(provider: DesktopHealth())
     )
 
     var body: some Scene {

@@ -84,27 +84,21 @@ extension OverviewTests {
         #expect(cache.latestForWidget() == refreshed)
     }
 
-    @Test func requestCounts() throws {
-        let data = Data("""
-        [{"id":1,"status":1,"media":{"status":2}},
-         {"id":2,"status":2,"is4k":true,"media":{"status":5,"status4k":3}},
-         {"id":3,"status":2,"media":{"status":5}},
-         {"id":4,"status":2,"media":{"status":7}},
-         {"id":5,"status":4,"media":{"status":5}},
-         {"id":6,"status":99}]
-        """.utf8)
-        let requests = try JSONDecoder().decode([SeerrRequest].self, from: data)
-        #expect(SeerrRequest.summary(requests) == "1 pending · 1 processing · 1 ready · 2 need attention · 1 unknown")
-        #expect(requests.filter(SeerrRequestStatusFilter.issues.includes).map(\.id) == [4, 5])
-    }
 }
 
 extension OverviewTests {
     @Test func contextualStatus() {
         let host = HostHealth(host: "Media", memoryUsedFraction: 0.92, rootDiskUsedFraction: 0.5, cpuUsedFraction: 0.81)
-        #expect(host.pressureDetail == "CPU 81% · Memory 92%")
+        #expect(host.pressureDetail == "CPU 81% (warning at 75%) · Memory 92% (critical at 90%)")
         #expect(LabOverview.host(host, 1).headline == "Media needs attention")
         #expect(LabOverview.stale.headline == "Health data out of date")
+    }
+
+    @Test func pressureDetailExplainsDiskAndLoad() {
+        let host = HostHealth(host: "Media", load1: 8, memoryUsedFraction: 0.79, rootDiskUsedFraction: 0.8)
+        #expect(host.pressureDetail == "Root disk 80% (warning at 80%) · 1-minute load 8.00 (critical at 8.00)")
+        #expect(HostHealth(host: "Media", load1: 3.9, cpuUsedFraction: 0.74).pressureDetail.isEmpty)
+        #expect(HostHealth(host: "Media").pressureDetail.isEmpty)
     }
 
     @Test func featuredWorkflowPriority() {

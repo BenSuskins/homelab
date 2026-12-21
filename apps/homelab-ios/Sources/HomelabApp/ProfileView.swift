@@ -27,7 +27,13 @@ struct ProfileView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
                     account
-                    repository
+                    if session.isDemo || session.backend?.manifest.github != nil { repository }
+                    if let backend = session.backend {
+                        Text(backend.origin.absoluteString).font(Typeface.caption)
+                    }
+                    if let backend = session.backend, backend.manifest.isAdmin, backend.manifest.github != nil {
+                        NavigationLink("GitHub Actions recovery") { RecoveryView(backend: backend) }
+                    }
                     appSettings
                     signOut
                 }
@@ -60,7 +66,7 @@ struct ProfileView: View {
                     Text(session.isDemo ? "Demo mode" : (session.viewer?.displayName ?? "Signed in"))
                         .font(.title2.weight(.bold))
                         .foregroundStyle(palette.textPrimary)
-                    Text(session.isDemo ? "Sample data" : (session.viewer.map { "@\($0.login)" } ?? "GitHub device flow"))
+                    Text(session.isDemo ? "Sample data" : (session.viewer.map { "@\($0.login)" } ?? "Authelia"))
                         .font(Typeface.caption)
                         .foregroundStyle(palette.textSecondary)
                 }
@@ -82,7 +88,7 @@ struct ProfileView: View {
                 .fill(palette.accentMuted)
 
             if let url = session.viewer?.avatarURL {
-                AsyncImage(url: url) { image in
+                BackendImage(url: url) { image in
                     image.resizable().scaledToFill()
                 } placeholder: {
                     Text(session.viewer?.initial ?? "?")
@@ -203,11 +209,11 @@ struct ProfileView: View {
             Button {
                 isConfirmingSignOut = true
             } label: {
-                signOutLabel(session.isDemo ? "Exit demo" : "Sign out of GitHub")
+                signOutLabel(session.isDemo ? "Exit demo" : "Sign out of Homelab")
             }
             .buttonStyle(.plain)
             .confirmationDialog(
-                session.isDemo ? "Exit demo?" : "Sign out of GitHub?",
+                session.isDemo ? "Exit demo?" : "Sign out of Homelab?",
                 isPresented: $isConfirmingSignOut,
                 titleVisibility: .visible
             ) {

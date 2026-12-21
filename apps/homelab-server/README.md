@@ -1,0 +1,214 @@
+# Homelab server
+
+> The self-hosted Go service for [Homelab iOS](../homelab-ios/README.md).
+
+The server handles Authelia login and calls the configured services. iOS
+keeps the existing native screens. The macOS app continues to use its own
+clients. The repository's MIT license applies.
+
+## Setup
+
+1. Copy `config.example.yml` to `config.yml`. Set `server.url` to the public
+   HTTPS origin with no trailing slash or path. Set `auth.issuer` to the
+   Authelia HTTPS origin. Set distinct user and admin group names.
+2. In Authelia register a confidential OIDC client matching `auth.client_id`
+   with the authorization code grant, response type `code`, S256 PKCE,
+   scopes `openid profile groups offline_access` and refresh token grants, and the exact redirect URI
+   `https://homelab.example.org/v1/callback` on your server origin. Include
+   the user's groups in UserInfo. Store the hashed client secret in Authelia.
+3. Enable the addons you need. Set their origins to addresses reachable
+   **from the container**. Compose provides only the Homelab server. Join
+   your services' network or use routable origins. Use HTTPS across untrusted
+   networks. Remove the sample layout to generate defaults for the enabled subset.
+4. Supply secrets through Docker environment variables. The server never
+   reads secrets from YAML. Give UID 65532 read access to the configuration.
+5. Check the configuration and start the service from this directory.
+
+```sh
+docker compose build
+docker compose run --rm homelab -check
+docker compose up -d
+curl --fail http://127.0.0.1:8080/v1/bootstrap
+```
+
+Bootstrap should return version 1 and the issuer. Put a TLS reverse proxy in
+front of port 8080 with WebSocket support and Authorization forwarding.
+Allow the service to handle its own login. A second browser login wall on
+the API prevents native requests. Keep query strings and credentials out
+of proxy logs. Enter the HTTPS server URL on the phone.
+
+| Docker variable | Required for |
+|---|---|
+| AUTHELIA_CLIENT_SECRET | OIDC client secret in plaintext |
+| GITHUB_TOKEN | GitHub addon, restricted to the configured repository |
+| QBITTORRENT_API_KEY | qBittorrent WebUI API key |
+
+GitHub requires Actions read/write, pull request read/write and contents
+write for the supported operations. Use protected branches and environments.
+The server uses a single GitHub identity. Seerr and Plex use the signed-in
+person's linked sessions, retained in device Keychain. Configure both for
+the full media experience. Plex library requests target the configured server.
+
+## Access
+
+Members of either configured group can use monitoring, media and downloads.
+**This includes deletion and queue-wide actions** where the upstream account
+permits them. Only admins can dispatch or cancel workflows and squash merge
+pull requests. Other users cannot sign in. Placement controls visibility only.
+
+Group names must match Authelia exactly. Membership in both groups grants
+admin access. The Homelab deployment uses the following settings.
+
+```yaml
+auth:
+  issuer: https://auth.example.org
+  client_id: homelab
+  groups:
+    user: suskins_users
+    admin: suskins_admin
+```
+
+The app and its read-only widget
+share a rotating OIDC refresh grant. The first request after an hour
+refreshes the grant and reloads group membership. Temporary provider failures
+block access until revalidation succeeds. Revocation, refresh expiry or a
+changed client secret requires a new login. Sign-out revokes both local
+sessions when the server is reachable.
+
+Compose and Ansible mount a private directory at `HOMELAB_STATE_DIR`.
+The server encrypts session records using a key derived from the client
+secret and deployment identity. Use a strong, unique random client secret.
+Without a state directory the server keeps sessions in memory only.
+
+### Homelab deployment
+
+Publish Homelab server tests and publishes the backend to GHCR on changes
+to this directory or its publishing workflow on main. It tags the image
+with the commit SHA and `main`. You can also run it manually on main.
+
+Update Homelab runs independently. Ansible pre-pulls
+`ghcr.io/bensuskins/homelab-server:main` using the Docker host's existing
+registry access. The package must be readable anonymously or the host must
+already have access. The update workflow does not receive a package token.
+
+Publish the first image before deploying. A mixed infrastructure and backend
+change can start Update Homelab before publication finishes. In that case it
+can deploy the previous image or fail on the first installation. Run Update
+Homelab again after publication to pick up the new image. Server-only pushes
+do not run Update Homelab.
+
+The private Traefik route is `https://homelab.suskins.co.uk`. Gatus checks
+`/v1/bootstrap`. No public DNS entry is needed.
+
+Add these three entries to the encrypted Ansible vault before merging the
+deployment. The service and Authelia client are always registered.
+
+- `AUTHELIA_HOMELAB_OIDC_SECRET` holds a strong random client secret. Ansible
+  supplies the same raw value to the Homelab container and the pinned
+  Authelia client configuration, as it does for Grafana and Gatus.
+- `HOMELAB_GITHUB_TOKEN` grants repository-scoped access as described above.
+- `QBITTORRENT_API_KEY` grants access to the shared queue.
+
+Do not remove Vault keys as a way of stopping a running container. Remove
+the service registration through a reviewed change and revoke credentials.
+
+## Layout
+
+Each enabled addon contributes named views. Omitting tabs or widgets selects
+defaults for that surface. An empty widget list disables widget readings.
+The iOS widget gallery itself is static. Built-in screens retain native
+ordering. Home remains available for account access.
+
+```yaml
+layout:
+  tabs:
+    home:
+      - view: github.activity
+        options: {limit: 5, show_duration: false}
+      - view: prometheus.summary
+        options: {refresh_interval: 30s}
+      - view: seerr.my_requests
+        options: {limit: 4, hide_when_empty: true}
+    deployments: [github.workflows, github.run_history, github.pull_requests]
+    health: [prometheus.services, prometheus.hosts, loki.logs]
+    media: [seerr.discovery, seerr.requests, plex.recently_added, qbittorrent.downloads]
+  widgets: [github.status, github.pull_requests, prometheus.health]
+```
+
+The sample configuration lists every built-in placement. Each view declares
+its supported options in the corresponding package under `addons/`. Limits range from 1 to
+100. A limit on activity or run history displays a timeline of loaded runs.
+Without it, Home features one workflow and Deployments retains its existing
+cards. The optional refresh interval applies while Home is open, from 10s to
+1h. Invalid options, unavailable views and duplicate placements fail startup.
+
+## Adding an addon
+
+Add a package under `addons/` and register its definition in
+[`addons/registry.go`](addons/registry.go). Registration order sets the
+default order of views. The executable injects this registry into
+`gateway.Load`. Each load creates fresh definitions. Tests can supply a function returning only
+the definitions under test. Declare the ID, views and secret environment variable
+in `addon.Definition`. Use `addon.Service` for a service with an origin or
+decode typed settings with `addon.Decode` as the GitHub addon does.
+
+Use `addon.Options{"limit": addon.Limit, "hide_when_empty": addon.Boolean}`
+on a view to opt into the shared parsers. A custom parser can validate a
+value and return its normalized public representation. Layout handles
+placement and delegates option validation to the view.
+
+Each operation declares a Go HTTP method and route, its audience and a
+handler. The handler receives a connection with its own origin, secret and
+HTTP transport. Use `Members` for app operations, `MembersAndWidgets` for
+widget reads and `Administrators` for GitHub writes. An unspecified audience
+denies access. Include only safe metadata in `Integration.Public`.
+
+For a new tab, provide a tab ID and a `View.Components` function. It receives
+the addon connection and normalized placement options. Return ordered
+`addon.Component` values with a label and detail for a value row, or a label,
+symbol and tone for the same status pill used by Seerr. The
+[custom tab test](internal/gateway/sdk_test.go) demonstrates registration
+and delivery through the real HTTP handler. New bespoke renderers need native
+code. Addons are trusted code compiled into the server.
+
+## Development
+
+Run `go test -race ./...`, `go vet ./...` and `go build ./cmd/homelab`.
+Run `go run ./cmd/homelab -config config.yml -check` to validate without
+contacting providers. The optional Docker build secret `build_ca` accepts a
+trusted CA bundle for module downloads behind an enterprise proxy.
+
+The gateway registers routes at startup. The session service uses Authelia
+and encrypted file storage through separate interfaces. The manifest carries
+navigation, placements and public addon settings. GitHub produces native
+run and PR summaries. Plex selects the configured library and builds arrivals
+and watch history. Prometheus and Loki generate queries from metric IDs and
+filters. The server builds dashboards, streams log entries, calculates
+transfer progress and applies queue commands. GitHub recovery uses the device's own grant.
+
+### Media responses
+
+The Seerr addon publishes its discovery row order and headings in the
+manifest. Under `/v1/addons/seerr`, `GET /picks` returns ranked shelves
+ready to render. It uses up to three seeds per source from recent Plex
+history and the viewer's 100 most recent requests. The server removes
+duplicates, watched titles, requests and titles already in either quality.
+It reserves up to eight less widely reviewed titles for Hidden gems when
+at least three qualify. Without Plex, personal requests still supply picks.
+
+`GET /match` matches library titles by type and normalized name.
+`GET /presentation/{kind}/{id}` returns title details, selected request,
+available seasons, profile choices and management actions. The optional
+`selected` parameter identifies a specific request. The server rechecks
+access on writes. Deleting a title requires its current record ID and
+removes linked files before clearing the record. Upgrade the server and
+refresh the app manifest before using this version of the iOS client.
+
+### Testing addons
+
+[The addon contract suite](internal/gateway/addons_test.go) runs the same
+requests through the gateway with in-memory providers and over local HTTP.
+Wrap an integration with `addontest.Bind` before mounting routes. Use
+`Switch.Swap` to replace its transport during a test. Each operation keeps
+its starting transport until it completes. A swap that changes route patterns
+or audiences fails. These controls are only wired into tests.

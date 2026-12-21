@@ -7,7 +7,7 @@ import WidgetKit
 /// the number this widget leads with.
 struct HomelabPullRequestsWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "HomelabPullRequests", provider: StatusProvider()) { entry in
+        StaticConfiguration(kind: "HomelabPullRequests", provider: StatusProvider(placement: "github.pull_requests")) { entry in
             WidgetSurface(route: "pull-requests") { PullRequestWidgetView(entry: entry) }
         }
         .configurationDisplayName("Pull requests")
