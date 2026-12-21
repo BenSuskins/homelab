@@ -1,6 +1,62 @@
 import Foundation
 
-public struct GitHubClient: Sendable {
+public protocol DeploymentService: Sendable {
+    func recentRuns(
+        for workflow: DispatchableWorkflow,
+        limit: Int
+    ) async throws(GitHubFailure) -> [WorkflowRunSummary]
+    func openPullRequests() async throws(GitHubFailure) -> [PullRequestSummary]
+    func pullRequestDescription(number: Int) async throws(GitHubFailure) -> PullRequestDescription
+    func dispatch(_ workflow: DispatchableWorkflow) async throws(GitHubFailure)
+    func cancelRun(identifier: Int) async throws(GitHubFailure)
+    func squashMerge(pullRequestNumber: Int) async throws(GitHubFailure)
+}
+
+extension DeploymentService {
+    public func latestRun(
+        for workflow: DispatchableWorkflow
+    ) async throws(GitHubFailure) -> WorkflowRunSummary? {
+        try await recentRuns(for: workflow, limit: 1).first
+    }
+}
+
+public struct HomelabDeploymentService: DeploymentService {
+    let transport: any GitHubTransport
+
+    public func recentRuns(
+        for workflow: DispatchableWorkflow,
+        limit: Int
+    ) async throws(GitHubFailure) -> [WorkflowRunSummary] {
+        let summaries = try await transport.send(.get("runs/\(workflow.fileName)?limit=\(limit)"))
+        return try decode([WorkflowRunSummary].self, from: summaries)
+    }
+
+    public func openPullRequests() async throws(GitHubFailure) -> [PullRequestSummary] {
+        let summaries = try await transport.send(.get("pulls"))
+        return try decode([PullRequestSummary].self, from: summaries)
+    }
+
+    public func pullRequestDescription(number: Int) async throws(GitHubFailure) -> PullRequestDescription {
+        let path = "pulls/\(number)"
+        let data = try await transport.send(.get(path))
+        let payload = try decode(PullRequestDescriptionPayload.self, from: data)
+        return PullRequestDescription(body: payload.body ?? "", baseBranch: payload.base.ref)
+    }
+
+    public func dispatch(_ workflow: DispatchableWorkflow) async throws(GitHubFailure) {
+        _ = try await transport.send(.post("dispatch/\(workflow.fileName)"))
+    }
+
+    public func cancelRun(identifier: Int) async throws(GitHubFailure) {
+        _ = try await transport.send(.post("cancel/\(identifier)"))
+    }
+
+    public func squashMerge(pullRequestNumber: Int) async throws(GitHubFailure) {
+        _ = try await transport.send(.put("merge/\(pullRequestNumber)"))
+    }
+}
+
+public struct GitHubClient: DeploymentService {
     private let transport: any GitHubTransport
     private let repository: RepositoryReference
 
@@ -10,12 +66,6 @@ public struct GitHubClient: Sendable {
     }
 
     // MARK: Reads
-
-    public func latestRun(
-        for workflow: DispatchableWorkflow
-    ) async throws(GitHubFailure) -> WorkflowRunSummary? {
-        try await recentRuns(for: workflow, limit: 1).first
-    }
 
     /// The same endpoint as `latestRun`, asked for a page instead of a row.
     ///
@@ -90,7 +140,8 @@ public struct GitHubClient: Sendable {
     }
 
     public func pullRequestDescription(number: Int) async throws(GitHubFailure) -> PullRequestDescription {
-        let data = try await transport.send(.get("repos/\(repository.slug)/pulls/\(number)"))
+        let path = "repos/\(repository.slug)/pulls/\(number)"
+        let data = try await transport.send(.get(path))
         let payload = try decode(PullRequestDescriptionPayload.self, from: data)
         return PullRequestDescription(body: payload.body ?? "", baseBranch: payload.base.ref)
     }
@@ -136,23 +187,23 @@ public struct GitHubClient: Sendable {
             fields: ["merge_method": "squash"]
         ))
     }
-
-    // MARK: Plumbing
-
-    private func decode<Value: Decodable>(
-        _ type: Value.Type,
-        from data: Data
-    ) throws(GitHubFailure) -> Value {
-        do {
-            return try Self.decoder.decode(type, from: data)
-        } catch {
-            throw GitHubFailure.malformedResponse(String(describing: error))
-        }
-    }
-
-    private static let decoder: JSONDecoder = {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return decoder
-    }()
 }
+
+// MARK: Plumbing
+
+private func decode<Value: Decodable>(
+    _ type: Value.Type,
+    from data: Data
+) throws(GitHubFailure) -> Value {
+    do {
+        return try deploymentDecoder.decode(type, from: data)
+    } catch {
+        throw GitHubFailure.malformedResponse(String(describing: error))
+    }
+}
+
+private let deploymentDecoder: JSONDecoder = {
+    let decoder = JSONDecoder()
+    decoder.dateDecodingStrategy = .iso8601
+    return decoder
+}()

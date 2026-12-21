@@ -1,0 +1,39 @@
+version: 1
+server:
+  name: Homelab
+  url: https://homelab.example.org
+auth:
+  issuer: https://auth.example.org
+  client_id: homelab
+  groups:
+    user: household
+    admin: operators
+addons:
+  github:
+    enabled: true
+    repository: example/infrastructure
+    branch: main
+    workflows: [update.yml, terraform.yml, clean.yml]
+  prometheus:
+    enabled: true
+    url: http://prometheus:9090
+  loki:
+    enabled: true
+    url: http://loki:3100
+  plex:
+    enabled: true
+    url: http://plex:32400
+  seerr:
+    enabled: true
+    url: http://seerr:5055
+  qbittorrent:
+    enabled: true
+    url: http://qbittorrent:8080
+# Optional. Omit layout to use all enabled addons' defaults.
+layout:
+  tabs:
+    home: [github.activity, prometheus.summary, seerr.my_requests]
+    deployments: [github.workflows, github.run_history, github.pull_requests]
+    health: [prometheus.services, prometheus.hosts, loki.logs]
+    media: [qbittorrent.downloads, plex.recently_added, seerr.discovery, seerr.requests]
+  widgets: [github.status, github.pull_requests, prometheus.health]

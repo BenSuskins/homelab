@@ -2,6 +2,7 @@ import HomelabCore
 import SwiftUI
 
 struct DeploymentsView: View {
+    @Environment(Session.self) private var session
     @Environment(AppState.self) private var state
     @Environment(\.palette) private var palette
     @State private var isShowingProfile = false
@@ -9,29 +10,36 @@ struct DeploymentsView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
-                VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
-                    SectionHeader("Workflows") {
-                        if state.isRefreshing {
-                            ProgressView().controlSize(.mini).tint(palette.textTertiary)
-                        } else {
-                            Text("\(state.snapshot.runRows.count) available")
-                                .font(Typeface.footnote)
-                                .foregroundStyle(palette.textTertiary)
+                if session.displays("github.workflows") {
+                    VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
+                        SectionHeader("Workflows") {
+                            if state.isRefreshing {
+                                ProgressView().controlSize(.mini).tint(palette.textTertiary)
+                            } else {
+                                Text("\(state.snapshot.runRows.count) available")
+                                    .font(Typeface.footnote)
+                                    .foregroundStyle(palette.textTertiary)
+                            }
                         }
-                    }
-                    VStack(spacing: Metrics.cardSpacing) {
-                        ForEach(state.snapshot.runRows) { row in
-                            WorkflowCard(row: row)
+                        VStack(spacing: Metrics.cardSpacing) {
+                            ForEach(state.snapshot.runRows.prefix(session.options("github.workflows")?.limit ?? Int.max)) { row in
+                                WorkflowCard(row: row)
+                            }
                         }
                     }
                 }
-                VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
-                    SectionHeader("Pull requests") {
-                        Text("\(state.snapshot.pullRequests.count) open · \(state.mergeablePullRequests.count) ready")
-                            .font(Typeface.footnote)
-                            .foregroundStyle(palette.textTertiary)
+                if let limit = session.options("github.run_history")?.limit {
+                    ActivityTimeline(entries: Array(state.history.timeline.prefix(limit)))
+                }
+                if session.displays("github.pull_requests") {
+                    VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
+                        SectionHeader("Pull requests") {
+                            Text("\(state.snapshot.pullRequests.count) open · \(state.mergeablePullRequests.count) ready")
+                                .font(Typeface.footnote)
+                                .foregroundStyle(palette.textTertiary)
+                        }
+                        PullRequestsView(embedded: true)
                     }
-                    PullRequestsView(embedded: true)
                 }
             }
             .padding(.horizontal, Metrics.gutter)
@@ -61,6 +69,7 @@ struct DeploymentsView: View {
 /// Homelab, which deploys six hosts.
 struct PullRequestsView: View {
     var embedded = false
+    @Environment(Session.self) private var session
     @Environment(AppState.self) private var state
     @Environment(\.palette) private var palette
 
@@ -109,7 +118,7 @@ struct PullRequestsView: View {
                 )
             } else {
                 VStack(spacing: Metrics.cardSpacing) {
-                    ForEach(state.snapshot.pullRequests) { pullRequest in
+                    ForEach(state.snapshot.pullRequests.prefix(session.options("github.pull_requests")?.limit ?? Int.max)) { pullRequest in
                         PullRequestCard(pullRequest: pullRequest)
                     }
                 }
@@ -178,7 +187,7 @@ private struct PullRequestCard: View {
     private var action: some View {
         if state.isBusy(pullRequest: pullRequest.number) {
             ProgressView().controlSize(.small).tint(palette.textSecondary)
-        } else if pullRequest.canMerge {
+        } else if state.canWrite && pullRequest.canMerge {
             mergeButton
         } else {
             Pill(text: readinessLabel, tint: tint)

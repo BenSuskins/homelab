@@ -1,21 +1,17 @@
 import Foundation
 import Observation
 
-/// Owns "are we signed in", and nothing else. `AppState` is built only once
-/// there is a token, so no view below the root has to cope with a client that
-/// cannot authenticate.
-///
-/// Shared by both apps: macOS stopped shelling out to `gh` and now holds a
-/// token of its own, so there is one sign-in path rather than two credential
-/// stories.
+/// Restores the Homelab session on iOS and the GitHub session on macOS.
 @MainActor
 @Observable
 public final class Session {
     public enum Phase: Equatable {
         case checking
         case signedOut(message: String?)
+#if !os(iOS)
         /// Waiting for the user to type the code into github.com on any device.
         case awaitingAuthorisation(DeviceCodeGrant)
+#endif
         case signedIn
     }
 
@@ -23,10 +19,6 @@ public final class Session {
     public private(set) var isDemo = false
     private var liveHealthMonitor: HealthMonitor?
     private var liveLogMonitor: LogMonitor?
-    /// Shown under the spinner on the device-code screen while a poll is
-    /// failing. Not an error: the grant is still live and still being polled,
-    /// and the screen says so rather than going quiet.
-    public private(set) var authorisationNotice: String?
     public private(set) var appState: AppState?
     /// Who the token belongs to. Nil until the first read lands, which is fine:
     /// the profile button falls back to a glyph, so nothing waits on it.
@@ -36,17 +28,23 @@ public final class Session {
 
     public let configuration: HomelabConfiguration
 
-    private let tokens: any TokenStoring
-    private let flow: DeviceFlow
     private let cache: SnapshotCache
+    private let writeAuthorisation: any WriteAuthorising
+
+#if os(iOS)
+    public init(cache: SnapshotCache, writeAuthorisation: any WriteAuthorising) {
+        configuration = .iOS
+        self.cache = cache
+        self.writeAuthorisation = writeAuthorisation
+        healthMonitor = HealthMonitor(cache: HealthCache(appGroup: HomelabConfiguration.iOS.appGroup ?? ""))
+        logMonitor = LogMonitor()
+    }
+#else
+    private let tokens: any TokenStoring
     private let notifier: any FailureNotifying
     private let loginItem: any LoginItemControlling
-    private let writeAuthorisation: any WriteAuthorising
-    /// Injected only by tests, which have no business reaching
-    /// `api.github.com`; production builds get `URLSessionTransport`.
     private let transport: (any GitHubTransport)?
     private var pollingTask: Task<Void, Never>?
-    private var lastResumeAt: Date?
 
     public init(
         configuration: HomelabConfiguration,
@@ -57,7 +55,6 @@ public final class Session {
         writeAuthorisation: any WriteAuthorising = AlwaysAuthorised(),
         healthMonitor: HealthMonitor = HealthMonitor(),
         logMonitor: LogMonitor = LogMonitor(),
-        flow: DeviceFlow? = nil,
         transport: (any GitHubTransport)? = nil
     ) {
         self.configuration = configuration
@@ -68,9 +65,9 @@ public final class Session {
         self.writeAuthorisation = writeAuthorisation
         self.healthMonitor = healthMonitor
         self.logMonitor = logMonitor
-        self.flow = flow ?? DeviceFlow(clientID: configuration.gitHubClientID)
         self.transport = transport
     }
+#endif
 
     public var isSignedIn: Bool {
         if case .signedIn = phase { return true }
@@ -85,19 +82,65 @@ public final class Session {
         _ = await (status, health, logs)
     }
 
+#if os(iOS)
+    public private(set) var backend: Backend?
+
+    public func refreshAccess() async {
+        guard let current = backend else { return }
+        do {
+            let updated = try await current.refreshed()
+            guard !Task.isCancelled, backend == current, updated != current else { return }
+            if !updated.manifest.isAdmin {
+                try? await KeychainTokenStore(account: "github-recovery").clear()
+            }
+            guard backend == current, !Task.isCancelled else { return }
+            try await updated.saveManifest()
+            guard backend == current else { return }
+            appState?.stop()
+            useBackend(updated)
+            appState?.start()
+        } catch let error as URLError where error.code == .userAuthenticationRequired {
+            if backend == current, !Task.isCancelled { await signOut() }
+        } catch {
+            // Keep the last known manifest during an outage for Actions recovery.
+        }
+    }
+
+    public func useBackend(_ connection: Backend) {
+        backend = connection
+        healthMonitor = HealthMonitor(provider: connection, cache: HealthCache(appGroup: configuration.appGroup ?? ""))
+        logMonitor.stopTail()
+        logMonitor = LogMonitor(provider: connection)
+        let manifest = connection.manifest
+        let repository = manifest.repository ?? .homelab
+        let client = connection.deployments
+        appState = AppState(client: client, repository: repository, workflows: manifest.workflows,
+                            canWrite: manifest.isAdmin, cache: cache, writeAuthorisation: writeAuthorisation)
+        phase = .signedIn
+        viewer = GitHubViewer(login: manifest.login)
+    }
+#endif
+
     public func restore() async {
-        // Only ever runs the once. A scene that reconnects re-fires the `.task`
-        // that calls this, and without the guard that would wipe a device-code
-        // screen the user is part-way through.
         guard case .checking = phase else { return }
 
+#if os(iOS)
+        if let connection = await Backend.current() {
+            useBackend(connection)
+            return
+        }
+        phase = .signedOut(message: nil)
+        return
+#else
         guard await tokens.token() != nil else {
             phase = .signedOut(message: nil)
             return
         }
         activate()
+#endif
     }
 
+#if !os(iOS)
     public func signIn() {
         guard configuration.isConfigured else {
             phase = .signedOut(
@@ -107,50 +150,17 @@ public final class Session {
         }
 
         pollingTask?.cancel()
-        authorisationNotice = nil
-        lastResumeAt = nil
         pollingTask = Task { [weak self] in
             guard let self else { return }
             do {
+                let flow = DeviceFlow(clientID: configuration.gitHubClientID)
                 let grant = try await flow.requestCode()
+                try Task.checkCancellation()
                 phase = .awaitingAuthorisation(grant)
-                try await awaitAuthorisation(of: grant)
-            } catch let failure as DeviceFlowFailure {
-                abandonSignIn(with: failure.displayMessage)
-            } catch {
-                abandonSignIn(with: error.localizedDescription)
-            }
-        }
-    }
-
-    /// Picks a device-code flow back up after the app was away.
-    ///
-    /// Leaving for Safari to type the code in is the *expected* path through
-    /// this screen, and iOS suspends us seconds later — which stops the polling
-    /// task mid-sleep and kills whatever request was in flight. The grant is
-    /// good for fifteen minutes, so coming back to the foreground restarts the
-    /// poll on the same grant rather than starting the user over.
-    public func resumeSignIn() {
-        guard case .awaitingAuthorisation(let grant) = phase else { return }
-        guard Date() < grant.expiresAt else {
-            phase = .signedOut(message: DeviceFlowFailure.expired.displayMessage)
-            return
-        }
-
-        // `.active` fires for a swipe at Control Centre too. Restarting the
-        // poll every time would poll GitHub as fast as the user can flick
-        // between apps, and GitHub answers that with `slow_down`.
-        if let lastResumeAt, Date().timeIntervalSince(lastResumeAt) < 5 { return }
-        lastResumeAt = Date()
-
-        pollingTask?.cancel()
-        authorisationNotice = nil
-        pollingTask = Task { [weak self] in
-            guard let self else { return }
-            do {
-                // No opening delay: you came back to this screen because you
-                // just finished authorising on the other one.
-                try await awaitAuthorisation(of: grant, firstDelay: .zero)
+                let token = try await flow.awaitToken(for: grant)
+                try Task.checkCancellation()
+                try await tokens.save(token)
+                activate()
             } catch let failure as DeviceFlowFailure {
                 abandonSignIn(with: failure.displayMessage)
             } catch {
@@ -162,54 +172,32 @@ public final class Session {
     public func cancelSignIn() {
         pollingTask?.cancel()
         pollingTask = nil
-        authorisationNotice = nil
         phase = .signedOut(message: nil)
     }
 
-    private func awaitAuthorisation(
-        of grant: DeviceCodeGrant,
-        firstDelay: Duration? = nil
-    ) async throws {
-        let token = try await flow.awaitToken(
-            for: grant,
-            firstDelay: firstDelay,
-            onTransientFailure: { [weak self] failure in
-                // Hops rather than isolates: `awaitToken` is nonisolated and
-                // may call this from whichever executor the poll landed on.
-                Task { @MainActor in
-                    self?.authorisationNotice = failure.displayMessage
-                }
-            }
-        )
-        authorisationNotice = nil
-        try await tokens.save(token)
-        activate()
-    }
-
-    /// Ends the flow and says why — unless this task was cancelled, in which
-    /// case either `cancelSignIn` has already decided what the screen says or
-    /// `resumeSignIn` has already replaced us with a fresh poll.
     private func abandonSignIn(with message: String) {
-        authorisationNotice = nil
         guard !Task.isCancelled else { return }
         pollingTask = nil
         phase = .signedOut(message: message)
     }
+#endif
 
     public func startDemo() {
         guard !isSignedIn else { return }
         isDemo = true
         liveHealthMonitor = healthMonitor
         liveLogMonitor = logMonitor
-        healthMonitor = HealthMonitor(client: PrometheusClient(transport: DemoPrometheusTransport()))
-        logMonitor = LogMonitor(client: LokiClient(transport: DemoLokiTransport()))
+        healthMonitor = HealthMonitor(provider: DemoMonitoring())
+        logMonitor = LogMonitor(provider: DemoMonitoring())
         let client = GitHubClient(transport: DemoGitHubTransport())
         appState = AppState(client: client, cache: SnapshotCache(fileURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)), writeAuthorisation: AlwaysAuthorised())
         phase = .signedIn
     }
 
     public func signOut() async {
+#if !os(iOS)
         pollingTask?.cancel()
+#endif
         appState?.stop()
         appState = nil
         viewer = nil
@@ -221,7 +209,22 @@ public final class Session {
             liveLogMonitor = nil
             isDemo = false
         } else {
+#if os(iOS)
+            logMonitor.stopTail()
+            await backend?.disconnect()
+            backend = nil
+            for account in ["plex-library", "seerr-session", "qbittorrent-session", "github-recovery"] {
+                try? await KeychainTokenStore(account: account).clear()
+            }
+            cache.clear()
+            let health = HealthCache(appGroup: configuration.appGroup ?? "")
+            health.clear()
+            health.servicesOnly.clear()
+            healthMonitor = HealthMonitor(cache: health)
+            logMonitor = LogMonitor()
+#else
             try? await tokens.clear()
+#endif
         }
         phase = .signedOut(message: nil)
     }
@@ -239,6 +242,7 @@ public final class Session {
         await signOut()
     }
 
+#if !os(iOS)
     private func activate() {
         let client = GitHubClient(transport: transport ?? URLSessionTransport(tokens: tokens))
         appState = AppState(
@@ -258,4 +262,5 @@ public final class Session {
             self?.viewer = viewer
         }
     }
+#endif
 }

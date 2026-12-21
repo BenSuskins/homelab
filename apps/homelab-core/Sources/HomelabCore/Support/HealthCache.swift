@@ -43,6 +43,8 @@ public struct HealthCache: Sendable {
         }
     }
 
+    public func clear() { try? FileManager.default.removeItem(at: fileURL) }
+
     public func load() -> HealthSnapshot? {
         guard let data = try? Data(contentsOf: fileURL) else { return nil }
         return try? JSONCoding.decoder.decode(HealthSnapshot.self, from: data)

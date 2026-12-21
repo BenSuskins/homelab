@@ -17,42 +17,53 @@ struct HomeView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
-                TimelineView(.periodic(from: .now, by: 60)) { context in
-                    let status = LabOverview(health: health.snapshot, workflows: state.snapshot,
-                                             healthFailed: health.failure != nil, now: context.date)
-                    let fresh = ReadingFreshness(updated: health.snapshot.lastRefreshedAt,
-                                                 failed: health.failure != nil, now: context.date)
-                    VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
-                        attention(status)
-                        overview(status, freshness: fresh)
-                        summaryGrid(stale: fresh == .stale, runs: state.snapshot.freshness(at: context.date))
-                    }
-                }
-                VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
-                    SectionHeader("Workflow activity") {
-                        Button {
-                            navigation.openDeployments()
-                        } label: {
-                            HStack(spacing: 4) {
-                                Text("All workflows")
-                                Image(systemName: "chevron.right")
-                                    .font(Typeface.footnote.weight(.semibold))
+                if session.displays("prometheus.summary") || session.displays("github.activity") {
+                    TimelineView(.periodic(from: .now, by: 60)) { context in
+                        let status = LabOverview(health: health.snapshot, workflows: state.snapshot,
+                                                 healthFailed: health.failure != nil, now: context.date)
+                        let fresh = ReadingFreshness(updated: health.snapshot.lastRefreshedAt,
+                                                     failed: health.failure != nil, now: context.date)
+                        VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
+                            if session.displays("prometheus.summary"), session.displays("github.activity") {
+                                attention(status)
+                                overview(status, freshness: fresh)
                             }
-                            .font(Typeface.footnote.weight(.medium))
-                            .foregroundStyle(palette.accent)
-                            .frame(minHeight: 44)
+                            summaryGrid(stale: fresh == .stale, runs: state.snapshot.freshness(at: context.date))
                         }
-                        .buttonStyle(.plain)
-                    }
-                    if let row = state.snapshot.featuredWorkflow {
-                        latestWorkflow(row)
-                    } else if state.snapshot.lastRefreshedAt != nil && state.snapshot.errorMessage == nil {
-                        Text("No workflow runs yet")
-                            .font(Typeface.caption)
-                            .foregroundStyle(palette.textSecondary)
                     }
                 }
-                mediaPreview
+                if session.displays("github.activity") {
+                    VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
+                        SectionHeader("Workflow activity") {
+                            Button {
+                                navigation.openDeployments()
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Text("All workflows")
+                                    Image(systemName: "chevron.right")
+                                        .font(Typeface.footnote.weight(.semibold))
+                                }
+                                .font(Typeface.footnote.weight(.medium))
+                                .foregroundStyle(palette.accent)
+                                .frame(minHeight: 44)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        if let limit = session.options("github.activity")?.limit, !state.history.timeline.isEmpty {
+                            ActivityTimeline(entries: Array(state.history.timeline.prefix(limit)))
+                        } else if let row = state.snapshot.featuredWorkflow {
+                            latestWorkflow(row)
+                        } else if state.snapshot.lastRefreshedAt != nil && state.snapshot.errorMessage == nil {
+                            Text("No workflow runs yet")
+                                .font(Typeface.caption)
+                                .foregroundStyle(palette.textSecondary)
+                        }
+                    }
+                }
+                if session.displays("seerr.my_requests"),
+                   session.options("seerr.my_requests")?.hide_when_empty != true || media.requestSummaryRequests?.isEmpty != true {
+                    mediaPreview
+                }
             }
             .padding(.horizontal, Metrics.gutter)
             .padding(.bottom, 28)
@@ -74,7 +85,16 @@ struct HomeView: View {
             async let healthRefresh: Void = health.refresh()
             _ = await (status, healthRefresh)
         }
-        .task { await health.refresh() }
+        .task {
+            guard session.displays("prometheus.summary") else { return }
+            await health.refresh()
+            if let seconds = session.options("prometheus.summary")?.refresh_interval {
+                while !Task.isCancelled {
+                    do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
+                    await health.refresh()
+                }
+            }
+        }
         .sheet(isPresented: $isShowingProfile) { ProfileView() }
     }
 
@@ -82,26 +102,30 @@ struct HomeView: View {
         let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: textSize.isAccessibilitySize ? 1 : 2)
         let fallback = runs == .unknown ? "Unavailable" : "Last known"
         return LazyVGrid(columns: columns, spacing: 12) {
-            summaryTile(
-                "Hosts", value: "\(health.snapshot.reportingCount)/\(health.snapshot.hosts.count)",
-                detail: stale ? "Last known" : health.snapshot.hostDetail,
-                symbol: "server.rack", tint: palette.accent
-            ) { navigation.openHealth() }
-            summaryTile(
-                "Services", value: health.snapshot.serviceCountLabel,
-                detail: stale ? "Last known" : health.snapshot.services.isEmpty ? "Unavailable" : (health.snapshot.downCount == 0 ? "All up" : "\(health.snapshot.downCount) need attention"),
-                symbol: "square.stack.3d.up", tint: palette.inProgress
-            ) { navigation.openHealth() }
-            summaryTile(
-                "Workflows", value: runs == .unknown ? "—" : "\(state.snapshot.runRows.count)",
-                detail: runs == .current ? "\(state.snapshot.runRows.filter { $0.status.isActive }.count) active" : fallback,
-                symbol: "arrow.triangle.2.circlepath", tint: .orange
-            ) { navigation.openDeployments() }
-            summaryTile(
-                "Pull requests", value: runs == .unknown ? "—" : "\(state.snapshot.pullRequests.count)",
-                detail: runs == .current ? "\(state.mergeablePullRequests.count) ready" : fallback,
-                symbol: "arrow.trianglehead.pull", tint: .pink
-            ) { navigation.openDeployments() }
+            if session.displays("prometheus.summary") {
+                summaryTile(
+                    "Hosts", value: "\(health.snapshot.reportingCount)/\(health.snapshot.hosts.count)",
+                    detail: stale ? "Last known" : health.snapshot.hostDetail,
+                    symbol: "server.rack", tint: palette.accent
+                ) { navigation.openHealth() }
+                summaryTile(
+                    "Services", value: health.snapshot.serviceCountLabel,
+                    detail: stale ? "Last known" : health.snapshot.services.isEmpty ? "Unavailable" : (health.snapshot.downCount == 0 ? "All up" : "\(health.snapshot.downCount) need attention"),
+                    symbol: "square.stack.3d.up", tint: palette.inProgress
+                ) { navigation.openHealth() }
+            }
+            if session.displays("github.activity") {
+                summaryTile(
+                    "Workflows", value: runs == .unknown ? "—" : "\(state.snapshot.runRows.count)",
+                    detail: runs == .current ? "\(state.snapshot.runRows.filter { $0.status.isActive }.count) active" : fallback,
+                    symbol: "arrow.triangle.2.circlepath", tint: .orange
+                ) { navigation.openDeployments() }
+                summaryTile(
+                    "Pull requests", value: runs == .unknown ? "—" : "\(state.snapshot.pullRequests.count)",
+                    detail: runs == .current ? "\(state.mergeablePullRequests.count) ready" : fallback,
+                    symbol: "arrow.trianglehead.pull", tint: .pink
+                ) { navigation.openDeployments() }
+            }
         }
     }
 
@@ -248,7 +272,8 @@ struct HomeView: View {
             return media.isLoadingRequests ? "Loading requests…" : "Requests unavailable"
         }
         if requests.isEmpty { return "No requests yet" }
-        return requests.count == 1 ? "1 recent request" : "\(requests.count) recent requests"
+        let count = min(requests.count, session.options("seerr.my_requests")?.limit ?? requests.count)
+        return count == 1 ? "1 recent request" : "\(count) recent requests"
     }
 
     private var mediaDetail: String {
@@ -256,7 +281,7 @@ struct HomeView: View {
         guard media.isSignedIn else { return "Sign in to search and request media" }
         guard let requests = media.requestSummaryRequests else { return "Open Media to view requests" }
         guard !requests.isEmpty else { return "Search Seerr to find something to watch" }
-        return SeerrRequest.summary(requests)
+        return media.homeSummary ?? ""
     }
 
     @ViewBuilder private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
@@ -306,11 +331,11 @@ struct WorkflowCard: View {
                     HStack(spacing: 12) {
                         status
                         Spacer(minLength: 0)
-                        control
+                        if state.canWrite { control }
                     }
                     VStack(alignment: .leading, spacing: 8) {
                         status
-                        control
+                        if state.canWrite { control }
                     }
                 }
             }
@@ -357,7 +382,8 @@ struct WorkflowCard: View {
 
 /// The last few runs across every workflow, newest first. The app's answer to
 /// "what has this thing been doing" without opening github.com.
-private struct ActivityTimeline: View {
+struct ActivityTimeline: View {
+    @Environment(Session.self) private var session
     let entries: [ActivityHistory.TimelineEntry]
 
     @Environment(\.palette) private var palette
@@ -395,7 +421,7 @@ private struct ActivityTimeline: View {
 
             Spacer(minLength: 8)
 
-            if let duration = entry.run.duration(now: Date()), !entry.run.status.isOpen {
+            if session.options("github.activity")?.show_duration != false, let duration = entry.run.duration(now: Date()), !entry.run.status.isOpen {
                 Text(RelativeTime.duration(duration))
                     .font(Typeface.footnote.monospacedDigit())
                     .foregroundStyle(palette.textTertiary)

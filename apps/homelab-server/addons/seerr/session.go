@@ -1,0 +1,90 @@
+package seerr
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+)
+
+// A session belongs to one incoming request. Seerr may rotate its cookie
+// between calls, including during optional recommendation lookups.
+type session struct {
+	client
+	token  string
+	rotate func(string)
+}
+
+func (provider client) session(response http.ResponseWriter, request *http.Request) *session {
+	return &session{client: provider, token: request.Header.Get("X-Homelab-Media"), rotate: func(token string) {
+		response.Header().Set("X-Homelab-Media", token)
+	}}
+}
+
+type rejection struct {
+	status int
+	body   []byte
+}
+
+func (failure rejection) Error() string { return http.StatusText(failure.status) }
+
+func writeFailure(response http.ResponseWriter, err error) {
+	var failure rejection
+	if errors.As(err, &failure) {
+		response.WriteHeader(failure.status)
+		response.Write(failure.body)
+		return
+	}
+	response.WriteHeader(http.StatusBadGateway)
+}
+
+func (session *session) get(ctx context.Context, route string, target any) error {
+	return session.call(ctx, http.MethodGet, route, nil, target)
+}
+
+func (session *session) call(ctx context.Context, method, route string, body, target any) error {
+	var data []byte
+	if body != nil {
+		encoded, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		data = encoded
+	}
+	outbound, err := http.NewRequestWithContext(
+		ctx,
+		method,
+		session.Origin+"/api/v1/"+route,
+		bytes.NewReader(data),
+	)
+	if err != nil {
+		return err
+	}
+	outbound.Header.Set("Cookie", mediaCookie(session.token))
+	outbound.Header.Set("Accept", "application/json")
+	outbound.Header.Set("Content-Type", "application/json")
+	result, err := session.Transport.RoundTrip(outbound)
+	if err != nil {
+		return err
+	}
+	defer result.Body.Close()
+	for _, cookie := range result.Cookies() {
+		if cookie.Name == "connect.sid" {
+			session.token = cookie.Value
+			session.rotate(cookie.Value)
+		}
+	}
+	if result.StatusCode >= 400 {
+		message, _ := io.ReadAll(io.LimitReader(result.Body, 1<<16))
+		return rejection{result.StatusCode, message}
+	}
+	if result.StatusCode < 200 || result.StatusCode >= 300 {
+		return errors.New("unexpected Seerr response")
+	}
+	if target == nil {
+		return nil
+	}
+	return json.NewDecoder(io.LimitReader(result.Body, 16<<20)).Decode(target)
+}

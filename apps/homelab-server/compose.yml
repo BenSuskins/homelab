@@ -1,0 +1,16 @@
+services:
+  homelab:
+    build: .
+    ports: ["127.0.0.1:8080:8080"]
+    volumes:
+      - ./config.yml:/config.yml:ro
+      - sessions:/sessions
+    environment:
+      - HOMELAB_STATE_DIR=/sessions
+      - AUTHELIA_CLIENT_SECRET
+      - GITHUB_TOKEN
+      - QBITTORRENT_API_KEY
+    read_only: true
+    restart: unless-stopped
+volumes:
+  sessions:

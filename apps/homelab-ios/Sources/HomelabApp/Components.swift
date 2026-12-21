@@ -486,3 +486,45 @@ struct RequestFailure: View {
         }
     }
 }
+
+struct BackendImage<Content: View, Placeholder: View>: View {
+    let url: URL
+    @ViewBuilder let content: (Image) -> Content
+    @ViewBuilder let placeholder: () -> Placeholder
+    @State private var image: UIImage?
+
+    var body: some View {
+        Group {
+            if let image { content(Image(uiImage: image)) }
+            else { placeholder() }
+        }
+        .task(id: url) {
+            image = nil
+            if let data = try? await Backend.imageData(url), !Task.isCancelled {
+                image = UIImage(data: data)
+            }
+        }
+    }
+}
+
+extension AddonComponent {
+    func tint(_ palette: Palette) -> Color {
+        switch tone {
+        case "accent": palette.accent
+        case "positive": palette.positive
+        case "negative": palette.negative
+        case "warning": palette.warning
+        case "progress": palette.inProgress
+        default: palette.textSecondary
+        }
+    }
+}
+
+struct ComponentPill: View {
+    @Environment(\.palette) private var palette
+    let component: AddonComponent
+
+    var body: some View {
+        Pill(text: component.label, tint: component.tint(palette))
+    }
+}

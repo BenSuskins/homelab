@@ -1,11 +1,16 @@
 import Foundation
 
-/// A workflow this app is allowed to start. The repository holds other
-/// workflows; only the three that exist to be run on demand appear here.
-public enum DispatchableWorkflow: String, CaseIterable, Sendable, Codable, Identifiable {
-    case update = "update.yml"
-    case terraform = "terraform.yml"
-    case clean = "clean.yml"
+/// The server supplies workflow filenames on iOS. macOS and demo mode keep the original defaults.
+public struct DispatchableWorkflow: RawRepresentable, Hashable, CaseIterable, Sendable, Codable, Identifiable {
+    public let rawValue: String
+    public init?(rawValue: String) {
+        guard rawValue.range(of: #"^[A-Za-z0-9_.-]+\.ya?ml$"#, options: .regularExpression) != nil else { return nil }
+        self.rawValue = rawValue
+    }
+    public static let update = Self(rawValue: "update.yml")!
+    public static let terraform = Self(rawValue: "terraform.yml")!
+    public static let clean = Self(rawValue: "clean.yml")!
+    public static let allCases = [update, terraform, clean]
 
     public var id: String { rawValue }
     public var fileName: String { rawValue }
@@ -15,6 +20,7 @@ public enum DispatchableWorkflow: String, CaseIterable, Sendable, Codable, Ident
         case .update: "Update"
         case .terraform: "Terraform"
         case .clean: "Clean"
+        default: (fileName as NSString).deletingPathExtension
         }
     }
 
@@ -23,6 +29,7 @@ public enum DispatchableWorkflow: String, CaseIterable, Sendable, Codable, Ident
         case .update: "Ansible across all hosts"
         case .terraform: "Plan and apply all three roots"
         case .clean: "Prune Docker and system files"
+        default: fileName
         }
     }
 }

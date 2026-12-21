@@ -21,7 +21,7 @@ public struct MetricPoint: Sendable, Equatable, Codable, Identifiable {
 /// instead of a line. Both keep the raw label dictionary rather than a decoded
 /// struct, because which labels matter differs per query. The `host` label is
 /// the canonical identifier for a host.
-public struct MetricSeries: Sendable, Equatable, Identifiable {
+public struct MetricSeries: Decodable, Sendable, Equatable, Identifiable {
     public let labels: [String: String]
     /// Oldest first, as Prometheus returns them, which is also the order a
     /// chart wants to plot.

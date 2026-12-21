@@ -1,0 +1,69 @@
+---
+- name: HOMELAB - Create directories
+  ansible.builtin.file:
+    path: "{{ base_dir }}/homelab-server/{{ item }}"
+    state: directory
+    owner: "65532"
+    group: "65532"
+    mode: "0700"
+  loop: ["config", "sessions"]
+
+- name: HOMELAB - Render server configuration
+  ansible.builtin.template:
+    src: ../config/homelab-server/config.yml.j2
+    dest: "{{ base_dir }}/homelab-server/config/config.yml"
+    owner: "65532"
+    group: "65532"
+    mode: "0400"
+  register: homelab_server_config
+
+- name: HOMELAB - Pre-pull image
+  community.docker.docker_image:
+    name: ghcr.io/bensuskins/homelab-server:main
+    source: pull
+    force_source: true
+
+- name: HOMELAB - Create container
+  community.docker.docker_container:
+    name: homelab-server
+    image: ghcr.io/bensuskins/homelab-server:main
+    pull: false
+    state: started
+    restart_policy: always
+    restart: "{{ homelab_server_config.changed }}"
+    read_only: true
+    networks:
+      - name: homelab
+    ports:
+      - "{{ inventory_hostname }}:8793:8080"
+    volumes:
+      - "{{ base_dir }}/homelab-server/config:/config:ro"
+      - "{{ base_dir }}/homelab-server/sessions:/sessions"
+    command: ["-config", "/config/config.yml"]
+    env:
+      HOMELAB_STATE_DIR: /sessions
+      AUTHELIA_CLIENT_SECRET: "{{ AUTHELIA_HOMELAB_OIDC_SECRET }}"
+      GITHUB_TOKEN: "{{ HOMELAB_GITHUB_TOKEN }}"
+      QBITTORRENT_API_KEY: "{{ QBITTORRENT_API_KEY }}"
+  no_log: true
+
+- name: HOMELAB - Define private service entry
+  ansible.builtin.set_fact:
+    homelab_server_entry:
+      name: homelab-server
+      description: Homelab mobile API
+      host: "homelab.{{ domain }}"
+      ip: "{{ inventory_hostname }}"
+      friendly_name: "{{ friendly_name }}"
+      port: 8793
+      scheme: http
+      public: false
+      secured: false
+      homepage: false
+      proxied: true
+      healthcheck: true
+      healthcheck_path: /v1/bootstrap
+
+- name: HOMELAB - Append to docker_services
+  ansible.builtin.set_fact:
+    docker_services: "{{ docker_services + [homelab_server_entry] }}"

@@ -35,7 +35,7 @@ extension AppState {
     /// Squash, always: one commit on `main` per pull request, which is one
     /// Update Homelab run, which is one line in the deploy log.
     public func merge(_ pullRequest: PullRequestSummary) async {
-        guard pullRequest.canMerge, !busyPullRequests.contains(pullRequest.number) else { return }
+        guard canWrite, pullRequest.canMerge, !busyPullRequests.contains(pullRequest.number) else { return }
         markBusy(pullRequest: pullRequest.number, true)
         defer { markBusy(pullRequest: pullRequest.number, false) }
         guard await authorise("Squash merge #\(pullRequest.number) — this deploys") else { return }

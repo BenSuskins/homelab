@@ -1,0 +1,203 @@
+package addontest
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"sync"
+)
+
+// GitHub records dispatches as queued runs.
+type GitHub struct {
+	mutex sync.Mutex
+	runs  []map[string]any
+}
+
+func (fake *GitHub) ServeHTTP(response http.ResponseWriter, request *http.Request) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	switch request.Method + " " + request.URL.Path {
+	case "POST /repos/example/infrastructure/actions/workflows/update.yml/dispatches":
+		identifier := len(fake.runs) + 1
+		fake.runs = append(
+			fake.runs,
+			map[string]any{
+				"id":       identifier,
+				"status":   "queued",
+				"html_url": fmt.Sprintf("https://example.org/runs/%d", identifier),
+			},
+		)
+		response.WriteHeader(http.StatusNoContent)
+	case "GET /repos/example/infrastructure/actions/workflows/update.yml/runs":
+		if fake.runs == nil {
+			fake.runs = []map[string]any{}
+		}
+		json.NewEncoder(response).Encode(map[string]any{"workflow_runs": fake.runs})
+	default:
+		http.NotFound(response, request)
+	}
+}
+
+type Prometheus struct{ Host string }
+
+func (fake Prometheus) ServeHTTP(response http.ResponseWriter, request *http.Request) {
+	switch request.URL.Path {
+	case "/api/v1/query":
+		fmt.Fprintf(
+			response,
+			`{"status":"success","data":{"result":[{"metric":{"name":"web","group":%q},"value":[1,"1"]}]}}`,
+			fake.Host,
+		)
+	case "/api/v1/query_range":
+		fmt.Fprintf(
+			response,
+			`{"status":"success","data":{"result":[{"metric":{"host":%q},"values":[[1,"NaN"],[%s,"0.25"]]}]}}`,
+			fake.Host,
+			request.URL.Query().Get("end"),
+		)
+	default:
+		http.NotFound(response, request)
+	}
+}
+
+type Loki struct{ Line string }
+
+func (fake Loki) ServeHTTP(response http.ResponseWriter, request *http.Request) {
+	switch request.URL.Path {
+	case "/loki/api/v1/query_range":
+		fmt.Fprintf(
+			response,
+			`{"status":"success","data":{"result":[{"stream":{"host":"lab","container":"app"},"values":[["1000000000",%q]]}]}}`,
+			fake.Line,
+		)
+	case "/loki/api/v1/label/host/values":
+		io.WriteString(response, `{"status":"success","data":["lab"]}`)
+	case "/loki/api/v1/label/container/values":
+		io.WriteString(response, `{"status":"success","data":["app"]}`)
+	default:
+		http.NotFound(response, request)
+	}
+}
+
+type Plex struct{ Title string }
+
+func (fake Plex) ServeHTTP(response http.ResponseWriter, request *http.Request) {
+	switch request.URL.Path {
+	case "/api/v2/pins":
+		if request.Method != "POST" || request.URL.Query().Get("strong") != "true" ||
+			request.Header.Get("X-Plex-Client-Identifier") == "" {
+			response.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		response.WriteHeader(http.StatusCreated)
+		io.WriteString(response, `{"id":42,"code":"sample","expires_in":300}`)
+	case "/api/v2/pins/42":
+		io.WriteString(response, `{"id":42,"authToken":"library"}`)
+	case "/identity":
+		io.WriteString(response, `{"MediaContainer":{"machineIdentifier":"home"}}`)
+	case "/api/v2/resources":
+		io.WriteString(response, `[{"clientIdentifier":"home","accessToken":"local"}]`)
+	case "/library/sections":
+		io.WriteString(response, `{"MediaContainer":{"Directory":[{"type":"movie","key":"1"}]}}`)
+	case "/library/sections/1/all":
+		fmt.Fprintf(
+			response,
+			`{"MediaContainer":{"Metadata":[{"ratingKey":"1","title":%q,"addedAt":12}]}}`,
+			fake.Title,
+		)
+	default:
+		http.NotFound(response, request)
+	}
+}
+
+type Seerr struct {
+	Permissions int
+	mutex       sync.Mutex
+	requests    []map[string]any
+}
+
+func (fake *Seerr) ServeHTTP(response http.ResponseWriter, request *http.Request) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	switch request.Method + " " + request.URL.Path {
+	case "GET /api/v1/auth/me":
+		fmt.Fprintf(response, `{"id":7,"permissions":%d}`, fake.Permissions)
+	case "POST /api/v1/request":
+		var input struct {
+			MediaType string
+			MediaID   int
+		}
+		if json.NewDecoder(request.Body).Decode(&input) != nil || input.MediaID == 0 {
+			response.WriteHeader(400)
+			return
+		}
+		item := map[string]any{
+			"id":     len(fake.requests) + 1,
+			"status": 1,
+			"media":  map[string]any{"mediaType": input.MediaType, "tmdbId": input.MediaID},
+		}
+		fake.requests = append(fake.requests, item)
+		json.NewEncoder(response).Encode(item)
+	case "GET /api/v1/request":
+		if fake.Permissions == 0 && request.URL.Query().Get("requestedBy") != "7" {
+			response.WriteHeader(403)
+			return
+		}
+		json.NewEncoder(response).
+			Encode(map[string]any{"results": fake.requests, "pageInfo": map[string]int{"results": len(fake.requests)}})
+	default:
+		http.NotFound(response, request)
+	}
+}
+
+type Queue struct {
+	mutex       sync.Mutex
+	stopped     bool
+	alternative bool
+	download    string
+}
+
+func (fake *Queue) ServeHTTP(response http.ResponseWriter, request *http.Request) {
+	fake.mutex.Lock()
+	defer fake.mutex.Unlock()
+	switch request.Method + " " + request.URL.Path {
+	case "GET /api/v2/app/version":
+		io.WriteString(response, "v5.0.1")
+	case "POST /api/v2/torrents/stop", "POST /api/v2/torrents/start":
+		if request.PostFormValue("hashes") != "all" {
+			response.WriteHeader(400)
+			return
+		}
+		fake.stopped = request.URL.Path == "/api/v2/torrents/stop"
+	case "GET /api/v2/torrents/info":
+		state := "stalledDL"
+		if fake.stopped {
+			state = "stoppedDL"
+		}
+		fmt.Fprintf(
+			response,
+			`[{"name":"Test","state":%q,"hash":"0123456789012345678901234567890123456789","progress":0.5}]`,
+			state,
+		)
+	case "GET /api/v2/transfer/speedLimitsMode":
+		if fake.alternative {
+			io.WriteString(response, "1")
+		} else {
+			io.WriteString(response, "0")
+		}
+	case "POST /api/v2/transfer/setSpeedLimitsMode":
+		fake.alternative = request.PostFormValue("mode") == "1"
+	case "POST /api/v2/transfer/setDownloadLimit":
+		fake.download = request.PostFormValue("limit")
+	case "GET /api/v2/transfer/downloadLimit":
+		if fake.download == "" {
+			fake.download = "0"
+		}
+		io.WriteString(response, fake.download)
+	case "GET /api/v2/transfer/uploadLimit":
+		io.WriteString(response, "0")
+	default:
+		http.NotFound(response, request)
+	}
+}

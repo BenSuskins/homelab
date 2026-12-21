@@ -41,7 +41,7 @@ struct HealthProvider: TimelineProvider {
     }
 
     func getSnapshot(in context: Context, completion: @escaping (HealthEntry) -> Void) {
-        let cached = WidgetData.healthCache.latestForWidget()
+        let cached = WidgetData.enabled("prometheus.health") ? WidgetData.healthCache.latestForWidget() : nil
         completion(HealthEntry(
             date: Date(),
             snapshot: cached ?? HealthSnapshot(),
@@ -50,6 +50,10 @@ struct HealthProvider: TimelineProvider {
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<HealthEntry>) -> Void) {
+        guard WidgetData.enabled("prometheus.health") else {
+            completion(Timeline(entries: [HealthEntry(date: Date(), snapshot: HealthSnapshot(), isStale: true)], policy: .never))
+            return
+        }
         let handler = UncheckedSendable(completion)
 
         Task {
@@ -69,7 +73,7 @@ struct HealthProvider: TimelineProvider {
     }
 
     private static func makeEntry() async -> HealthEntry {
-        let cached = WidgetData.healthCache.latestForWidget()
+        let cached = WidgetData.enabled("prometheus.health") ? WidgetData.healthCache.latestForWidget() : nil
         let fetched = await WidgetData.fetchHealth()
 
         if let fetched { WidgetData.healthCache.servicesOnly.save(fetched) }

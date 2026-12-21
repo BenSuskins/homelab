@@ -95,32 +95,15 @@ public struct DeviceFlow: Sendable {
         )
     }
 
-    /// Polls until GitHub says yes, no, or too late. `slow_down` is not an
-    /// error — GitHub uses it to widen the interval mid-flow, and ignoring it
-    /// gets the request rate-limited.
-    ///
-    /// A failed request is not the end of the flow. The whole point of the
-    /// device flow is that you leave for another app to type the code in, and
-    /// iOS suspends this one seconds after you do — which kills whichever poll
-    /// happened to be in flight and used to drop the user straight back to the
-    /// sign-in screen with "The network connection was lost". The grant is
-    /// still perfectly good at that moment, so a transport failure is reported
-    /// through `onTransientFailure` and retried until the grant itself expires.
-    /// - Parameter firstDelay: How long to wait before the *first* poll.
-    ///   GitHub's interval by default, because polling the instant the code is
-    ///   issued only earns a `slow_down`. Zero when picking a flow back up
-    ///   after the app returns to the foreground: by then the user has very
-    ///   likely just finished authorising, and another five seconds of spinner
-    ///   is the difference between "it worked" and "it cancelled my login".
+    /// Retry interrupted polls until the grant expires, respecting GitHub's
+    /// requested interval and any subsequent slow_down responses.
     public func awaitToken(
         for grant: DeviceCodeGrant,
-        firstDelay: Duration? = nil,
-        onTransientFailure: @Sendable (DeviceFlowFailure) -> Void = { _ in },
         sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) async throws(DeviceFlowFailure) -> String {
         var interval = grant.interval
         var backoff = Duration.zero
-        var delay = firstDelay ?? grant.interval
+        var delay = grant.interval
 
         while true {
             if Date() >= grant.expiresAt { throw .expired }
@@ -140,7 +123,6 @@ public struct DeviceFlow: Sendable {
             case .failure(let failure):
                 guard failure.isTransient else { throw failure }
                 if Task.isCancelled { throw .network("Cancelled") }
-                onTransientFailure(failure)
                 // Widen, but never past half a minute: the user is sitting in
                 // front of the code waiting for the screen to change.
                 backoff = min(backoff + .seconds(2), .seconds(25))

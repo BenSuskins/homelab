@@ -48,8 +48,6 @@ public struct GitHubRequest: Sendable, Equatable {
     }
 }
 
-/// The single seam between this package and GitHub. Faking it fakes the
-/// network; on macOS the real one spawns `gh`, on iOS it is `URLSession`.
 public protocol GitHubTransport: Sendable {
     func send(_ request: GitHubRequest) async throws(GitHubFailure) -> Data
 }
