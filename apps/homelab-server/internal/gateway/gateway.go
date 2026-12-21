@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/BenSuskins/homelab/apps/homelab-server/internal/observability"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/session"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/upstream"
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
@@ -16,7 +17,7 @@ func (server *server) protectedRoutes() http.Handler {
 		connection := addon.Connection{
 			Origin:    instance.URL,
 			Secret:    instance.Token,
-			Transport: upstream.Transport,
+			Transport: observability.Default.Transport(instance.ID, upstream.Transport),
 		}
 		for _, operation := range instance.integration.Operations(connection) {
 			mux.HandleFunc(operation.Pattern, server.authorize(operation.Audience, operation.Handle))

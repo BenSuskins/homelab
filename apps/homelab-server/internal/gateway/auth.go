@@ -14,6 +14,7 @@ import (
 
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/access"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/authelia"
+	"github.com/BenSuskins/homelab/apps/homelab-server/internal/observability"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/session"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/sessionfile"
 	"golang.org/x/oauth2"
@@ -103,13 +104,13 @@ func (gateway *server) routes() http.Handler {
 	mux.HandleFunc("GET /v1/callback", gateway.callback)
 	mux.HandleFunc("POST /v1/session", gateway.exchange)
 	mux.Handle("/v1/", gateway.protectedRoutes())
-	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+	return observability.Default.Middleware(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		response.Header().Set("Cache-Control", "no-store")
 		response.Header().Set("X-Content-Type-Options", "nosniff")
 		response.Header().Set("Referrer-Policy", "no-referrer")
 		request.Body = http.MaxBytesReader(response, request.Body, 1<<20)
 		mux.ServeHTTP(response, request)
-	})
+	}))
 }
 
 func (gateway *server) login(response http.ResponseWriter, request *http.Request) {
