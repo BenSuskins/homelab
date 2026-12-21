@@ -102,11 +102,12 @@ do not run Update Homelab.
 The private Traefik route is `https://homelab.suskins.co.uk`. Gatus checks
 `/v1/bootstrap`. No public DNS entry is needed.
 
-Add these four entries to the encrypted Ansible vault before merging the
+Add these three entries to the encrypted Ansible vault before merging the
 deployment. The service and Authelia client are always registered.
 
-- `HOMELAB_OIDC_SECRET` holds the random client secret.
-- `HOMELAB_OIDC_SECRET_HASH` holds its Authelia-compatible password digest.
+- `AUTHELIA_HOMELAB_OIDC_SECRET` holds a strong random client secret. Ansible
+  supplies the same raw value to the Homelab container and the pinned
+  Authelia client configuration, as it does for Grafana and Gatus.
 - `HOMELAB_GITHUB_TOKEN` grants repository-scoped access as described above.
 - `QBITTORRENT_API_KEY` grants access to the shared queue.
 

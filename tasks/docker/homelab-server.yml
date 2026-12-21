@@ -42,7 +42,7 @@
     command: ["-config", "/config/config.yml"]
     env:
       HOMELAB_STATE_DIR: /sessions
-      AUTHELIA_CLIENT_SECRET: "{{ HOMELAB_OIDC_SECRET }}"
+      AUTHELIA_CLIENT_SECRET: "{{ AUTHELIA_HOMELAB_OIDC_SECRET }}"
       GITHUB_TOKEN: "{{ HOMELAB_GITHUB_TOKEN }}"
       QBITTORRENT_API_KEY: "{{ QBITTORRENT_API_KEY }}"
   no_log: true
