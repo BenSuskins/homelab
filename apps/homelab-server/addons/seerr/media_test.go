@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/BenSuskins/homelab/apps/homelab-server/addons/plex"
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addontest"
 )
@@ -16,22 +17,14 @@ import (
 type mediaFake struct {
 	routes  map[string]string
 	deletes []string
+	reads   []string
 }
 
 func (fake *mediaFake) ServeHTTP(response http.ResponseWriter, request *http.Request) {
-	if request.URL.Host != "media.test" {
-		if request.URL.Path == "/library/sections/1/all" {
-			io.WriteString(
-				response,
-				`{"MediaContainer":{"Metadata":[{"viewCount":1,"Guid":[{"id":"tmdb://10"}]}]}}`,
-			)
-		} else {
-			addontest.Plex{}.ServeHTTP(response, request)
-		}
-		return
-	}
 	if request.Method == "DELETE" {
 		fake.deletes = append(fake.deletes, request.URL.RequestURI())
+	} else {
+		fake.reads = append(fake.reads, request.URL.Path)
 	}
 	if request.URL.Path == "/api/v1/request" && request.URL.Query().Get("requestedBy") != "7" {
 		response.WriteHeader(403)
@@ -47,15 +40,9 @@ func (fake *mediaFake) ServeHTTP(response http.ResponseWriter, request *http.Req
 
 func (fake *mediaFake) run(test *testing.T, method, path string, status int, target any) {
 	test.Helper()
-	connection := addon.Connection{Origin: "https://media.test", Transport: addontest.InMemory{Service: fake},
-		LookupOrigin: func(id string) string {
-			if id == "plex" {
-				return "https://library.test"
-			}
-			return ""
-		}}
+	connection := addon.Connection{Origin: "https://media.test", Transport: addontest.InMemory{Service: fake}}
 	routes := http.NewServeMux()
-	for _, operation := range operations(connection) {
+	for _, operation := range operations(connection, func(*http.Request) []plex.Seed { return []plex.Seed{{Type: "movie", ID: 10}} }) {
 		routes.HandleFunc(operation.Pattern, operation.Handle)
 	}
 	request := httptest.NewRequest(method, "/v1/addons/seerr/"+path, nil)
@@ -169,7 +156,11 @@ func TestPresentationAndRevalidation(test *testing.T) {
 	}
 	fake.routes["auth/me"] = `{"id":7,"permissions":2}`
 	fake.run(test, "DELETE", "presentation/tv/8?record=12", 409, nil)
+	fake.reads = nil
 	fake.run(test, "DELETE", deletion, 204, nil)
+	if !reflect.DeepEqual(fake.reads, []string{"/api/v1/auth/me", "/api/v1/tv/8"}) {
+		test.Fatal(fake.reads)
+	}
 	if !reflect.DeepEqual(
 		fake.deletes,
 		[]string{"/api/v1/media/99/file?is4k=false", "/api/v1/media/99/file?is4k=true", "/api/v1/media/99"},
@@ -189,5 +180,62 @@ func TestRequestCounts(test *testing.T) {
 	}
 	if got := summarize(rows); got != "1 pending · 1 processing · 1 ready · 2 need attention · 1 unknown" {
 		test.Fatal(got)
+	}
+}
+
+func TestDeleteRequiresUnambiguousDefault(test *testing.T) {
+	fake := mediaFake{routes: map[string]string{
+		"auth/me":      `{"permissions":2}`,
+		"movie/1":      `{"id":1,"mediaInfo":{"id":9,"serviceId":0,"status":5}}`,
+		"media/9/file": "", "media/9": "",
+	}}
+	const path = "presentation/movie/1?record=9"
+	fake.run(test, "DELETE", path, 409, nil)
+	fake.routes["service/radarr"] = `[{"id":0,"isDefault":true,"is4k":true}]`
+	fake.run(test, "DELETE", path, 409, nil)
+	if len(fake.deletes) > 0 {
+		test.Fatal(fake.deletes)
+	}
+	fake.routes["service/radarr"] = `[{"id":0,"isDefault":true}]`
+	fake.run(test, "DELETE", path, 204, nil)
+}
+
+func TestOptionalLookupRotatesCookieWithoutCommittingResponse(test *testing.T) {
+	service := http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		if request.Header.Get("Authorization") != "" {
+			test.Error("forwarded app credential")
+		}
+		switch request.URL.Path {
+		case "/api/v1/auth/me":
+			io.WriteString(response, `{"id":7}`)
+		case "/api/v1/request":
+			http.SetCookie(response, &http.Cookie{Name: "connect.sid", Value: "rotated"})
+			http.Error(response, "optional request unavailable", 503)
+		case "/api/v1/movie/10":
+			if request.Header.Get("Cookie") != "connect.sid=rotated" {
+				test.Error("missed rotated cookie")
+			}
+			io.WriteString(response, `{"title":"Arrival"}`)
+		case "/api/v1/movie/10/recommendations":
+			io.WriteString(response, `{"results":[{"id":11,"title":"Contact"}]}`)
+		default:
+			test.Errorf("unexpected route %s", request.URL)
+		}
+	})
+	provider := client{
+		addon.Connection{Origin: "https://media.test", Transport: addontest.InMemory{Service: service}},
+	}
+	request := httptest.NewRequest("GET", "/", nil)
+	request.Header.Set("Authorization", "Bearer app-session")
+	response := httptest.NewRecorder()
+	provider.picks(
+		response,
+		request,
+		func(*http.Request) []plex.Seed { return []plex.Seed{{Type: "movie", ID: 10}} },
+	)
+	if response.Code != 200 || response.Result().Header.Get("X-Homelab-Media") != "rotated" ||
+		!json.Valid(response.Body.Bytes()) ||
+		!strings.Contains(response.Body.String(), "Contact") {
+		test.Fatal(response.Code, response.Header(), response.Body)
 	}
 }

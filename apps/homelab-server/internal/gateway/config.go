@@ -89,20 +89,31 @@ func Load(data []byte, registry addon.Registry) (Config, error) {
 	}
 	config.Addons = instances
 	layout, err := resolveLayout(config.Addons, file.Layout.Tabs, file.Layout.Widgets)
+	if err != nil {
+		return Config{}, err
+	}
+	placements := layout.placements()
+	for index, instance := range config.Addons {
+		config.Addons[index].integration.Operations = instance.withComponents(placements)
+	}
 	config.Layout = layout
-	return config, err
+	return config, nil
 }
 
 func loadAddons(settings map[string]yaml.Node, registry addon.Registry) ([]Instance, error) {
 	var instances []Instance
 
-	for _, id := range registry.Order() {
+	definitions, err := registry.Definitions()
+	if err != nil {
+		return nil, err
+	}
+	for _, definition := range definitions {
+		id := definition.ID
 		node, exists := settings[id]
 		if !exists {
 			continue
 		}
 		delete(settings, id)
-		definition, _ := registry.Lookup(id)
 		integration, err := definition.Configure(node)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", id, err)

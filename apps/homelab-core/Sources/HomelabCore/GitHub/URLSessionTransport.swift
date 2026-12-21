@@ -1,23 +1,19 @@
 import Foundation
 
-/// Talks to `api.github.com` directly with a bearer token. This is the iOS side
-/// of the seam — iOS cannot spawn `gh`, so both apps use this transport.
+/// Sends authenticated deployment requests to the configured API root.
 public struct URLSessionTransport: GitHubTransport {
     private let session: URLSession
     private let tokens: any TokenProviding
     private let apiRoot: URL
-    public let usesBackend: Bool
 
     public init(
         tokens: any TokenProviding,
         session: URLSession = .shared,
-        apiRoot: URL = URL(string: "https://api.github.com")!,
-        usesBackend: Bool = false
+        apiRoot: URL = URL(string: "https://api.github.com")!
     ) {
         self.tokens = tokens
         self.session = session
         self.apiRoot = apiRoot
-        self.usesBackend = usesBackend
     }
 
     public func send(_ request: GitHubRequest) async throws(GitHubFailure) -> Data {

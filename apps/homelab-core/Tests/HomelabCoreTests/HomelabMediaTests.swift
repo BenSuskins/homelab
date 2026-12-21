@@ -41,7 +41,7 @@ struct HomelabMediaTests {
 
         let moviePage = try await client.popularPage(.movie, page: 2)
         let movies = moviePage.results
-        let shows = try await client.popular(.tv)
+        let shows = try await client.popularPage(.tv, page: 1).results
 
         #expect(moviePage.totalPages == 4)
         #expect(movies.first?.mediaType == .movie)
@@ -139,13 +139,12 @@ struct HomelabMediaTests {
         )
         let result = try JSONDecoder().decode(SeerrSearchResult.self, from: Data(#"{"id":41,"mediaType":"movie","title":"Arrival"}"#.utf8))
 
-        let details = try await client.details(for: result)
+        let details = try await client.details(for: result.mediaType, id: result.id)
         let request = try await client.request(result, profileID: 6)
 
         #expect(details.title == "Arrival")
         #expect(details.overview == "A linguist meets visitors.")
         #expect(details.releaseDate == "2016-11-11")
-        #expect(details.runtime == 116)
         #expect(details.backdropPath == "/arrival-backdrop.jpg")
         #expect(details.genres == ["Science Fiction"])
         #expect(details.cast.first?.name == "Amy Adams")
@@ -165,14 +164,14 @@ struct HomelabMediaTests {
     @Test("limits the request list to the signed-in Seerr user")
     func filtersRequestsToCurrentUser() async throws {
         let transport = FakeServerTransport(responses: [
-            .init(statusCode: 200, headers: [:], data: Data(#"{"viewer":{"id":7,"canManageRequests":false,"canDeleteMediaFiles":false,"canRequestAdvanced":false},"nextOffset":0,"hasMore":false,"results":[]}"#.utf8)),
+            .init(statusCode: 200, headers: [:], data: Data(#"{"viewer":{"id":7,"canManageRequests":false},"nextOffset":0,"hasMore":false,"results":[]}"#.utf8)),
         ])
         let client = HomelabMedia(
             transport: transport,
             tokens: InMemoryTokenStore(token: "session")
         )
 
-        let requests = try await client.requests()
+        let requests = try await client.requestPage().results
 
         #expect(requests.isEmpty)
         let sent = await transport.requests
@@ -218,16 +217,11 @@ struct HomelabMediaTests {
         #expect(await tokens.token() == nil)
     }
 
-    @Test("request approval and availability remain independent")
-    func decodesSeparateRequestAndAvailabilityStatuses() throws {
-        let request = try JSONDecoder().decode(
-            SeerrRequest.self,
-            from: Data(#"{"id":3,"status":2,"media":{"status":4,"requests":[{"status":2}]}}"#.utf8)
-        )
-
-        #expect(request.status == 2)
-        #expect(request.media?.status == 4)
-        #expect(request.media?.requests?.first?.status == 2)
+    @Test("renders request badges in server order")
+    func requestBadges() throws {
+        let payload = #"{"id":3,"badges":[{"symbol":"checkmark","label":"Approved","tone":"green"},{"symbol":"clock","label":"Partial","tone":"orange"}]}"#
+        let request = try JSONDecoder().decode(SeerrRequest.self, from: Data(payload.utf8))
+        #expect(request.badges?.map(\.label) == ["Approved", "Partial"])
     }
 
     @Test("reads server search results")
@@ -321,7 +315,7 @@ actor FakeServerTransport: ServerTransport {
 struct SeerrManagementTests {
     @Test func requestsServerPage() async throws {
         let data = Data("""
-        {"viewer":{"id":7,"canManageRequests":true,"canDeleteMediaFiles":false,"canRequestAdvanced":false},
+        {"viewer":{"id":7,"canManageRequests":true},
          "nextOffset":101,"hasMore":false,"results":[{"id":101,"status":2}]}
         """.utf8)
         let transport = FakeServerTransport(responses: [.init(statusCode: 200, headers: [:], data: data)])
@@ -361,15 +355,6 @@ struct SeerrManagementTests {
         let sent = await transport.requests
         #expect(sent.map(\.httpMethod) == ["DELETE"])
         #expect(sent.first?.url?.relativeString == "/presentation/tv/8?record=13")
-    }
-
-    @Test("exposes Seerr admin permission for media file removal")
-    func adminCanDeleteMediaFiles() throws {
-        let admin = try JSONDecoder().decode(HomelabMedia.Viewer.self, from: Data(#"{"id":1,"canManageRequests":false,"canRequestAdvanced":false,"canDeleteMediaFiles":true}"#.utf8))
-        let requester = try JSONDecoder().decode(HomelabMedia.Viewer.self, from: Data(#"{"id":2,"canManageRequests":false,"canRequestAdvanced":false,"canDeleteMediaFiles":false}"#.utf8))
-
-        #expect(admin.canDeleteMediaFiles)
-        #expect(!requester.canDeleteMediaFiles)
     }
 
     @Test("preserves the session when Seerr denies request deletion")

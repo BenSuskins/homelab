@@ -19,11 +19,7 @@ import (
 )
 
 func loadFixtureConfig(data []byte) (Config, error) {
-	registry, err := addons.Builtins()
-	if err != nil {
-		return Config{}, err
-	}
-	return Load(data, registry)
+	return Load(data, addons.Builtins)
 }
 
 func fixture(test *testing.T) (*server, []byte) {

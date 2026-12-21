@@ -16,7 +16,12 @@ import (
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
 )
 
-func Definition() addon.Definition {
+type History func(*http.Request) []plex.Seed
+
+func Definition(history History) addon.Definition {
+	configure := addon.Service(func(connection addon.Connection) []addon.Operation {
+		return operations(connection, history)
+	})
 	return addon.Definition{
 		ID: "seerr",
 		Views: []addon.View{
@@ -29,14 +34,14 @@ func Definition() addon.Definition {
 			{Name: "requests", Tab: "media"},
 		},
 		Configure: func(node yaml.Node) (addon.Integration, error) {
-			integration, err := addon.Service(operations)(node)
+			integration, err := configure(node)
 			integration.Public = map[string]any{"discovery": discovery}
 			return integration, err
 		},
 	}
 }
 
-func operations(connection addon.Connection) []addon.Operation {
+func operations(connection addon.Connection, history History) []addon.Operation {
 	routes := append(plex.SignIn(connection, "seerr"), requestRoutes(connection)...)
 	routes = append(
 		routes,
@@ -59,7 +64,11 @@ func operations(connection addon.Connection) []addon.Operation {
 	}
 	routes = append(
 		routes,
-		addon.Operation{Pattern: "GET /v1/addons/seerr/picks", Audience: addon.Members, Handle: provider.picks},
+		addon.Operation{
+			Pattern:  "GET /v1/addons/seerr/picks",
+			Audience: addon.Members,
+			Handle:   func(response http.ResponseWriter, request *http.Request) { provider.picks(response, request, history) },
+		},
 		addon.Operation{
 			Pattern:  "GET /v1/addons/seerr/presentation/{kind}/{id}",
 			Audience: addon.Members,
@@ -68,7 +77,7 @@ func operations(connection addon.Connection) []addon.Operation {
 		addon.Operation{
 			Pattern:  "DELETE /v1/addons/seerr/presentation/{kind}/{id}",
 			Audience: addon.Members,
-			Handle:   provider.present,
+			Handle:   provider.deleteTitle,
 		},
 	)
 	for _, pattern := range []string{
@@ -120,7 +129,7 @@ func endpoint(connection addon.Connection, path string) http.HandlerFunc {
 				"is4k",
 			),
 		}
-		outbound.Headers.Set("Cookie", mediaCookie(request))
+		outbound.Headers.Set("Cookie", mediaCookie(request.Header.Get("X-Homelab-Media")))
 		if request.Method == "POST" {
 			payload, err := body(request, path)
 			if err != nil {
@@ -158,8 +167,7 @@ func sessionCookie(result *http.Response, headers http.Header) {
 	}
 }
 
-func mediaCookie(request *http.Request) string {
-	value := request.Header.Get("X-Homelab-Media")
+func mediaCookie(value string) string {
 	if value == "" {
 		return ""
 	}

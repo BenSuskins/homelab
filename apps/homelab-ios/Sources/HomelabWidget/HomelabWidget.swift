@@ -52,8 +52,8 @@ enum WidgetData {
     /// only the runs would delete the pull requests out from under the one that
     /// draws them.
     static func fetchStatus() async -> StatusSnapshot? {
-        guard let backend = await Backend.current(), let repository = backend.manifest.repository else { return nil }
-        let client = GitHubClient(transport: backend.github, repository: repository)
+        guard let backend = await Backend.current(), backend.manifest.repository != nil else { return nil }
+        let client = backend.deployments
 
         do {
             var runs: [DispatchableWorkflow: WorkflowRunSummary] = [:]

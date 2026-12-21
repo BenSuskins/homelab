@@ -11,13 +11,14 @@ import (
 )
 
 // Builtins is the production composition root. Order determines default placement.
-func Builtins() (addon.Registry, error) {
-	return addon.NewRegistry(
+func Builtins() []addon.Definition {
+	history := new(plex.History)
+	return []addon.Definition{
 		github.Definition(),
 		prometheus.Definition(),
 		loki.Definition(),
 		qbittorrent.Definition(),
-		plex.Definition(),
-		seerr.Definition(),
-	)
+		plex.Definition(history),
+		seerr.Definition(history.Watched),
+	}
 }

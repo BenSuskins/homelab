@@ -1,5 +1,12 @@
 import Foundation
 
+public struct AddonComponent: Decodable, Sendable, Equatable {
+    public let symbol: String
+    public let label: String
+    public let detail: String?
+    public let tone: String
+}
+
 public struct BackendManifest: Codable, Equatable, Sendable {
     public struct Addon: Codable, Equatable, Sendable {
         public let id: String
@@ -176,16 +183,12 @@ public struct Backend: HealthProviding, LogsProviding, Codable, Equatable, Senda
         return data
     }
 
-    public struct ListItem: Decodable, Sendable {
-        public let title, detail: String
-    }
-
-    public func list(_ view: String) async throws -> [ListItem] {
+    public func components(_ view: String) async throws -> [AddonComponent] {
         var request = URLRequest(url: origin.appendingPathComponent("v1/views/" + view))
         request.setValue("Bearer " + credential, forHTTPHeaderField: "Authorization")
         let (data, response) = try await Self.network.data(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
-        return try JSONDecoder().decode([ListItem].self, from: data)
+        return try JSONDecoder().decode([AddonComponent].self, from: data)
     }
 
     public func services() async throws -> HealthSnapshot {
@@ -209,8 +212,10 @@ public struct Backend: HealthProviding, LogsProviding, Codable, Equatable, Senda
         return try decoder.decode(Value.self, from: data)
     }
 
-    public var github: URLSessionTransport {
-        URLSessionTransport(tokens: self, session: Self.network, apiRoot: origin.appendingPathComponent("v1/addons/github"), usesBackend: true)
+    public var deployments: HomelabDeploymentService {
+        HomelabDeploymentService(transport: URLSessionTransport(
+            tokens: self, session: Self.network, apiRoot: origin.appendingPathComponent("v1/addons/github")
+        ))
     }
 
     func routed(_ input: URLRequest, service: HomelabTransport.Service) throws -> URLRequest {

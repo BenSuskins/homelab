@@ -54,14 +54,22 @@ func (service fakePlex) RoundTrip(request *http.Request) (*http.Response, error)
 
 func TestLibraryUsesOnlyConfiguredServer(test *testing.T) {
 	connection := addon.Connection{Origin: "http://library", Transport: fakePlex{test}}
-	for history, expected := range map[bool]string{false: `"title":"Pilot"`, true: `[{"type":"tv","id":42}]`} {
-		response := httptest.NewRecorder()
-		request := httptest.NewRequest("GET", "/", nil)
-		request.Header.Set("X-Homelab-Library", "person")
-		browse(connection, history)(response, request)
-		if response.Code != 200 || !strings.Contains(response.Body.String(), expected) ||
-			strings.Contains(response.Body.String(), "secret") {
-			test.Fatalf("unexpected library response %d %s", response.Code, response.Body.String())
-		}
+	const expected = `"title":"Pilot"`
+	response := httptest.NewRecorder()
+	request := httptest.NewRequest("GET", "/", nil)
+	request.Header.Set("X-Homelab-Library", "person")
+	arrivals(connection)(response, request)
+	if response.Code != 200 || !strings.Contains(response.Body.String(), expected) ||
+		strings.Contains(response.Body.String(), "secret") {
+		test.Fatalf("unexpected library response %d %s", response.Code, response.Body.String())
+	}
+	var history History
+	if history.Watched(request) != nil {
+		test.Fatal("disabled library returned history")
+	}
+	history.connection.Store(&connection)
+	seeds := history.Watched(request)
+	if len(seeds) != 1 || seeds[0].Type != "tv" || seeds[0].ID != 42 {
+		test.Fatal(seeds)
 	}
 }

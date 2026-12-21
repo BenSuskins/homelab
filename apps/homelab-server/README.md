@@ -148,7 +148,7 @@ cards. The optional refresh interval applies while Home is open, from 10s to
 Add a package under `addons/` and register its definition in
 [`addons/registry.go`](addons/registry.go). Registration order sets the
 default order of views. The executable injects this registry into
-`gateway.Load`. Tests can pass an isolated `addon.NewRegistry` with only
+`gateway.Load`. Each load creates fresh definitions. Tests can supply a function returning only
 the definitions under test. Declare the ID, views and secret environment variable
 in `addon.Definition`. Use `addon.Service` for a service with an origin or
 decode typed settings with `addon.Decode` as the GitHub addon does.
@@ -164,8 +164,10 @@ HTTP transport. Use `Members` for app operations, `MembersAndWidgets` for
 widget reads and `Administrators` for GitHub writes. An unspecified audience
 denies access. Include only safe metadata in `Integration.Public`.
 
-For a new tab, give its view a new tab ID and implement
-`addon.List`. The client renders title/detail rows in that tab. The
+For a new tab, provide a tab ID and a `View.Components` function. It receives
+the addon connection and normalized placement options. Return ordered
+`addon.Component` values with a label and detail for a value row, or a label,
+symbol and tone for the same status pill used by Seerr. The
 [custom tab test](internal/gateway/sdk_test.go) demonstrates registration
 and delivery through the real HTTP handler. New bespoke renderers need native
 code. Addons are trusted code compiled into the server.

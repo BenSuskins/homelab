@@ -22,18 +22,17 @@ func TestCustomTab(test *testing.T) {
 					value, ok := raw.(string)
 					return strings.ToUpper(value), ok && value == "home"
 				}},
-				List: func(ctx context.Context, origin, token string) ([]addon.Item, error) {
-					return []addon.Item{{Title: "Router", Detail: "Online"}, {Title: "Switch"}}, nil
+				Components: func(ctx context.Context, connection addon.Connection, options map[string]any) ([]addon.Component, error) {
+					if connection.Origin != "http://network" || connection.Transport == nil ||
+						options["zone"] != "HOME" {
+						test.Fatal("missing connection or normalized options")
+					}
+					return []addon.Component{{Label: "Router", Detail: "Online"}, {Label: "Switch"}}, nil
 				},
 			},
 		},
 	}
-	registry, err := addon.NewRegistry(def)
-	if err != nil {
-		test.Fatal(err)
-	}
-	def.Views[0].Tab = "broken"
-	delete(def.Views[0].Options, "zone")
+	registry := func() []addon.Definition { return []addon.Definition{def} }
 	const config = `version: 1
 server: {name: Lab, url: https://lab.example.org}
 auth:
@@ -58,11 +57,16 @@ layout:
 	if _, err := Load([]byte(strings.Replace(config, "zone: home", "zone: invalid", 1)), registry); err == nil {
 		test.Fatal("accepted invalid addon option")
 	}
+	def.Views[0].Tab = "broken"
+	delete(def.Views[0].Options, "zone")
+	if settings.Addons[0].definition.Views[0].Tab != "networking" {
+		test.Fatal("definition mutated after loading")
+	}
 	gateway := server{config: settings}
 	gateway.sessions = session.New(new(sessionfile.Store), nil, gateway.config.Groups, nil)
 	key, _, _ := gateway.sessions.Start(session.Identity{}, "")
 	response := request(gateway.routes(), "GET", "/v1/views/network.devices", key, "")
-	if response.Body.String() != `[{"title":"Router","detail":"Online"}]`+"\n" {
+	if response.Body.String() != `[{"label":"Router","detail":"Online","symbol":"","tone":""}]`+"\n" {
 		test.Fatal(response.Code, response.Body.String())
 	}
 }

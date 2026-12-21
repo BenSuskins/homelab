@@ -1,11 +1,14 @@
 package seerr
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"sort"
 	"strconv"
+	"sync"
 
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/upstream"
 )
@@ -42,7 +45,6 @@ type presentation struct {
 	Edit           bool            `json:"edit"`
 	DeleteRequest  bool            `json:"deleteRequest"`
 	DeleteTitle    *int            `json:"deleteTitle,omitempty"`
-	copies         []bool
 }
 
 func (item mediaRequest) ultra() bool { return item.Is4K != nil && *item.Is4K }
@@ -126,35 +128,50 @@ func (plan *presentation) seasons(kind string, available []season, items []media
 	}
 }
 
-func (plan *presentation) actions(viewer account, record *title, kind string) {
-	if record != nil && record.ID != nil && *record.ID > 0 && record.Status != 6 && viewer.managesRequests() {
-		for _, ultra := range []bool{false, true} {
-			status, external := record.Status, record.External
-			if ultra {
-				status, external = record.Status4K, record.External4K
-			}
-			if status != 7 && (external != nil || status >= 3 && status <= 5) {
-				plan.copies = append(plan.copies, ultra)
-			}
-		}
-		if len(plan.copies) == 0 || viewer.Permissions&2 != 0 {
-			plan.DeleteTitle = record.ID
-		}
-	}
-	if item := plan.Current; item != nil {
-		plan.Edit = item.editable(viewer, kind)
-		plan.DeleteRequest = plan.DeleteTitle == nil && item.removable(viewer)
-	}
+// Both reads and deletes use a fresh title and the caller's current permissions.
+type loadedTitle struct {
+	kind        string
+	viewer      account
+	detail      titleDetails
+	raw         json.RawMessage
+	servicePath string
+	services    func() []service
 }
 
-func (provider client) quality(
-	response http.ResponseWriter,
-	request *http.Request,
-	plan *presentation,
-	viewer account,
-	record *title,
-	kind string,
-) {
+func (loaded loadedTitle) deletion() (*int, []bool) {
+	record, viewer := loaded.detail.MediaInfo, loaded.viewer
+	var copies []bool
+	if record == nil || record.ID == nil || *record.ID <= 0 || record.Status == 6 || !viewer.managesRequests() {
+		return nil, nil
+	}
+	for _, ultra := range []bool{false, true} {
+		status, external := record.Status, record.External
+		if ultra {
+			status, external = record.Status4K, record.External4K
+		}
+		if status != 7 && (external != nil || status >= 3 && status <= 5) {
+			copies = append(copies, ultra)
+		}
+	}
+	if len(copies) > 0 && viewer.Permissions&2 == 0 {
+		return nil, nil
+	}
+	for _, ultra := range copies {
+		server := record.Service
+		if ultra {
+			server = record.Service4K
+		}
+		if server != nil && *server == 0 && !slices.ContainsFunc(loaded.services(), func(entry service) bool {
+			return entry.ID == 0 && entry.Is4K == ultra && entry.IsDefault
+		}) {
+			return nil, nil
+		}
+	}
+	return record.ID, copies
+}
+
+func (session *session) quality(ctx context.Context, plan *presentation, loaded loadedTitle) {
+	viewer := loaded.viewer
 	item := plan.Current
 	plan.DefaultLabel = "Service default"
 	plan.Quality = plan.DefaultLabel
@@ -172,51 +189,10 @@ func (provider client) quality(
 	}
 	needsProfiles := viewer.advanced() && (item == nil || plan.Edit)
 	needsLookup := needsProfiles || item != nil && item.ProfileID != nil
-	checkDefault := false
-	if plan.DeleteTitle != nil {
-		for _, ultra := range plan.copies {
-			server := record.Service
-			if ultra {
-				server = record.Service4K
-			}
-			if server != nil && *server == 0 {
-				checkDefault = true
-			}
-		}
-	}
-	if !needsLookup && !checkDefault {
-		return
-	}
-	path := "service/radarr"
-	if kind == "tv" {
-		path = "service/sonarr"
-	}
-	var services []service
-	if !provider.call(optionalResponse{response}, request, "GET", path, nil, &services) {
-		if checkDefault {
-			plan.DeleteTitle = nil
-		}
-		return
-	}
-	if checkDefault {
-		for _, ultra := range plan.copies {
-			server := record.Service
-			if ultra {
-				server = record.Service4K
-			}
-			if server != nil && *server == 0 &&
-				!slices.ContainsFunc(
-					services,
-					func(entry service) bool { return entry.ID == 0 && entry.Is4K == ultra && entry.IsDefault },
-				) {
-				plan.DeleteTitle = nil
-			}
-		}
-	}
 	if !needsLookup {
 		return
 	}
-	for _, entry := range services {
+	for _, entry := range loaded.services() {
 		if entry.Is4K != (item != nil && item.ultra()) {
 			continue
 		}
@@ -228,14 +204,7 @@ func (provider client) quality(
 			continue
 		}
 		var settings struct{ Profiles []profile }
-		if !provider.call(
-			optionalResponse{response},
-			request,
-			"GET",
-			path+"/"+strconv.Itoa(entry.ID),
-			nil,
-			&settings,
-		) {
+		if session.get(ctx, loaded.servicePath+"/"+strconv.Itoa(entry.ID), &settings) != nil {
 			return
 		}
 		for _, option := range settings.Profiles {
@@ -253,31 +222,56 @@ func (provider client) quality(
 	}
 }
 
-func (provider client) present(response http.ResponseWriter, request *http.Request) {
+func (session *session) loadTitle(request *http.Request) (loadedTitle, error) {
+	var loaded loadedTitle
+	ctx := request.Context()
 	kind := request.PathValue("kind")
 	path := upstream.NumericPath(request, "{id}")
 	if (kind != "tv" && kind != "movie") || path == "" {
-		response.WriteHeader(400)
+		return loaded, rejection{status: http.StatusBadRequest}
+	}
+	loaded.kind = kind
+	if err := session.get(ctx, "auth/me", &loaded.viewer); err != nil {
+		return loaded, err
+	}
+	if err := session.get(ctx, kind+"/"+path, &loaded.raw); err != nil {
+		return loaded, err
+	}
+	if json.Unmarshal(loaded.raw, &loaded.detail) != nil || strconv.Itoa(loaded.detail.ID) != path {
+		return loaded, errors.New("unexpected title")
+	}
+	servicePath := "service/radarr"
+	if kind == "tv" {
+		servicePath = "service/sonarr"
+	}
+	loaded.servicePath = servicePath
+	loaded.services = sync.OnceValue(func() []service {
+		var entries []service
+		if session.get(ctx, servicePath, &entries) != nil {
+			return nil
+		}
+		return entries
+	})
+	return loaded, nil
+}
+
+func (provider client) present(response http.ResponseWriter, request *http.Request) {
+	session := provider.session(response, request)
+	loaded, err := session.loadTitle(request)
+	if err != nil {
+		writeFailure(response, err)
 		return
 	}
-	var viewer account
-	if !provider.call(response, request, "GET", "auth/me", nil, &viewer) {
-		return
-	}
+	ctx := request.Context()
+	viewer, detail, kind := loaded.viewer, loaded.detail, loaded.kind
 	plan := presentation{
+		Details:     loaded.raw,
 		Requested:   []season{},
 		Remaining:   []season{},
 		EditSeasons: []int{},
 		Profiles:    []profile{},
 	}
-	if !provider.call(response, request, "GET", kind+"/"+path, nil, &plan.Details) {
-		return
-	}
-	var detail titleDetails
-	if json.Unmarshal(plan.Details, &detail) != nil || strconv.Itoa(detail.ID) != path {
-		response.WriteHeader(502)
-		return
-	}
+	plan.DeleteTitle, _ = loaded.deletion()
 	plan.Summary = detail.summary(kind)
 	record := detail.MediaInfo
 	selected, err := strconv.Atoi(request.URL.Query().Get("selected"))
@@ -299,7 +293,7 @@ func (provider client) present(response http.ResponseWriter, request *http.Reque
 	var items []mediaRequest
 	for _, id := range ids {
 		var item mediaRequest
-		if !provider.call(optionalResponse{response}, request, "GET", "request/"+strconv.Itoa(id), nil, &item) {
+		if session.get(ctx, "request/"+strconv.Itoa(id), &item) != nil {
 			continue
 		}
 		if item.ID != id || item.Media == nil || item.Media.TMDB == nil || *item.Media.TMDB != detail.ID {
@@ -336,30 +330,36 @@ func (provider client) present(response http.ResponseWriter, request *http.Reque
 		return
 	}
 	plan.seasons(kind, detail.Seasons, items, len(ids) > len(items))
-	plan.actions(viewer, record, kind)
-	provider.quality(response, request, &plan, viewer, record, kind)
-	if request.Method == "DELETE" {
-		if plan.DeleteTitle == nil || strconv.Itoa(*plan.DeleteTitle) != request.URL.Query().Get("record") {
-			response.WriteHeader(409)
-			return
-		}
-		route := "media/" + strconv.Itoa(*plan.DeleteTitle)
-		for _, ultra := range plan.copies {
-			if !provider.call(
-				response,
-				request,
-				"DELETE",
-				route+"/file?is4k="+strconv.FormatBool(ultra),
-				nil,
-				nil,
-			) {
-				return
-			}
-		}
-		if provider.call(response, request, "DELETE", route, nil, nil) {
-			response.WriteHeader(204)
-		}
+	if item := plan.Current; item != nil {
+		plan.Edit = item.editable(viewer, kind)
+		plan.DeleteRequest = plan.DeleteTitle == nil && item.removable(viewer)
+	}
+	session.quality(ctx, &plan, loaded)
+	send(response, plan)
+}
+
+func (provider client) deleteTitle(response http.ResponseWriter, request *http.Request) {
+	session := provider.session(response, request)
+	loaded, err := session.loadTitle(request)
+	if err != nil {
+		writeFailure(response, err)
 		return
 	}
-	send(response, plan)
+	id, copies := loaded.deletion()
+	if id == nil || strconv.Itoa(*id) != request.URL.Query().Get("record") {
+		response.WriteHeader(http.StatusConflict)
+		return
+	}
+	route := "media/" + strconv.Itoa(*id)
+	for _, ultra := range copies {
+		if err := session.call(request.Context(), "DELETE", route+"/file?is4k="+strconv.FormatBool(ultra), nil, nil); err != nil {
+			writeFailure(response, err)
+			return
+		}
+	}
+	if err := session.call(request.Context(), "DELETE", route, nil, nil); err != nil {
+		writeFailure(response, err)
+		return
+	}
+	response.WriteHeader(http.StatusNoContent)
 }

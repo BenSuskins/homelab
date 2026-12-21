@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
 )
 
 type queueItem struct {
@@ -31,8 +33,8 @@ type mediaRequest struct {
 		ID int `json:"id"`
 	} `json:"requestedBy,omitempty"`
 	Seasons         []season          `json:"seasons"`
-	Cover           *badge            `json:"badge"`
-	Badges          []badge           `json:"badges"`
+	Cover           *addon.Component  `json:"badge"`
+	Badges          []addon.Component `json:"badges"`
 	Subtitle        string            `json:"subtitle,omitempty"`
 	Media           *title            `json:"media,omitempty"`
 	Category        string            `json:"category"`
@@ -186,13 +188,13 @@ func progress(items []queueItem) *transfer {
 func (source *mediaRequest) decorate(availability int) {
 	approval, ok := requestBadges[source.Status]
 	if !ok {
-		approval = badge{"clock", "Request status unknown", "warning"}
+		approval = addon.Component{Symbol: "clock", Label: "Request status unknown", Tone: "warning"}
 	}
-	source.Badges = []badge{approval}
+	source.Badges = []addon.Component{approval}
 	if source.Transfer == nil || availability == 4 {
 		state, ok := availabilityBadges[availability]
 		if !ok {
-			state = badge{"clock", "Availability unknown", "secondary"}
+			state = addon.Component{Symbol: "clock", Label: "Availability unknown", Tone: "secondary"}
 		}
 		if availability == 2 {
 			state.Tone = "secondary"
@@ -205,7 +207,7 @@ func (source *mediaRequest) decorate(availability int) {
 		if symbol == "" {
 			symbol = "clock"
 		}
-		source.Cover = &badge{symbol, current.Stage, "progress"}
+		source.Cover = &addon.Component{Symbol: symbol, Label: current.Stage, Tone: "progress"}
 		if current.Stage == "Download failed" {
 			source.Cover.Tone = "negative"
 		}

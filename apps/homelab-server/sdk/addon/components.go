@@ -2,17 +2,18 @@ package addon
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 )
 
-// ListOperation gives a custom tab the same access checks as other operations.
-func (view View) ListOperation(id string, connection Connection, options map[string]any) Operation {
+// ComponentOperation gives a custom tab the same access checks as other operations.
+func (view View) ComponentOperation(id string, connection Connection, options map[string]any) Operation {
 	limit, _ := options["limit"].(int)
 	return Operation{
 		Pattern:  "GET /v1/views/" + id,
 		Audience: Members,
 		Handle: func(response http.ResponseWriter, request *http.Request) {
-			rows, err := view.List(request.Context(), connection.Origin, connection.Secret)
+			rows, err := view.Components(request.Context(), connection, maps.Clone(options))
 			if err != nil {
 				response.WriteHeader(http.StatusBadGateway)
 				return
@@ -21,7 +22,7 @@ func (view View) ListOperation(id string, connection Connection, options map[str
 				rows = rows[:limit]
 			}
 			if rows == nil {
-				rows = []Item{}
+				rows = []Component{}
 			}
 			response.Header().Set("Content-Type", "application/json")
 			json.NewEncoder(response).Encode(rows)

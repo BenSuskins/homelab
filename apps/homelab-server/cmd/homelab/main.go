@@ -35,16 +35,12 @@ func main() {
 }
 
 func loadConfig(path string) (gateway.Config, error) {
-	registry, err := addons.Builtins()
-	if err != nil {
-		return gateway.Config{}, err
-	}
 	if inline := os.Getenv("HOMELAB_CONFIG_YAML"); inline != "" {
-		return gateway.Load([]byte(inline), registry)
+		return gateway.Load([]byte(inline), addons.Builtins)
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return gateway.Config{}, err
 	}
-	return gateway.Load(data, registry)
+	return gateway.Load(data, addons.Builtins)
 }

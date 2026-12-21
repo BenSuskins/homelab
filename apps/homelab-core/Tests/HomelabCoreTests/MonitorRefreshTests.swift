@@ -5,12 +5,13 @@ import Testing
 @MainActor
 @Suite("Monitor refresh")
 struct MonitorRefreshTests {
+#if !os(iOS)
     @Test("the launch refresh loads every screen without opening its tab")
     func sessionRefreshLoadsEveryScreen() async {
         let endpoint = FakeMonitoring()
         await endpoint.gate.open()
         let session = Session(
-            configuration: .iOS,
+            configuration: .macOS,
             tokens: InMemoryTokenStore(token: "test-token"),
             cache: SnapshotCache(fileURL: URL.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).json")),
             healthMonitor: HealthMonitor(provider: endpoint),
@@ -24,6 +25,8 @@ struct MonitorRefreshTests {
         #expect(session.healthMonitor.snapshot.lastRefreshedAt != nil)
         #expect(session.logMonitor.snapshot.lastRefreshedAt != nil)
     }
+
+#endif
 
     @Test("a Health pull waits for the current refresh")
     func healthPullWaits() async {

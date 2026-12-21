@@ -85,7 +85,14 @@ func TestAddonContracts(test *testing.T) {
 		check(user, "POST", "plex/login", "", 200, "code=sample")
 		check(user, "GET", "plex/login/42", "", 200, `"token":"library"`)
 		check(user, "GET", "plex/arrivals", "", 200, "Arrival")
-		check(user, "GET", "seerr/auth/me", "", 200, `"canManageRequests":false`)
+		check(
+			user,
+			"GET",
+			"seerr/request?kind=all&status=all&offset=0&scope=mine",
+			"",
+			200,
+			`"canManageRequests":false`,
+		)
 		check(user, "POST", "seerr/request", `{"kind":"movie","id":42}`, 200, "pending")
 		check(user, "GET", "seerr/request?kind=all&status=all&offset=0&scope=mine", "", 200, "pending")
 		check(user, "GET", "seerr/request?kind=all&status=all&offset=0&scope=all", "", 403, "")
@@ -131,6 +138,22 @@ func TestAddonContracts(test *testing.T) {
 		}
 	}
 	exercise()
+
+	// Only Plex is swapped. Seerr must resolve watched titles through its sibling.
+	historyRead := false
+	library := http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		if request.URL.Query().Get("sort") == "lastViewedAt:desc" {
+			historyRead = true
+		}
+		providers["plex"].ServeHTTP(response, request)
+	})
+	if err := switches["plex"].Swap(addontest.InMemory{Service: library}); err != nil {
+		test.Fatal(err)
+	}
+	check(user, "GET", "seerr/picks", "", 200, "[]")
+	if !historyRead {
+		test.Fatal("Plex swap did not reach personal picks")
+	}
 
 	logs := switches["loki"]
 	if err := logs.Swap(addontest.InMemory{Service: http.NotFoundHandler()}); err != nil {

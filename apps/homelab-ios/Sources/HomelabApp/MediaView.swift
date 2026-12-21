@@ -1029,22 +1029,9 @@ private struct MediaPosterTile: View {
     }
 }
 
-private extension MediaBadge {
-    func tint(_ palette: Palette) -> Color {
-        switch tone {
-        case "accent": palette.accent
-        case "positive": palette.positive
-        case "negative": palette.negative
-        case "warning": palette.warning
-        case "progress": palette.inProgress
-        default: palette.textSecondary
-        }
-    }
-}
-
 private struct MediaCoverBadgeView: View {
     @Environment(\.palette) private var palette
-    let badge: MediaBadge
+    let badge: AddonComponent
 
     var body: some View {
         Color.clear
@@ -1411,7 +1398,7 @@ private struct RequestStatusRow: View {
 
     @ViewBuilder private var badges: some View {
         ForEach(Array((request.badges ?? []).enumerated()), id: \.offset) { _, badge in
-            Pill(text: badge.label, tint: badge.tint(palette))
+            ComponentPill(component: badge)
         }
     }
 }

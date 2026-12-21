@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
 )
@@ -142,37 +143,28 @@ func watched(item metadata, kind string) (Seed, bool) {
 	return Seed{}, false
 }
 
-func (client library) load(ctx context.Context, serverID string, history bool) (any, error) {
+func (client library) sections(ctx context.Context) ([]section, error) {
 	var sections struct{ MediaContainer struct{ Directory []section } }
 	if err := client.read(ctx, client.Origin+"/library/sections", &sections); err != nil {
 		return nil, err
 	}
+	return slices.DeleteFunc(
+		sections.MediaContainer.Directory,
+		func(source section) bool { return source.Type != "movie" && source.Type != "show" },
+	), nil
+}
+func (client library) arrivals(ctx context.Context) ([]metadata, error) {
+	sources, err := client.sections(ctx)
+	if err != nil {
+		return nil, err
+	}
 	arrivals := []metadata{}
-	seeds := []Seed{}
-	for _, source := range sections.MediaContainer.Directory {
-		if !slices.Contains([]string{"movie", "show"}, source.Type) {
-			continue
-		}
-		items, err := client.items(ctx, source, history)
+	for _, source := range sources {
+		items, err := client.items(ctx, source, false)
 		if err != nil {
 			return nil, err
 		}
-		if !history {
-			arrivals = append(arrivals, items...)
-			continue
-		}
-		for _, item := range items {
-			if recommendation, ok := watched(item, source.Type); ok {
-				seeds = append(seeds, recommendation)
-			}
-		}
-	}
-	if history {
-		sort.SliceStable(
-			seeds,
-			func(first, second int) bool { return seeds[first].viewed > seeds[second].viewed },
-		)
-		return seeds, nil
+		arrivals = append(arrivals, items...)
 	}
 	sort.Slice(arrivals, func(first, second int) bool {
 		left, right := arrivals[first], arrivals[second]
@@ -181,10 +173,10 @@ func (client library) load(ctx context.Context, serverID string, history bool) (
 		}
 		return left.AddedAt > right.AddedAt
 	})
-	return map[string]any{"server": serverID, "items": arrivals[:min(24, len(arrivals))]}, nil
+	return arrivals[:min(24, len(arrivals))], nil
 }
 
-func browse(connection addon.Connection, history bool) http.HandlerFunc {
+func arrivals(connection addon.Connection) http.HandlerFunc {
 	return func(response http.ResponseWriter, request *http.Request) {
 		client := library{connection, plexHeaders(request)}
 		ctx := request.Context()
@@ -197,37 +189,50 @@ func browse(connection addon.Connection, history bool) http.HandlerFunc {
 			response.WriteHeader(403)
 			return
 		}
-		result, err := client.load(ctx, serverID, history)
+		items, err := client.arrivals(ctx)
 		if err != nil {
 			response.WriteHeader(502)
 			return
 		}
 		response.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(response).Encode(result)
+		json.NewEncoder(response).Encode(map[string]any{"server": serverID, "items": items})
 	}
 }
 
-// History returns only the authenticated viewer's watched titles. A missing
-// library or an unavailable Plex server leaves request-based picks usable.
-func History(connection addon.Connection, request *http.Request) []Seed {
+// History follows the mounted Plex connection, including test transport swaps.
+// An installation without Plex still supports request-based recommendations.
+type History struct {
+	connection atomic.Pointer[addon.Connection]
+}
+
+func (history *History) Watched(request *http.Request) []Seed {
+	connection := history.connection.Load()
 	token := request.Header.Get("X-Homelab-Library")
-	if token == "" || connection.LookupOrigin == nil {
+	if token == "" || connection == nil {
 		return nil
 	}
-	origin := connection.LookupOrigin("plex")
-	if origin == "" {
-		return nil
-	}
-	client := library{addon.Connection{Origin: origin, Transport: connection.Transport}, plexHeaders(request)}
+	client := library{*connection, plexHeaders(request)}
 	ctx := request.Context()
 	identifier, err := client.connect(ctx)
 	if err != nil || client.authorize(ctx, identifier, token) != nil {
 		return nil
 	}
-	result, err := client.load(ctx, identifier, true)
+	sources, err := client.sections(ctx)
 	if err != nil {
 		return nil
 	}
-	history, _ := result.([]Seed)
-	return history
+	var seeds []Seed
+	for _, source := range sources {
+		items, err := client.items(ctx, source, true)
+		if err != nil {
+			return nil
+		}
+		for _, item := range items {
+			if seed, ok := watched(item, source.Type); ok {
+				seeds = append(seeds, seed)
+			}
+		}
+	}
+	sort.SliceStable(seeds, func(first, second int) bool { return seeds[first].viewed > seeds[second].viewed })
+	return seeds
 }

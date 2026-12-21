@@ -30,7 +30,7 @@ public final class AppState {
     public let canWrite: Bool
     public let repository: RepositoryReference
 
-    public let client: GitHubClient
+    public let client: any DeploymentService
     public let cache: SnapshotCache
     public let notifier: any FailureNotifying
     public let loginItem: any LoginItemControlling
@@ -45,7 +45,7 @@ public final class AppState {
     var historyRefreshedAt: Date?
 
     public init(
-        client: GitHubClient,
+        client: any DeploymentService,
         repository: RepositoryReference = .homelab,
         workflows: [DispatchableWorkflow] = DispatchableWorkflow.allCases,
         canWrite: Bool = true,

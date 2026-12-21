@@ -79,8 +79,7 @@ public struct DemoMediaTransport: ServerTransport {
              "seasonHeading":"Requested seasons","profiles":[],"quality":"","defaultLabel":"Service default",
              "requestLabel":"Request title","more":false,"edit":false,"deleteRequest":false,"summary":"Demo"}
             """
-        } else if path.hasSuffix("auth/me") { json = "{\"id\":1,\"canDeleteMediaFiles\":false,\"canManageRequests\":false,\"canRequestAdvanced\":false}" }
-        else if path.hasSuffix("request") { json = "{\"viewer\":{\"id\":1,\"canDeleteMediaFiles\":false,\"canManageRequests\":false,\"canRequestAdvanced\":false},\"summary\":\"1 processing\",\"homeSummary\":\"1 processing\",\"nextOffset\":1,\"hasMore\":false,\"results\":[{\"id\":1,\"status\":2,\"category\":\"processing\",\"media\":{\"tmdbId\":1,\"mediaType\":\"movie\",\"title\":\"Example film\",\"status\":3}}]}" }
+        } else if path.hasSuffix("request") { json = "{\"viewer\":{\"canManageRequests\":false},\"summary\":\"1 processing\",\"homeSummary\":\"1 processing\",\"nextOffset\":1,\"hasMore\":false,\"results\":[{\"id\":1,\"status\":2,\"category\":\"processing\",\"media\":{\"tmdbId\":1,\"mediaType\":\"movie\",\"title\":\"Example film\",\"status\":3}}]}" }
         else if path.hasSuffix("discover/movies") {
             json = #"{"results":[{"id":1,"title":"Example film","releaseDate":"2025-04-12"},{"id":2,"title":"Night Train","releaseDate":"2024-08-19"}]}"#
         } else if path.hasSuffix("discover/tv") {

@@ -3,16 +3,7 @@ package seerr
 import (
 	"net/http"
 	"strconv"
-
-	"github.com/BenSuskins/homelab/apps/homelab-server/addons/plex"
 )
-
-// Supplementary lookups may fail independently. Forward a rotated session
-// cookie but never write a partial HTTP response for a missing shelf.
-type optionalResponse struct{ http.ResponseWriter }
-
-func (optionalResponse) WriteHeader(int)                {}
-func (optionalResponse) Write(data []byte) (int, error) { return len(data), nil }
 
 type shelf struct {
 	ID     string `json:"id"`
@@ -87,15 +78,18 @@ func (ranking ranking) shelves() []shelf {
 	return rows
 }
 
-func (provider client) picks(response http.ResponseWriter, request *http.Request) {
+func (provider client) picks(response http.ResponseWriter, request *http.Request, history History) {
+	session := provider.session(response, request)
+	ctx := request.Context()
 	var viewer account
-	if !provider.call(response, request, "GET", "auth/me", nil, &viewer) {
+	if err := session.get(ctx, "auth/me", &viewer); err != nil {
+		writeFailure(response, err)
 		return
 	}
-	optional := optionalResponse{response}
+
 	ranking := ranking{excluded: map[identity]bool{}}
 	watched, requested := source{name: "watched"}, source{name: "requested"}
-	for _, item := range plex.History(provider.Connection, request) {
+	for _, item := range history(request) {
 		key := identity{item.Type, item.ID}
 		watched.seeds = append(watched.seeds, key)
 		ranking.excluded[key] = true
@@ -104,7 +98,7 @@ func (provider client) picks(response http.ResponseWriter, request *http.Request
 	path := "request?take=100&skip=0&filter=all&mediaType=all&sort=added&sortDirection=desc&requestedBy=" + strconv.Itoa(
 		viewer.ID,
 	)
-	if provider.call(optional, request, "GET", path, nil, &page) {
+	if session.get(ctx, path, &page) == nil {
 		for _, item := range page.Results {
 			if item.Media == nil || item.Media.TMDB == nil ||
 				item.RequestedBy != nil && item.RequestedBy.ID != viewer.ID {
@@ -141,7 +135,7 @@ func (provider client) picks(response http.ResponseWriter, request *http.Request
 				Title, Name string
 				Genres      []genre
 			}
-			if !provider.call(optional, request, "GET", route, nil, &detail) {
+			if session.get(ctx, route, &detail) != nil {
 				continue
 			}
 			for _, genre := range detail.Genres {
@@ -159,7 +153,7 @@ func (provider client) picks(response http.ResponseWriter, request *http.Request
 				continue
 			}
 			var suggestions catalogPage
-			if !provider.call(optional, request, "GET", route+"/recommendations?page=1", nil, &suggestions) ||
+			if session.get(ctx, route+"/recommendations?page=1", &suggestions) != nil ||
 				len(suggestions.Results) == 0 {
 				continue
 			}
@@ -180,14 +174,8 @@ func (provider client) picks(response http.ResponseWriter, request *http.Request
 			path, label = "tv", "TV"
 		}
 		var suggestions catalogPage
-		if provider.call(
-			optional,
-			request,
-			"GET",
-			"discover/"+path+"/genre/"+strconv.Itoa(id)+"?page=1",
-			nil,
-			&suggestions,
-		) {
+		route := "discover/" + path + "/genre/" + strconv.Itoa(id) + "?page=1"
+		if session.get(ctx, route, &suggestions) == nil {
 			ranking.add(kind, "More "+names[kind][id]+" · "+label, kind, suggestions.Results)
 		}
 	}

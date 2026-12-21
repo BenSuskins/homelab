@@ -111,8 +111,6 @@ struct RootView: View {
             LoadingScreen()
         case .signedOut(let message):
             SignInView(message: message)
-        case .awaitingAuthorisation(let grant):
-            DeviceCodeView(grant: grant)
         case .signedIn:
             if let state = session.appState {
                 SignedInView(state: state, isDemo: session.isDemo, manifest: session.backend?.manifest)
@@ -216,7 +214,7 @@ private struct SignedInView: View {
                 NavigationStack {
                     List {
                         ForEach(backend.manifest.layout.tabs[identifier] ?? [], id: \.view) { placement in
-                            AddonList(backend: backend, view: placement.view)
+                            AddonComponents(backend: backend, view: placement.view)
                         }
                     }
                     .navigationTitle(tab.title)
@@ -292,17 +290,22 @@ extension Session {
     }
 }
 
-private struct AddonList: View {
+private struct AddonComponents: View {
     let backend: Backend
     let view: String
-    @State private var rows: [Backend.ListItem] = []
+    @State private var rows: [AddonComponent] = []
     @State private var failed = false
 
     var body: some View {
         Section(view) {
             if failed { Button("Retry") { Task { await load() } } }
             ForEach(rows.indices, id: \.self) { index in
-                LabeledContent(rows[index].title, value: rows[index].detail)
+                let component = rows[index]
+                if let detail = component.detail {
+                    LabeledContent(component.label, value: detail)
+                } else {
+                    ComponentPill(component: component)
+                }
             }
         }
         .task { await load() }
@@ -310,7 +313,7 @@ private struct AddonList: View {
 
     private func load() async {
         do {
-            rows = try await backend.list(view)
+            rows = try await backend.components(view)
             failed = false
         } catch { failed = true }
     }

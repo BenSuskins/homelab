@@ -73,7 +73,7 @@ public struct SeerrSearchResult: Decodable, Identifiable, Sendable, Equatable {
     public let overview: String?
     public let posterPath: String?
     public let releaseDate: String?
-    public let badge: MediaBadge?
+    public let badge: AddonComponent?
     public var stableID: String { "\(mediaType.rawValue)-\(id)" }
 
     enum CodingKeys: String, CodingKey {
@@ -110,7 +110,7 @@ public struct SeerrSearchResult: Decodable, Identifiable, Sendable, Equatable {
         releaseDate = try container.decodeIfPresent(String.self, forKey: .releaseDate)
             ?? container.decodeIfPresent(String.self, forKey: .firstAirDate)
 
-        badge = try container.decodeIfPresent(MediaBadge.self, forKey: .badge)
+        badge = try container.decodeIfPresent(AddonComponent.self, forKey: .badge)
     }
 }
 
@@ -138,22 +138,16 @@ public struct SeerrMediaDetails: Decodable, Sendable, Equatable {
     public let overview: String?
     public let posterPath: String?
     public let releaseDate: String?
-    public let seasons: [SeerrSeason]?
-    public let mediaInfo: SeerrRequest.RequestMedia?
-    public let tvdbId: Int?
 
     public let backdropPath: String?
-    public let runtime: Int?
-    public let episodeRunTime: [Int]
     public let genres: [String]
     public let cast: [SeerrCastMember]
 
     enum CodingKeys: String, CodingKey {
-        case id, title, name, overview, posterPath, releaseDate, firstAirDate, seasons
-        case backdropPath, runtime, episodeRunTime, genres, credits, mediaInfo, externalIds
+        case id, title, name, overview, posterPath, releaseDate, firstAirDate
+        case backdropPath, genres, credits
     }
 
-    private struct ExternalIDs: Decodable { let tvdbId: Int? }
     private struct Genre: Decodable { let name: String }
     private struct Credits: Decodable { let cast: [SeerrCastMember]? }
 
@@ -166,12 +160,7 @@ public struct SeerrMediaDetails: Decodable, Sendable, Equatable {
         posterPath = try container.decodeIfPresent(String.self, forKey: .posterPath)
         releaseDate = try container.decodeIfPresent(String.self, forKey: .releaseDate)
             ?? container.decodeIfPresent(String.self, forKey: .firstAirDate)
-        seasons = try container.decodeIfPresent([SeerrSeason].self, forKey: .seasons)
-        mediaInfo = try container.decodeIfPresent(SeerrRequest.RequestMedia.self, forKey: .mediaInfo)
-        tvdbId = try container.decodeIfPresent(ExternalIDs.self, forKey: .externalIds)?.tvdbId
         backdropPath = try container.decodeIfPresent(String.self, forKey: .backdropPath)
-        runtime = try container.decodeIfPresent(Int.self, forKey: .runtime)
-        episodeRunTime = try container.decodeIfPresent([Int].self, forKey: .episodeRunTime) ?? []
         genres = try container.decodeIfPresent([Genre].self, forKey: .genres)?.map(\.name) ?? []
         cast = try container.decodeIfPresent(Credits.self, forKey: .credits)?.cast ?? []
     }
@@ -179,43 +168,25 @@ public struct SeerrMediaDetails: Decodable, Sendable, Equatable {
 
 public struct SeerrRequest: Decodable, Identifiable, Sendable, Equatable {
     public let id: Int
-    public let status: Int
     public let media: RequestMedia?
     public let type: SeerrMediaType?
     public let is4k: Bool?
     public let seasons: [SeerrSeason]?
     public let profileId: Int?
-    public let badge: MediaBadge?
-    public let badges: [MediaBadge]?
+    public let badge: AddonComponent?
+    public let badges: [AddonComponent]?
     public let subtitle: String?
     public let transfer: Transfer?
     let libraryReadings: [String: String]?
 
-    public let requestedBy: Owner?
-
-    public struct Owner: Decodable, Sendable, Equatable {
-        public let id: Int
-    }
-
     public struct RequestMedia: Decodable, Sendable, Equatable {
-        public let id: Int?
-        public let tvdbId: Int?
-        public let status4k: Int?
 
         public let tmdbId: Int?
         public let mediaType: SeerrMediaType?
-        public let status: Int?
-        public let requests: [RequestSummary]?
         public let title: String?
         public let name: String?
 
         public var displayTitle: String { title ?? name ?? "Media request" }
-    }
-
-    public struct RequestSummary: Decodable, Sendable, Equatable {
-        public let id: Int?
-        public let is4k: Bool?
-        public let status: Int?
     }
 
 }
@@ -264,10 +235,6 @@ public struct HomelabMedia: Sendable {
             let payload = try JSONDecoder().decode(SearchPayload.self, from: data)
             return payload.results
         } catch { throw .malformedResponse(String(describing: error)) }
-    }
-
-    public func popular(_ mediaType: SeerrMediaType) async throws(SeerrFailure) -> [SeerrSearchResult] {
-        try await popularPage(mediaType, page: 1).results
     }
 
     public func popularPage(_ mediaType: SeerrMediaType, page: Int) async throws(SeerrFailure) -> SeerrDiscoveryPage {
@@ -334,23 +301,11 @@ public struct HomelabMedia: Sendable {
         catch { throw .malformedResponse(String(describing: error)) }
     }
 
-    public func details(for result: SeerrSearchResult) async throws(SeerrFailure) -> SeerrMediaDetails {
-        try await details(for: result.mediaType, id: result.id)
-    }
-
     public func details(for mediaType: SeerrMediaType, id: Int) async throws(SeerrFailure) -> SeerrMediaDetails {
         guard mediaType == .movie || mediaType == .tv else { throw .malformedResponse("People do not have media details") }
         let data = try await get("\(mediaType.rawValue)/\(id)")
         do { return try JSONDecoder().decode(SeerrMediaDetails.self, from: data) }
         catch { throw .malformedResponse(String(describing: error)) }
-    }
-
-    public func viewer() async throws(SeerrFailure) -> Viewer {
-        try await decode("auth/me", as: Viewer.self)
-    }
-
-    public func requests() async throws(SeerrFailure) -> [SeerrRequest] {
-        try await requestPage().results
     }
 
     public func requestPage(
@@ -368,10 +323,6 @@ public struct HomelabMedia: Sendable {
         ]
         if let summaryLimit { query.append(URLQueryItem(name: "summaryLimit", value: String(summaryLimit))) }
         return try await decode("request", query: query, as: RequestPage.self)
-    }
-
-    public func request(id: Int) async throws(SeerrFailure) -> SeerrRequest {
-        try await decode("request/\(id)", as: SeerrRequest.self)
     }
 
     public func presentation(for result: SeerrSearchResult, selected: Int?) async throws(SeerrFailure) -> TitlePresentation {
@@ -542,10 +493,7 @@ public struct HomelabMedia: Sendable {
     }
 
     public struct Viewer: Decodable, Sendable {
-        public let id: Int
-        public let canDeleteMediaFiles: Bool
         public let canManageRequests: Bool
-        public let canRequestAdvanced: Bool
 
     }
 

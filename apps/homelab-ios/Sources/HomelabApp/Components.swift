@@ -506,3 +506,25 @@ struct BackendImage<Content: View, Placeholder: View>: View {
         }
     }
 }
+
+extension AddonComponent {
+    func tint(_ palette: Palette) -> Color {
+        switch tone {
+        case "accent": palette.accent
+        case "positive": palette.positive
+        case "negative": palette.negative
+        case "warning": palette.warning
+        case "progress": palette.inProgress
+        default: palette.textSecondary
+        }
+    }
+}
+
+struct ComponentPill: View {
+    @Environment(\.palette) private var palette
+    let component: AddonComponent
+
+    var body: some View {
+        Pill(text: component.label, tint: component.tint(palette))
+    }
+}

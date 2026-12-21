@@ -12,28 +12,26 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// List returns data for a native list on an addon-defined tab. Implementations
-// receive the configured origin and resolved secret only on the server.
-type Item struct {
-	Title  string `json:"title"`
-	Detail string `json:"detail"`
+// Component renders a label with a detail value, or a status badge when detail is absent.
+type Component struct {
+	Label  string `json:"label"`
+	Detail string `json:"detail,omitempty"`
+	Symbol string `json:"symbol"`
+	Tone   string `json:"tone"`
 }
-
-type List func(ctx context.Context, origin, token string) ([]Item, error)
 
 // View identifies a native presentation. A view may also supply a widget.
 type View struct {
-	Name, Tab string
-	List      List
-	Widget    bool
-	Options   Options
+	Name, Tab  string
+	Components func(ctx context.Context, connection Connection, options map[string]any) ([]Component, error)
+	Widget     bool
+	Options    Options
 }
 
 type Connection struct {
-	LookupOrigin func(string) string
-	Origin       string
-	Secret       string
-	Transport    http.RoundTripper
+	Origin    string
+	Secret    string
+	Transport http.RoundTripper
 }
 
 type Audience uint8
@@ -65,19 +63,27 @@ type Definition struct {
 	Configure func(yaml.Node) (Integration, error)
 }
 
-type Registry struct {
-	entries map[string]Definition
-	order   []string
-}
+// A registry builds an ordered set of definitions for one installation.
+type Registry func() []Definition
 
-func NewRegistry(definitions ...Definition) (Registry, error) {
-	var registry Registry
-	for _, definition := range definitions {
-		if err := registry.Register(definition); err != nil {
-			return Registry{}, err
+func (registry Registry) Definitions() ([]Definition, error) {
+	definitions := slices.Clone(registry())
+	seen := map[string]bool{}
+	for index, definition := range definitions {
+		if seen[definition.ID] || definition.ID == "" || len(definition.Views) == 0 {
+			return nil, fmt.Errorf("invalid or duplicate addon %q", definition.ID)
 		}
+		seen[definition.ID] = true
+		if definition.Configure == nil {
+			definition.Configure = Service(nil)
+		}
+		if err := validateViews(definition); err != nil {
+			return nil, err
+		}
+		definition.Views = cloneViews(definition.Views)
+		definitions[index] = definition
 	}
-	return registry, nil
+	return definitions, nil
 }
 
 func cloneViews(views []View) []View {
@@ -88,39 +94,19 @@ func cloneViews(views []View) []View {
 	return result
 }
 
-func (registry Registry) Order() []string { return slices.Clone(registry.order) }
-
-func (registry *Registry) Register(definition Definition) error {
-	if registry.entries == nil {
-		registry.entries = make(map[string]Definition)
-	}
-	if _, ok := registry.entries[definition.ID]; ok || definition.ID == "" || len(definition.Views) == 0 {
-		return fmt.Errorf("invalid or duplicate addon %q", definition.ID)
-	}
-	if definition.Configure == nil {
-		definition.Configure = Service(nil)
-	}
-	definition.Views = cloneViews(definition.Views)
+func validateViews(definition Definition) error {
 	seen := map[string]bool{}
 	for _, view := range definition.Views {
 		if view.Name == "" || seen[view.Name] || view.Tab == "" && !view.Widget {
 			return fmt.Errorf("invalid view on %q", definition.ID)
 		}
 		if !slices.Contains([]string{"", "home", "deployments", "health", "media"}, view.Tab) &&
-			view.List == nil {
-			return fmt.Errorf("custom tab %q requires a list provider", view.Tab)
+			view.Components == nil {
+			return fmt.Errorf("custom tab %q requires components", view.Tab)
 		}
 		seen[view.Name] = true
 	}
-	registry.entries[definition.ID] = definition
-	registry.order = append(registry.order, definition.ID)
 	return nil
-}
-
-func (registry Registry) Lookup(id string) (Definition, bool) {
-	definition, ok := registry.entries[id]
-	definition.Views = cloneViews(definition.Views)
-	return definition, ok
 }
 
 // Decode keeps unknown keys an error even when settings are decoded by a plugin.

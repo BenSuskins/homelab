@@ -7,27 +7,27 @@ import (
 	"unicode"
 
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/upstream"
+	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
 	"golang.org/x/text/unicode/norm"
 )
 
-type badge struct {
-	Symbol string `json:"symbol"`
-	Label  string `json:"label"`
-	Tone   string `json:"tone"`
+var availabilityBadges = map[int]addon.Component{
+	2: {Symbol: "clock", Label: "Queued", Tone: "accent"},
+	3: {Symbol: "arrow.down", Label: "Downloading", Tone: "accent"},
+	4: {Symbol: "circle.lefthalf.filled", Label: "Partly available", Tone: "accent"},
+	5: {Symbol: "checkmark", Label: "Available", Tone: "positive"},
+	6: {Symbol: "exclamationmark", Label: "Blocklisted", Tone: "negative"},
+	7: {Symbol: "exclamationmark", Label: "Deleted", Tone: "negative"},
+}
+var requestBadges = map[int]addon.Component{
+	1: {Symbol: "clock", Label: "Pending", Tone: "warning"},
+	2: {Symbol: "checkmark.circle", Label: "Approved", Tone: "positive"},
+	3: {Symbol: "exclamationmark", Label: "Declined", Tone: "negative"},
+	4: {Symbol: "exclamationmark", Label: "Failed", Tone: "negative"},
+	5: {Symbol: "checkmark", Label: "Completed", Tone: "positive"},
 }
 
-var availabilityBadges = map[int]badge{
-	2: {"clock", "Queued", "accent"}, 3: {"arrow.down", "Downloading", "accent"},
-	4: {"circle.lefthalf.filled", "Partly available", "accent"}, 5: {"checkmark", "Available", "positive"},
-	6: {"exclamationmark", "Blocklisted", "negative"}, 7: {"exclamationmark", "Deleted", "negative"},
-}
-var requestBadges = map[int]badge{
-	1: {"clock", "Pending", "warning"}, 2: {"checkmark.circle", "Approved", "positive"},
-	3: {"exclamationmark", "Declined", "negative"}, 4: {"exclamationmark", "Failed", "negative"},
-	5: {"checkmark", "Completed", "positive"},
-}
-
-func cover(availability, status int, requested bool) *badge {
+func cover(availability, status int, requested bool) *addon.Component {
 	value, ok := availabilityBadges[availability]
 	if !ok {
 		value, ok = requestBadges[status]
@@ -35,7 +35,7 @@ func cover(availability, status int, requested bool) *badge {
 			if !requested {
 				return nil
 			}
-			value = badge{"clock", "Requested", "warning"}
+			value = addon.Component{Symbol: "clock", Label: "Requested", Tone: "warning"}
 		}
 		if status == 2 {
 			value.Tone = "accent"
@@ -52,13 +52,13 @@ type identity struct {
 	ID   int
 }
 type card struct {
-	ID       int    `json:"id"`
-	Kind     string `json:"mediaType"`
-	Title    string `json:"title"`
-	Overview string `json:"overview,omitempty"`
-	Poster   string `json:"posterPath,omitempty"`
-	Release  string `json:"releaseDate,omitempty"`
-	Badge    *badge `json:"badge,omitempty"`
+	ID       int              `json:"id"`
+	Kind     string           `json:"mediaType"`
+	Title    string           `json:"title"`
+	Overview string           `json:"overview,omitempty"`
+	Poster   string           `json:"posterPath,omitempty"`
+	Release  string           `json:"releaseDate,omitempty"`
+	Badge    *addon.Component `json:"badge,omitempty"`
 }
 
 func (item card) key() identity { return identity{item.Kind, item.ID} }
@@ -117,6 +117,8 @@ func normalized(name string) string {
 }
 func (provider client) catalog(path string) http.HandlerFunc {
 	return func(response http.ResponseWriter, request *http.Request) {
+		session := provider.session(response, request)
+		ctx := request.Context()
 		route := upstream.NumericPath(request, path)
 		if route == "" {
 			response.WriteHeader(400)
@@ -138,7 +140,8 @@ func (provider client) catalog(path string) http.HandlerFunc {
 			query = url.Values{"query": {request.URL.Query().Get("title")}}
 		}
 		var page catalogPage
-		if !provider.call(response, request, "GET", route+"?"+query.Encode(), nil, &page) {
+		if err := session.get(ctx, route+"?"+query.Encode(), &page); err != nil {
+			writeFailure(response, err)
 			return
 		}
 		items := []card{}

@@ -38,12 +38,13 @@ struct BackendManifestTests {
     }
 
     private struct BackendTransport: GitHubTransport {
-        let usesBackend = true
 
         func send(_ request: GitHubRequest) async throws(GitHubFailure) -> Data {
             switch request {
             case .get("runs/update.yml?limit=1"):
                 return Data(#"[{"identifier":3,"status":"running","url":"https://example.org","finishedAt":null}]"#.utf8)
+            case .get("pulls/7"):
+                return Data(#"{"body":"A change","base":{"ref":"main"}}"#.utf8)
             case .get("pulls"):
                 return Data(#"[{"number":7,"title":"Update","authorLogin":"alex","isDraft":false,"readiness":"mergeable","createdAt":"2026-01-01T00:00:00Z","url":"https://example.org"}]"#.utf8)
             case .post("dispatch/update.yml"), .post("cancel/3"), .put("merge/7"):
@@ -55,9 +56,11 @@ struct BackendManifestTests {
     }
 
     @Test func backendSuppliesDeploymentSummariesAndOwnsWritePayloads() async throws {
-        let client = GitHubClient(transport: BackendTransport())
+        let client = HomelabDeploymentService(transport: BackendTransport())
         let run = try await client.latestRun(for: .update)
         let pulls = try await client.openPullRequests()
+        let description = try await client.pullRequestDescription(number: 7)
+        #expect(description.body == "A change")
         #expect(run?.status == .running)
         #expect(pulls.first?.canMerge == true)
         try await client.dispatch(.update)

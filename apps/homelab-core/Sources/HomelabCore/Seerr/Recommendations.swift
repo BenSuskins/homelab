@@ -7,12 +7,6 @@ public struct RecommendationShelf: Decodable, Sendable, Identifiable {
     public let titles: [SeerrSearchResult]
 }
 
-public struct MediaBadge: Decodable, Sendable, Equatable {
-    public let symbol: String
-    public let label: String
-    public let tone: String
-}
-
 public struct TitlePresentation: Decodable, Sendable {
     public let details: SeerrMediaDetails
     public let current: SeerrRequest?

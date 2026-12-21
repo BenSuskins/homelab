@@ -12,19 +12,13 @@ import (
 
 func (server *server) protectedRoutes() http.Handler {
 	mux := http.NewServeMux()
-	placements := server.config.Layout.placements()
-	origins := make(map[string]string, len(server.config.Addons))
-	for _, instance := range server.config.Addons {
-		origins[instance.ID] = instance.URL
-	}
 	for _, instance := range server.config.Addons {
 		connection := addon.Connection{
-			LookupOrigin: func(id string) string { return origins[id] },
-			Origin:       instance.URL,
-			Secret:       instance.Token,
-			Transport:    upstream.Transport,
+			Origin:    instance.URL,
+			Secret:    instance.Token,
+			Transport: upstream.Transport,
 		}
-		for _, operation := range instance.operations(connection, placements) {
+		for _, operation := range instance.integration.Operations(connection) {
 			mux.HandleFunc(operation.Pattern, server.authorize(operation.Audience, operation.Handle))
 		}
 	}
@@ -40,22 +34,23 @@ func (server *server) protectedRoutes() http.Handler {
 	return mux
 }
 
-func (instance Instance) operations(
-	connection addon.Connection,
+func (instance Instance) withComponents(
 	placements map[string]Placement,
-) []addon.Operation {
-	var operations []addon.Operation
-	if instance.integration.Operations != nil {
-		operations = instance.integration.Operations(connection)
-	}
-	for _, view := range instance.definition.Views {
-		id := instance.ID + "." + view.Name
-		placement, visible := placements[id]
-		if visible && view.List != nil {
-			operations = append(operations, view.ListOperation(id, connection, placement.Options))
+) func(addon.Connection) []addon.Operation {
+	return func(connection addon.Connection) []addon.Operation {
+		var operations []addon.Operation
+		if instance.integration.Operations != nil {
+			operations = instance.integration.Operations(connection)
 		}
+		for _, view := range instance.definition.Views {
+			id := instance.ID + "." + view.Name
+			placement, visible := placements[id]
+			if visible && view.Components != nil {
+				operations = append(operations, view.ComponentOperation(id, connection, placement.Options))
+			}
+		}
+		return operations
 	}
-	return operations
 }
 
 func (server *server) manifest(response http.ResponseWriter, _ *http.Request, principal session.Principal) {
