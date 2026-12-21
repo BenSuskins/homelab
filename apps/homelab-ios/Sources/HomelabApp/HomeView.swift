@@ -110,7 +110,7 @@ struct HomeView: View {
                 ) { navigation.openHealth() }
                 summaryTile(
                     "Services", value: health.snapshot.serviceCountLabel,
-                    detail: stale ? "Last known" : health.snapshot.services.isEmpty ? "Unavailable" : (health.snapshot.downCount == 0 ? "All up" : "\(health.snapshot.downCount) need attention"),
+                    detail: serviceDetail(stale: stale),
                     symbol: "square.stack.3d.up", tint: palette.inProgress
                 ) { navigation.openHealth() }
             }
@@ -127,6 +127,13 @@ struct HomeView: View {
                 ) { navigation.openDeployments() }
             }
         }
+    }
+
+    private func serviceDetail(stale: Bool) -> String {
+        if stale { return "Last known" }
+        if health.snapshot.services.isEmpty { return "Unavailable" }
+        let downCount = health.snapshot.downCount
+        return downCount == 0 ? "All up" : "\(downCount) need attention"
     }
 
     private func overview(_ status: LabOverview, freshness: ReadingFreshness) -> some View {

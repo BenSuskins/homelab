@@ -32,7 +32,9 @@ public enum MetricKind: String, CaseIterable, Sendable, Identifiable, Codable {
     /// The ladder from `docs/grafana-dashboard-style.md`: nothing is coloured
     /// until it deserves to be.
     public func severity(for value: Double) -> MetricSeverity {
-        value >= criticalThreshold ? .critical : (value >= warningThreshold ? .warning : .nominal)
+        if value >= criticalThreshold { return .critical }
+        if value >= warningThreshold { return .warning }
+        return .nominal
     }
 
     private var warningThreshold: Double {
