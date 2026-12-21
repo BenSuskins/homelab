@@ -37,6 +37,7 @@
     etc_hosts: "{{ authelia_etc_hosts }}"
     ports:
       - "{{ inventory_hostname }}:8793:8080"
+      - "{{ inventory_hostname }}:8794:9090"
     volumes:
       - "{{ base_dir }}/homelab-server/config:/config:ro"
       - "{{ base_dir }}/homelab-server/sessions:/sessions"
@@ -64,6 +65,8 @@
       proxied: true
       healthcheck: true
       healthcheck_path: /v1/bootstrap
+      metrics: true
+      metrics_port: 8794
 
 - name: HOMELAB - Append to docker_services
   ansible.builtin.set_fact:

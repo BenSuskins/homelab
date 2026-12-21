@@ -6,6 +6,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"slices"
@@ -14,8 +15,28 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/BenSuskins/homelab/apps/homelab-server/internal/observability"
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
 )
+
+// Provider error text may contain URLs or credentials; log only this safe classification.
+type libraryFailure struct {
+	category string
+	status   int
+}
+
+func (failure libraryFailure) Error() string { return failure.category }
+func logFailure(ctx context.Context, stage string, err error) {
+	var failure libraryFailure
+	category, status := "other", 0
+	if errors.As(err, &failure) {
+		category, status = failure.category, failure.status
+	}
+	if category == "cancelled" {
+		return
+	}
+	slog.ErrorContext(ctx, "plex library operation failed", "stage", stage, "category", category, "upstream_status", status)
+}
 
 type library struct {
 	addon.Connection
@@ -25,22 +46,27 @@ type library struct {
 func (client library) read(ctx context.Context, endpoint string, target any) error {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return err
+		return libraryFailure{category: "invalid_request"}
 	}
 	request.Header = client.headers.Clone()
 	result, err := client.Transport.RoundTrip(request)
 	if err != nil {
-		return err
+		return libraryFailure{category: observability.Category(err)}
 	}
 	defer result.Body.Close()
 	if result.StatusCode != http.StatusOK {
-		return errors.New("library unavailable")
+		return libraryFailure{category: "http_error", status: result.StatusCode}
 	}
 	body := io.LimitReader(result.Body, 8<<20)
 	if strings.Contains(result.Header.Get("Content-Type"), "xml") {
-		return xml.NewDecoder(body).Decode(target)
+		err = xml.NewDecoder(body).Decode(target)
+	} else {
+		err = json.NewDecoder(body).Decode(target)
 	}
-	return json.NewDecoder(body).Decode(target)
+	if err != nil {
+		return libraryFailure{category: "decode"}
+	}
+	return nil
 }
 
 // Match the configured library before using a server-specific credential.
@@ -59,7 +85,7 @@ func (client library) connect(ctx context.Context) (string, error) {
 		identifier = identity.MediaContainer.MachineIdentifier
 	}
 	if identifier == "" {
-		return "", errors.New("missing library identity")
+		return "", libraryFailure{category: "missing_identity"}
 	}
 	return identifier, nil
 }
@@ -76,7 +102,7 @@ func (client library) authorize(ctx context.Context, identifier, token string) e
 			return nil
 		}
 	}
-	return errors.New("library not shared with this account")
+	return libraryFailure{category: "not_shared"}
 }
 
 type section struct{ Key, Type string }
@@ -104,7 +130,7 @@ type Seed struct {
 func (client library) items(ctx context.Context, source section, history bool) ([]metadata, error) {
 	key, err := strconv.ParseUint(source.Key, 10, 64)
 	if err != nil {
-		return nil, err
+		return nil, libraryFailure{category: "invalid_section"}
 	}
 	query := url.Values{"type": {"1"}, "sort": {"addedAt:desc"}}
 	client.headers.Set("X-Plex-Container-Start", "0")
@@ -182,15 +208,18 @@ func arrivals(connection addon.Connection) http.HandlerFunc {
 		ctx := request.Context()
 		serverID, err := client.connect(ctx)
 		if err != nil {
+			logFailure(ctx, "identity", err)
 			response.WriteHeader(502)
 			return
 		}
 		if err := client.authorize(ctx, serverID, request.Header.Get("X-Homelab-Library")); err != nil {
+			logFailure(ctx, "authorize", err)
 			response.WriteHeader(403)
 			return
 		}
 		items, err := client.arrivals(ctx)
 		if err != nil {
+			logFailure(ctx, "arrivals", err)
 			response.WriteHeader(502)
 			return
 		}
@@ -214,17 +243,24 @@ func (history *History) Watched(request *http.Request) []Seed {
 	client := library{*connection, plexHeaders(request)}
 	ctx := request.Context()
 	identifier, err := client.connect(ctx)
-	if err != nil || client.authorize(ctx, identifier, token) != nil {
+	if err != nil {
+		logFailure(ctx, "history_identity", err)
+		return nil
+	}
+	if err := client.authorize(ctx, identifier, token); err != nil {
+		logFailure(ctx, "history_authorize", err)
 		return nil
 	}
 	sources, err := client.sections(ctx)
 	if err != nil {
+		logFailure(ctx, "history_sections", err)
 		return nil
 	}
 	var seeds []Seed
 	for _, source := range sources {
 		items, err := client.items(ctx, source, true)
 		if err != nil {
+			logFailure(ctx, "history_items", err)
 			return nil
 		}
 		for _, item := range items {

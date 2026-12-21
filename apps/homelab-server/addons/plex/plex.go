@@ -51,10 +51,12 @@ func artwork(connection addon.Connection) addon.Operation {
 			client := library{connection, headers}
 			identifier, err := client.connect(request.Context())
 			if err != nil {
+				logFailure(request.Context(), "artwork_identity", err)
 				response.WriteHeader(502)
 				return
 			}
 			if err := client.authorize(request.Context(), identifier, request.Header.Get("X-Homelab-Library")); err != nil {
+				logFailure(request.Context(), "artwork_authorize", err)
 				response.WriteHeader(403)
 				return
 			}

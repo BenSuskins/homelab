@@ -13,5 +13,5 @@ COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 COPY --from=build /homelab /homelab
 COPY --from=build --chown=65532:65532 /sessions /sessions
 USER 65532:65532
-EXPOSE 8080
+EXPOSE 8080 9090
 ENTRYPOINT ["/homelab"]
