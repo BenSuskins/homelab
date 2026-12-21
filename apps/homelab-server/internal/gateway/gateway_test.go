@@ -292,17 +292,27 @@ func TestServerBuildsQueriesAndSummaries(test *testing.T) {
 	}
 }
 
-func TestExplicitMemberAccess(test *testing.T) {
-	_, data := fixture(test)
-	example := strings.Replace(string(data), "user: household", "allow_authenticated: true", 1)
-	config, err := loadFixtureConfig([]byte(example))
-	if err != nil || config.Groups.Role(nil) != access.User ||
-		config.Groups.Role([]string{"operators"}) != access.Admin {
-		test.Fatal("invalid authenticated access", err)
+func TestRequiredGroups(test *testing.T) {
+	gateway, data := fixture(test)
+	for _, invalid := range []string{
+		"", `user: "*"`, "user: operators",
+		"allow_authenticated: true",
+		"user: household\n    allow_authenticated: true",
+	} {
+		config := strings.Replace(string(data), "user: household", invalid, 1)
+		if _, err := loadFixtureConfig([]byte(config)); err == nil {
+			test.Errorf("accepted invalid group configuration %q", invalid)
+		}
 	}
-	for _, invalid := range []string{`user: "*"`, "allow_authenticated: false", "allow_authenticated: true\n    user: household"} {
-		if _, err := loadFixtureConfig([]byte(strings.Replace(example, "allow_authenticated: true", invalid, 1))); err == nil {
-			test.Errorf("permitted %s", invalid)
+	handler := gateway.routes()
+	app, widget, err := gateway.sessions.Start(session.Identity{Groups: []string{"unrelated"}}, "")
+	if err != nil {
+		test.Fatal(err)
+	}
+	for _, token := range []string{app, widget} {
+		response := request(handler, "GET", "/v1/manifest", token, "")
+		if response.Code != http.StatusUnauthorized {
+			test.Errorf("unexpected status for account outside both groups: %d", response.Code)
 		}
 	}
 }

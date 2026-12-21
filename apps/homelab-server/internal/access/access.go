@@ -15,26 +15,23 @@ const (
 )
 
 type Groups struct {
-	AllowAuthenticated bool   `yaml:"allow_authenticated"`
-	User               string `yaml:"user"`
-	Admin              string `yaml:"admin"`
+	User  string `yaml:"user"`
+	Admin string `yaml:"admin"`
 }
 
 func (policy Groups) Role(groups []string) Role {
 	if policy.Admin != "" && slices.Contains(groups, policy.Admin) {
 		return Admin
 	}
-	if policy.AllowAuthenticated || (policy.User != "" && slices.Contains(groups, policy.User)) {
+	if policy.User != "" && slices.Contains(groups, policy.User) {
 		return User
 	}
 	return Denied
 }
 
 func (groups Groups) Valid() bool {
-	if groups.Admin == "" || groups.Admin == "*" || groups.User == "*" || groups.Admin == groups.User {
-		return false
-	}
-	return groups.AllowAuthenticated != (groups.User != "")
+	return groups.User != "" && groups.User != "*" &&
+		groups.Admin != "" && groups.Admin != "*" && groups.User != groups.Admin
 }
 
 func (role Role) Permits(audience addon.Audience, widget bool) bool {

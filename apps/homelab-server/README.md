@@ -10,8 +10,7 @@ clients. The repository's MIT license applies.
 
 1. Copy `config.example.yml` to `config.yml`. Set `server.url` to the public
    HTTPS origin with no trailing slash or path. Set `auth.issuer` to the
-   Authelia HTTPS origin. Set an admin group and either a member group
-   or `allow_authenticated: true`.
+   Authelia HTTPS origin. Set distinct user and admin group names.
 2. In Authelia register a confidential OIDC client matching `auth.client_id`
    with the authorization code grant, response type `code`, S256 PKCE,
    scopes `openid profile groups offline_access` and refresh token grants, and the exact redirect URI
@@ -57,20 +56,19 @@ Members of either configured group can use monitoring, media and downloads.
 permits them. Only admins can dispatch or cancel workflows and squash merge
 pull requests. Other users cannot sign in. Placement controls visibility only.
 
-To grant all authenticated Authelia accounts normal access, replace
-`user: household` with `allow_authenticated: true`. Use exactly one of these
-settings. For example, the Homelab deployment uses
+Group names must match Authelia exactly. Membership in both groups grants
+admin access. The Homelab deployment uses the following settings.
 
 ```yaml
 auth:
   issuer: https://auth.example.org
   client_id: homelab
   groups:
-    allow_authenticated: true
+    user: suskins_users
     admin: suskins_admin
 ```
 
-The admin group must still match exactly. The app and its read-only widget
+The app and its read-only widget
 share a rotating OIDC refresh grant. The first request after an hour
 refreshes the grant and reloads group membership. Temporary provider failures
 block access until revalidation succeeds. Revocation, refresh expiry or a

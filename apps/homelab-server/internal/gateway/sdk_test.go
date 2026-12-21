@@ -38,7 +38,7 @@ server: {name: Lab, url: https://lab.example.org}
 auth:
   issuer: https://auth.example.org
   client_id: homelab
-  groups: {allow_authenticated: true, admin: operators}
+  groups: {user: household, admin: operators}
 addons:
   network: {enabled: true, url: http://network}
 layout:
@@ -64,7 +64,10 @@ layout:
 	}
 	gateway := server{config: settings}
 	gateway.sessions = session.New(new(sessionfile.Store), nil, gateway.config.Groups, nil)
-	key, _, _ := gateway.sessions.Start(session.Identity{}, "")
+	key, _, err := gateway.sessions.Start(session.Identity{Groups: []string{"household"}}, "")
+	if err != nil {
+		test.Fatal(err)
+	}
 	response := request(gateway.routes(), "GET", "/v1/views/network.devices", key, "")
 	if response.Body.String() != `[{"label":"Router","detail":"Online","symbol":"","tone":""}]`+"\n" {
 		test.Fatal(response.Code, response.Body.String())
