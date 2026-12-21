@@ -22,6 +22,11 @@ func requestRoutes(connection addon.Connection) []addon.Operation {
 		{Pattern: "GET /v1/addons/seerr/request/{id}", Audience: addon.Members, Handle: provider.detail},
 		{Pattern: "POST /v1/addons/seerr/request", Audience: addon.Members, Handle: provider.create},
 		{Pattern: "PUT /v1/addons/seerr/request/{id}", Audience: addon.Members, Handle: provider.edit},
+		{
+			Pattern:  "DELETE /v1/addons/seerr/request/{id}",
+			Audience: addon.Members,
+			Handle:   provider.removeRequest,
+		},
 	}
 }
 
@@ -72,7 +77,7 @@ func (provider client) call(
 		io.Copy(response, io.LimitReader(result.Body, 1<<16))
 		return false
 	}
-	if result.StatusCode < 200 || result.StatusCode >= 300 ||
+	if result.StatusCode < 200 || result.StatusCode >= 300 || target != nil &&
 		json.NewDecoder(io.LimitReader(result.Body, 16<<20)).Decode(target) != nil {
 		response.WriteHeader(http.StatusBadGateway)
 		return false
@@ -104,7 +109,7 @@ func (user account) capabilities() map[string]any {
 	return map[string]any{
 		"id": user.ID, "canDeleteMediaFiles": user.Permissions&2 != 0,
 		"canManageRequests":  user.managesRequests(),
-		"canRequestAdvanced": user.managesRequests() || user.Permissions&8192 != 0,
+		"canRequestAdvanced": user.advanced(),
 	}
 }
 
@@ -169,9 +174,14 @@ func (provider client) page(response http.ResponseWriter, request *http.Request)
 		if len(rows) == 0 && more {
 			continue
 		}
+		recent := rows
+		if limit, err := strconv.Atoi(input.Get("summaryLimit")); err == nil && limit > 0 && limit < len(rows) {
+			recent = rows[:limit]
+		}
 		send(
 			response,
 			map[string]any{
+				"summary": summarize(rows), "homeSummary": summarize(recent),
 				"viewer":     user.capabilities(),
 				"results":    rows,
 				"nextOffset": offset,
@@ -244,14 +254,43 @@ func (provider client) edit(response http.ResponseWriter, request *http.Request)
 		response.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	var current map[string]json.RawMessage
+	var current struct {
+		mediaRequest
+		RootFolder        json.RawMessage
+		LanguageProfileID json.RawMessage
+		Tags              json.RawMessage
+	}
 	if !provider.call(response, request, "GET", path, nil, &current) {
 		return
 	}
+	if current.Status != 1 {
+		response.WriteHeader(http.StatusConflict)
+		return
+	}
+	var viewer account
+	if !provider.call(response, request, "GET", "auth/me", nil, &viewer) {
+		return
+	}
+	kind := current.Type
+	if current.Media != nil && current.Media.Type != "" {
+		kind = current.Media.Type
+	}
+	if !current.editable(viewer, kind) {
+		response.WriteHeader(http.StatusForbidden)
+		return
+	}
+	if !viewer.advanced() {
+		input.Profile = current.ProfileID
+	}
 	body := map[string]any{"profileId": input.Profile}
-	for _, key := range []string{"serverId", "rootFolder", "languageProfileId", "tags"} {
-		if value, ok := current[key]; ok && string(value) != "null" {
-			body[key] = value
+	if current.ServerID != nil {
+		body["serverId"] = *current.ServerID
+	}
+	for name, value := range map[string]json.RawMessage{
+		"rootFolder": current.RootFolder, "languageProfileId": current.LanguageProfileID, "tags": current.Tags,
+	} {
+		if len(value) > 0 && string(value) != "null" {
+			body[name] = value
 		}
 	}
 	if input.Seasons != nil {
@@ -261,5 +300,26 @@ func (provider client) edit(response http.ResponseWriter, request *http.Request)
 	if provider.call(response, request, "PUT", path, body, &updated) {
 		updated.prepare()
 		send(response, updated)
+	}
+}
+
+func (provider client) removeRequest(response http.ResponseWriter, request *http.Request) {
+	path := upstream.NumericPath(request, "request/{id}")
+	if path == "" {
+		response.WriteHeader(400)
+		return
+	}
+	var viewer account
+	var item mediaRequest
+	if !provider.call(response, request, "GET", "auth/me", nil, &viewer) ||
+		!provider.call(response, request, "GET", path, nil, &item) {
+		return
+	}
+	if !item.removable(viewer) {
+		response.WriteHeader(http.StatusForbidden)
+		return
+	}
+	if provider.call(response, request, "DELETE", path, nil, nil) {
+		response.WriteHeader(http.StatusNoContent)
 	}
 }

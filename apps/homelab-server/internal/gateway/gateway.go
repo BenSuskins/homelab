@@ -20,6 +20,14 @@ func (server *server) protectedRoutes() http.Handler {
 			continue
 		}
 		connection := addon.Connection{
+			LookupOrigin: func(id string) string {
+				for _, enabled := range server.config.Addons {
+					if enabled.ID == id {
+						return enabled.URL
+					}
+				}
+				return ""
+			},
 			Origin:    instance.URL,
 			Secret:    instance.Token,
 			Transport: upstream.Transport,

@@ -3,6 +3,7 @@ package seerr
 import (
 	"math"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -13,6 +14,7 @@ type queueItem struct {
 }
 
 type transfer struct {
+	Label     string   `json:"label"`
 	Stage     string   `json:"stage"`
 	Fraction  *float64 `json:"fraction,omitempty"`
 	Remaining string   `json:"remaining,omitempty"`
@@ -28,11 +30,10 @@ type mediaRequest struct {
 	RequestedBy *struct {
 		ID int `json:"id"`
 	} `json:"requestedBy,omitempty"`
-	Seasons []struct {
-		SeasonNumber int    `json:"seasonNumber"`
-		Name         string `json:"name,omitempty"`
-		EpisodeCount *int   `json:"episodeCount,omitempty"`
-	} `json:"seasons,omitempty"`
+	Seasons         []season          `json:"seasons"`
+	Cover           *badge            `json:"badge"`
+	Badges          []badge           `json:"badges"`
+	Subtitle        string            `json:"subtitle,omitempty"`
 	Media           *title            `json:"media,omitempty"`
 	Category        string            `json:"category"`
 	Transfer        *transfer         `json:"transfer,omitempty"`
@@ -114,13 +115,14 @@ func (source *mediaRequest) prepare() string {
 	source.LibraryReadings = readings
 	source.Category = category
 	source.Transfer = current
+	source.decorate(availability)
 	return category
 }
 
 func (source mediaRequest) selected(queue []queueItem) []queueItem {
 	seasons := map[int]bool{}
 	for _, season := range source.Seasons {
-		seasons[season.SeasonNumber] = true
+		seasons[season.Number] = true
 	}
 	seen := map[string]bool{}
 	var selected []queueItem
@@ -179,4 +181,44 @@ func progress(items []queueItem) *transfer {
 		result.Remaining = items[0].TimeLeft
 	}
 	return result
+}
+
+func (source *mediaRequest) decorate(availability int) {
+	approval, ok := requestBadges[source.Status]
+	if !ok {
+		approval = badge{"clock", "Request status unknown", "warning"}
+	}
+	source.Badges = []badge{approval}
+	if source.Transfer == nil || availability == 4 {
+		state, ok := availabilityBadges[availability]
+		if !ok {
+			state = badge{"clock", "Availability unknown", "secondary"}
+		}
+		if availability == 2 {
+			state.Tone = "secondary"
+		}
+		source.Badges = append(source.Badges, state)
+	}
+	source.Cover = cover(availability, source.Status, true)
+	if current := source.Transfer; current != nil {
+		symbol := map[string]string{"Download failed": "exclamationmark", "Downloaded": "arrow.down.to.line", "Paused": "pause.fill", "Downloading": "arrow.down"}[current.Stage]
+		if symbol == "" {
+			symbol = "clock"
+		}
+		source.Cover = &badge{symbol, current.Stage, "progress"}
+		if current.Stage == "Download failed" {
+			source.Cover.Tone = "negative"
+		}
+		current.Label = current.Stage
+		if current.Fraction != nil {
+			current.Label += " · " + strconv.Itoa(int(*current.Fraction*100)) + "%"
+		}
+		if current.Remaining != "" {
+			current.Label += " · " + current.Remaining + " left"
+		}
+		source.Subtitle = current.Label
+		if source.ultra() {
+			source.Subtitle = "4K · " + source.Subtitle
+		}
+	}
 }

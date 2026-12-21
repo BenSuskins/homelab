@@ -94,7 +94,7 @@ type metadata struct {
 	Count            int                   `json:"viewCount,omitempty"`
 	Leaves           int                   `json:"viewedLeafCount,omitempty"`
 }
-type seed struct {
+type Seed struct {
 	Type   string `json:"type"`
 	ID     int    `json:"id"`
 	viewed int64
@@ -125,9 +125,9 @@ func (client library) items(ctx context.Context, source section, history bool) (
 	return result.MediaContainer.Metadata, err
 }
 
-func watched(item metadata, kind string) (seed, bool) {
+func watched(item metadata, kind string) (Seed, bool) {
 	if item.Count <= 0 && item.Leaves <= 0 {
-		return seed{}, false
+		return Seed{}, false
 	}
 	for _, guid := range item.Guids {
 		value, found := strings.CutPrefix(guid.ID, "tmdb://")
@@ -136,10 +136,10 @@ func watched(item metadata, kind string) (seed, bool) {
 			if kind == "show" {
 				kind = "tv"
 			}
-			return seed{kind, identifier, item.Viewed}, true
+			return Seed{kind, identifier, item.Viewed}, true
 		}
 	}
-	return seed{}, false
+	return Seed{}, false
 }
 
 func (client library) load(ctx context.Context, serverID string, history bool) (any, error) {
@@ -148,7 +148,7 @@ func (client library) load(ctx context.Context, serverID string, history bool) (
 		return nil, err
 	}
 	arrivals := []metadata{}
-	seeds := []seed{}
+	seeds := []Seed{}
 	for _, source := range sections.MediaContainer.Directory {
 		if !slices.Contains([]string{"movie", "show"}, source.Type) {
 			continue
@@ -205,4 +205,29 @@ func browse(connection addon.Connection, history bool) http.HandlerFunc {
 		response.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(response).Encode(result)
 	}
+}
+
+// History returns only the authenticated viewer's watched titles. A missing
+// library or an unavailable Plex server leaves request-based picks usable.
+func History(connection addon.Connection, request *http.Request) []Seed {
+	token := request.Header.Get("X-Homelab-Library")
+	if token == "" || connection.LookupOrigin == nil {
+		return nil
+	}
+	origin := connection.LookupOrigin("plex")
+	if origin == "" {
+		return nil
+	}
+	client := library{addon.Connection{Origin: origin, Transport: connection.Transport}, plexHeaders(request)}
+	ctx := request.Context()
+	identifier, err := client.connect(ctx)
+	if err != nil || client.authorize(ctx, identifier, token) != nil {
+		return nil
+	}
+	result, err := client.load(ctx, identifier, true)
+	if err != nil {
+		return nil
+	}
+	history, _ := result.([]Seed)
+	return history
 }

@@ -9,6 +9,7 @@ public struct BackendManifest: Codable, Equatable, Sendable {
         public let repository: String?
         public let branch: String?
         public let workflows: [String]?
+        public let discovery: [MediaRow]?
     }
     public let addons: [Addon]
     public struct Placement: Codable, Equatable, Sendable {

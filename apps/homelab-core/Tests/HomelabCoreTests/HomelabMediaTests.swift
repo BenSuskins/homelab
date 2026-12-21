@@ -8,7 +8,7 @@ struct HomelabMediaTests {
     func loginAndAuthenticatedSearch() async throws {
         let transport = FakeServerTransport(responses: [
             .init(statusCode: 200, headers: ["X-Homelab-Media": "s%3Aprivate-session.signature"], data: Data("{}".utf8)),
-            .init(statusCode: 200, headers: [:], data: Data(#"{"results":[{"id":42,"mediaType":"movie","title":"Arrival","releaseDate":"2016-11-11","overview":"A linguist meets visitors.","mediaInfo":{"status":5,"requests":[]}}]}"#.utf8)),
+            .init(statusCode: 200, headers: [:], data: Data(#"{"results":[{"id":42,"mediaType":"movie","title":"Arrival","releaseDate":"2016-11-11","overview":"A linguist meets visitors.","badge":{"tone":"positive","label":"Available","symbol":"checkmark"}}]}"#.utf8)),
         ])
         let tokens = InMemoryTokenStore()
         let client = HomelabMedia(transport: transport, tokens: tokens)
@@ -18,7 +18,7 @@ struct HomelabMediaTests {
 
         #expect(await tokens.token() == "s%3Aprivate-session.signature")
         #expect(results.map(\.title) == ["Arrival"])
-        #expect(results.first?.mediaStatus == 5)
+        #expect(results.first?.badge?.label == "Available")
         let requests = await transport.requests
         #expect(requests.count == 2)
         #expect(requests[0].url?.path == "/auth/plex")
@@ -31,7 +31,7 @@ struct HomelabMediaTests {
     @Test("discovers popular movies and TV and uses the endpoint's type when the result omits it")
     func discoversPopularTitles() async throws {
         let transport = FakeServerTransport(responses: [
-            .init(statusCode: 200, headers: [:], data: Data(#"{"totalPages":4,"results":[{"id":41,"title":"Arrival","posterPath":"/arrival.jpg","mediaInfo":{"requests":[{"status":2}]}}]}"#.utf8)),
+            .init(statusCode: 200, headers: [:], data: Data(#"{"totalPages":4,"results":[{"id":41,"title":"Arrival","posterPath":"/arrival.jpg","badge":{"tone":"accent","label":"Approved","symbol":"clock"}}]}"#.utf8)),
             .init(statusCode: 200, headers: [:], data: Data(#"{"results":[{"id":42,"name":"Severance","firstAirDate":"2022-02-18"}]}"#.utf8)),
         ])
         let client = HomelabMedia(
@@ -46,7 +46,7 @@ struct HomelabMediaTests {
         #expect(moviePage.totalPages == 4)
         #expect(movies.first?.mediaType == .movie)
         #expect(movies.first?.posterPath == "/arrival.jpg")
-        #expect(movies.first?.hasRequest == true)
+        #expect(movies.first?.badge?.label == "Approved")
         #expect(shows.first?.mediaType == .tv)
         #expect(shows.first?.title == "Severance")
         #expect(shows.first?.releaseDate == "2022-02-18")
@@ -230,10 +230,10 @@ struct HomelabMediaTests {
         #expect(request.media?.requests?.first?.status == 2)
     }
 
-    @Test("ignores people in Seerr's mixed search results")
-    func ignoresPeopleInSearchResults() async throws {
+    @Test("reads server search results")
+    func readsSearchResults() async throws {
         let transport = FakeServerTransport(responses: [
-            .init(statusCode: 200, headers: [:], data: Data(#"{"results":[{"id":8,"mediaType":"person","name":"Actor Name"},{"id":9,"mediaType":"tv","name":"The Bear"}]}"#.utf8)),
+            .init(statusCode: 200, headers: [:], data: Data(#"{"results":[{"id":9,"mediaType":"tv","name":"The Bear"}]}"#.utf8)),
         ])
         let client = HomelabMedia(
             transport: transport,
@@ -275,21 +275,6 @@ struct HomelabMediaTests {
         let requests = await transport.requests
         #expect(requests.first?.url?.path == "/auth/logout")
         #expect(requests.first?.value(forHTTPHeaderField: "X-Homelab-Media") == "session")
-    }
-}
-
-@Suite("Seerr media availability")
-struct SeerrAvailabilityTests {
-    @Test("labels every known availability state")
-    func labelsKnownStates() {
-        #expect(SeerrMediaAvailability.label(for: 2) == "Queued")
-        #expect(SeerrMediaAvailability.label(for: 3) == "Downloading")
-        #expect(SeerrMediaAvailability.label(for: 4) == "Partly available")
-        #expect(SeerrMediaAvailability.label(for: 5) == "Available")
-        #expect(SeerrMediaAvailability.label(for: 6) == "Blocklisted")
-        #expect(SeerrMediaAvailability.label(for: 7) == "Deleted")
-        #expect(SeerrMediaAvailability.label(for: nil) == "Availability unknown")
-        #expect(SeerrMediaAvailability.label(for: 99) == "Availability unknown")
     }
 }
 
@@ -369,36 +354,13 @@ struct SeerrManagementTests {
         #expect(body["seasons"] as? [Int] == [1, 2])
     }
 
-    @Test("uses distinct endpoints for request, record and file removal")
-    func removalEndpoints() async throws {
-        let transport = FakeServerTransport(responses: Array(repeating: .init(statusCode: 204, headers: [:], data: Data()), count: 4))
+    @Test func deletesTitleThroughOneServerOperation() async throws {
+        let transport = FakeServerTransport(responses: [.init(statusCode: 204, headers: [:], data: Data())])
         let client = HomelabMedia(transport: transport, tokens: InMemoryTokenStore(token: "session"))
-        try await client.deleteRequest(id: 9)
-        try await client.clearMediaRecord(id: 12)
-        try await client.removeMediaFiles(id: 13, is4k: true)
-        try await client.removeMediaFiles(id: 14, is4k: false)
+        try await client.deleteMedia(SeerrSearchResult(id: 8, mediaType: .tv, title: "Show"), record: 13)
         let sent = await transport.requests
-        #expect(sent.map(\.httpMethod) == Array(repeating: "DELETE", count: 4))
-        #expect(sent.compactMap { $0.url?.path } == [
-            "/request/9", "/media/12", "/media/13/file", "/media/14/file",
-        ])
-        #expect(sent[2].url?.query == "is4k=true")
-        #expect(sent[3].url?.query == "is4k=false")
-    }
-
-    @Test("deletes linked media files before its Seerr record and requests")
-    func deleteMedia() async throws {
-        let transport = FakeServerTransport(responses: Array(repeating: .init(statusCode: 204, headers: [:], data: Data()), count: 3))
-        let client = HomelabMedia(transport: transport, tokens: InMemoryTokenStore(token: "session"))
-
-        try await client.deleteMedia(id: 13, fileCopies: [false, true])
-
-        let sent = await transport.requests
-        #expect(sent.map { $0.url?.path } == [
-            "/media/13/file", "/media/13/file", "/media/13",
-        ])
-        #expect(sent[0].url?.query == "is4k=false")
-        #expect(sent[1].url?.query == "is4k=true")
+        #expect(sent.map(\.httpMethod) == ["DELETE"])
+        #expect(sent.first?.url?.relativeString == "/presentation/tv/8?record=13")
     }
 
     @Test("exposes Seerr admin permission for media file removal")

@@ -44,11 +44,6 @@ extension HomelabMedia {
         }
     }
 
-    func watched(using token: String) async throws -> [RecommendationSeed] {
-        let data = try await fetch("/watched", token: token)
-        return try JSONDecoder().decode([RecommendationSeed].self, from: data)
-    }
-
     public func artwork(for arrival: PlexArrival) async throws -> Data? {
         guard let path = arrival.item.grandparentThumb ?? arrival.item.thumb,
               path.hasPrefix("/library/metadata/") else { return nil }

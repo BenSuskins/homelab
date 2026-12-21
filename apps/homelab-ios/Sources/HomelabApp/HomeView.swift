@@ -281,7 +281,7 @@ struct HomeView: View {
         guard media.isSignedIn else { return "Sign in to search and request media" }
         guard let requests = media.requestSummaryRequests else { return "Open Media to view requests" }
         guard !requests.isEmpty else { return "Search Seerr to find something to watch" }
-        return SeerrRequest.summary(Array(requests.prefix(session.options("seerr.my_requests")?.limit ?? requests.count)))
+        return media.homeSummary ?? ""
     }
 
     @ViewBuilder private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {

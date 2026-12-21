@@ -176,9 +176,25 @@ navigation, placements and public addon settings. GitHub produces native
 run and PR summaries. Plex selects the configured library and builds arrivals
 and watch history. Prometheus and Loki generate queries from metric IDs and
 filters. The server builds dashboards, streams log entries, calculates
-transfer progress and applies queue commands. Swift renders the responses
-and still maps media discovery and detail fields into native views. GitHub
-recovery uses the device's own grant.
+transfer progress and applies queue commands. GitHub recovery uses the device's own grant.
+
+### Media responses
+
+The Seerr addon publishes its discovery row order and headings in the
+manifest. Under `/v1/addons/seerr`, `GET /picks` returns ranked shelves
+ready to render. It uses up to three seeds per source from recent Plex
+history and the viewer's 100 most recent requests. The server removes
+duplicates, watched titles, requests and titles already in either quality.
+It reserves up to eight less widely reviewed titles for Hidden gems when
+at least three qualify. Without Plex, personal requests still supply picks.
+
+`GET /match` matches library titles by type and normalized name.
+`GET /presentation/{kind}/{id}` returns title details, selected request,
+available seasons, profile choices and management actions. The optional
+`selected` parameter identifies a specific request. The server rechecks
+access on writes. Deleting a title requires its current record ID and
+removes linked files before clearing the record. Upgrade the server and
+refresh the app manifest before using this version of the iOS client.
 
 ### Testing addons
 

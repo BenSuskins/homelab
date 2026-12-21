@@ -29,9 +29,10 @@ type View struct {
 }
 
 type Connection struct {
-	Origin    string
-	Secret    string
-	Transport http.RoundTripper
+	LookupOrigin func(string) string
+	Origin       string
+	Secret       string
+	Transport    http.RoundTripper
 }
 
 type Audience uint8

@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 
+	"go.yaml.in/yaml/v3"
+
 	"github.com/BenSuskins/homelab/apps/homelab-server/addons/plex"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/upstream"
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
@@ -22,7 +24,11 @@ func Definition() addon.Definition {
 			{Name: "discovery", Tab: "media", Options: "limit"},
 			{Name: "requests", Tab: "media"},
 		},
-		Configure: addon.Service(operations),
+		Configure: func(node yaml.Node) (addon.Integration, error) {
+			integration, err := addon.Service(operations)(node)
+			integration.Public = map[string]any{"discovery": discovery}
+			return integration, err
+		},
 	}
 }
 
@@ -36,21 +42,40 @@ func operations(connection addon.Connection) []addon.Operation {
 			Handle:   poster(connection),
 		},
 	)
-	for _, pattern := range []string{
-		"GET search", "GET discover/trending", "GET discover/genreslider/movie", "GET discover/genreslider/tv",
-		"GET discover/movies", "GET discover/tv", "GET discover/movies/upcoming", "GET discover/tv/upcoming",
-		"GET discover/movies/genre/{id}", "GET discover/tv/genre/{id}",
-		"GET movie/{id}", "GET tv/{id}", "GET movie/{id}/recommendations", "GET tv/{id}/recommendations", "GET tv/{id}/season/{season}",
-		"GET service/sonarr", "GET service/radarr", "GET service/sonarr/{id}", "GET service/radarr/{id}",
-		"POST auth/plex", "POST auth/logout", "DELETE request/{id}", "DELETE media/{id}", "DELETE media/{id}/file",
-	} {
-		method, path, _ := strings.Cut(pattern, " ")
-		publicPath := strings.Replace(path, "service/radarr", "service/movie", 1)
-		publicPath = strings.Replace(publicPath, "service/sonarr", "service/tv", 1)
+	provider := client{connection}
+	for _, path := range []string{"search", "match", "discover/trending", "discover/movies", "discover/tv", "discover/movies/upcoming", "discover/tv/upcoming", "discover/movies/genre/{id}", "discover/tv/genre/{id}"} {
 		routes = append(
 			routes,
 			addon.Operation{
-				Pattern:  method + " /v1/addons/seerr/" + publicPath,
+				Pattern:  "GET /v1/addons/seerr/" + path,
+				Audience: addon.Members,
+				Handle:   provider.catalog(path),
+			},
+		)
+	}
+	routes = append(
+		routes,
+		addon.Operation{Pattern: "GET /v1/addons/seerr/picks", Audience: addon.Members, Handle: provider.picks},
+		addon.Operation{
+			Pattern:  "GET /v1/addons/seerr/presentation/{kind}/{id}",
+			Audience: addon.Members,
+			Handle:   provider.present,
+		},
+		addon.Operation{
+			Pattern:  "DELETE /v1/addons/seerr/presentation/{kind}/{id}",
+			Audience: addon.Members,
+			Handle:   provider.present,
+		},
+	)
+	for _, pattern := range []string{
+		"GET discover/genreslider/movie", "GET discover/genreslider/tv", "GET movie/{id}", "GET tv/{id}",
+		"POST auth/plex", "POST auth/logout",
+	} {
+		method, path, _ := strings.Cut(pattern, " ")
+		routes = append(
+			routes,
+			addon.Operation{
+				Pattern:  method + " /v1/addons/seerr/" + path,
 				Audience: addon.Members,
 				Handle:   endpoint(connection, path),
 			},
