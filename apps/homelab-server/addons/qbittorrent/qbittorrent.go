@@ -71,10 +71,12 @@ func (provider client) call(ctx context.Context, path string, fields url.Values)
 }
 
 type command struct {
-	Action string `json:"action"`
-	ID     string `json:"id"`
-	Turtle *bool  `json:"turtle"`
-	KiB    *int   `json:"kib"`
+	Action    string `json:"action"`
+	Direction string `json:"direction"`
+	All       bool   `json:"all"`
+	ID        string `json:"id"`
+	Turtle    *bool  `json:"turtle"`
+	KiB       *int   `json:"kib"`
 }
 
 func (provider client) command(response http.ResponseWriter, request *http.Request) {
@@ -99,17 +101,20 @@ func (provider client) command(response http.ResponseWriter, request *http.Reque
 }
 
 func (provider client) execute(ctx context.Context, input command) error {
-	switch input.Action {
-	case "setMode", "download", "upload":
-		if input.ID != "" || input.Turtle == nil {
+	if input.Action == "setMode" || input.Action == "setLimit" {
+		if input.ID != "" || input.All || input.Turtle == nil {
 			return errInput
 		}
 		return provider.setLimit(ctx, input)
-	case "pauseAll", "resumeAll":
-		if input.ID != "" {
+	}
+	if input.Turtle != nil || input.KiB != nil || input.Direction != "" {
+		return errInput
+	}
+	if input.All {
+		if input.ID != "" || (input.Action != "pause" && input.Action != "resume") {
 			return errInput
 		}
-		return provider.changeQueue(ctx, strings.TrimSuffix(input.Action, "All"), "all")
+		return provider.changeQueue(ctx, input.Action, "all")
 	}
 	if len(input.ID) != 40 && len(input.ID) != 64 {
 		return errInput

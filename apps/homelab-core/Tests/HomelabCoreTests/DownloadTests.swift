@@ -30,6 +30,12 @@ struct DownloadTests {
         await #expect(throws: HomelabDownloads.Failure.modeChanged) {
             try await downloads.setLimit(.download, kib: 100, turtle: false)
         }
-        #expect(await transport.requests.count == 1)
+        let sent = await transport.requests
+        #expect(sent.count == 1)
+        let body = try #require(sent.first?.httpBody)
+        let fields = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        #expect(fields["action"] as? String == "setLimit")
+        #expect(fields["direction"] as? String == "download")
+        #expect(fields["turtle"] as? Bool == false)
     }
 }

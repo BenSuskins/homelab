@@ -2,53 +2,63 @@ package gateway
 
 import (
 	"context"
-	"go.yaml.in/yaml/v3"
+	"strings"
 	"testing"
 
-	"github.com/BenSuskins/homelab/apps/homelab-server/internal/access"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/session"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/sessionfile"
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
 )
 
 func TestCustomTab(test *testing.T) {
-	var registry addon.Registry
+	test.Setenv("AUTHELIA_CLIENT_SECRET", "test-secret")
 	def := addon.Definition{
 		ID: "network",
 		Views: []addon.View{
 			{
-				Name:    "devices",
-				Tab:     "networking",
-				Options: "limit",
+				Name: "devices",
+				Tab:  "networking",
+				Options: addon.Options{"limit": addon.Limit, "zone": func(raw any) (any, bool) {
+					value, ok := raw.(string)
+					return strings.ToUpper(value), ok && value == "home"
+				}},
 				List: func(ctx context.Context, origin, token string) ([]addon.Item, error) {
 					return []addon.Item{{Title: "Router", Detail: "Online"}, {Title: "Switch"}}, nil
 				},
 			},
 		},
 	}
-	if err := registry.Register(def); err != nil {
+	registry, err := addon.NewRegistry(def)
+	if err != nil {
 		test.Fatal(err)
 	}
 	def.Views[0].Tab = "broken"
-	var settings map[string]yaml.Node
-	if err := yaml.Unmarshal([]byte("network: {enabled: true, url: http://network}"), &settings); err != nil {
-		test.Fatal(err)
-	}
-	instances, err := loadAddons(settings, registry)
+	delete(def.Views[0].Options, "zone")
+	const config = `version: 1
+server: {name: Lab, url: https://lab.example.org}
+auth:
+  issuer: https://auth.example.org
+  client_id: homelab
+  groups: {allow_authenticated: true, admin: operators}
+addons:
+  network: {enabled: true, url: http://network}
+layout:
+  tabs:
+    networking:
+      - view: network.devices
+        options: {limit: 1, zone: home}
+`
+	settings, err := Load([]byte(config), registry)
 	if err != nil {
 		test.Fatal(err)
 	}
-	layout, err := resolveLayout(
-		instances,
-		map[string][]Placement{"networking": {{View: "network.devices", Options: map[string]any{"limit": 1}}}},
-		nil,
-	)
-	if err != nil {
-		test.Fatal(err)
+	if settings.Layout.Tabs["networking"][0].Options["zone"] != "HOME" {
+		test.Fatal("custom option was not normalized")
 	}
-	gateway := server{
-		config: Config{Groups: access.Groups{AllowAuthenticated: true}, Addons: instances, Layout: layout},
+	if _, err := Load([]byte(strings.Replace(config, "zone: home", "zone: invalid", 1)), registry); err == nil {
+		test.Fatal("accepted invalid addon option")
 	}
+	gateway := server{config: settings}
 	gateway.sessions = session.New(new(sessionfile.Store), nil, gateway.config.Groups, nil)
 	key, _, _ := gateway.sessions.Start(session.Identity{}, "")
 	response := request(gateway.routes(), "GET", "/v1/views/network.devices", key, "")

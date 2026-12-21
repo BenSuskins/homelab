@@ -5,7 +5,6 @@ package upstream
 import (
 	"io"
 	"net/http"
-	"net/http/httputil"
 	"net/url"
 	"strconv"
 	"strings"
@@ -19,7 +18,6 @@ type Request struct {
 	Query        url.Values
 	Headers      http.Header
 	Body         string
-	WebSocket    bool
 	Response     func(*http.Response, http.Header)
 }
 
@@ -50,6 +48,8 @@ func Params(request *http.Request, names ...string) url.Values {
 	return result
 }
 
+// Send is for operations that stream the provider's response body as-is.
+// Build a fresh request so app credentials and caller headers stay local.
 func (outbound Request) Send(response http.ResponseWriter, request *http.Request, transport http.RoundTripper) {
 	destination, err := url.Parse(outbound.Origin)
 	if err != nil || outbound.Path == "" {
@@ -58,49 +58,34 @@ func (outbound Request) Send(response http.ResponseWriter, request *http.Request
 	}
 	destination.Path = outbound.Path
 	destination.RawQuery = outbound.Query.Encode()
-	proxy := httputil.ReverseProxy{
-		Transport: transport,
-		Rewrite: func(proxy *httputil.ProxyRequest) {
-			target := proxy.Out
-			target.URL = destination
-			target.Host = destination.Host
-			target.Header = make(http.Header)
-			target.Header.Set("Accept", "application/json")
-			for name, values := range outbound.Headers {
-				target.Header[name] = values
-			}
-			target.Trailer = nil
-			target.TransferEncoding = nil
-			target.Body = http.NoBody
-			target.ContentLength = int64(len(outbound.Body))
-			if outbound.Body != "" {
-				target.Body = io.NopCloser(strings.NewReader(outbound.Body))
-			}
-			if outbound.WebSocket {
-				for _, name := range []string{"Upgrade", "Connection", "Sec-Websocket-Key", "Sec-Websocket-Version"} {
-					target.Header[name] = request.Header.Values(name)
-				}
-			}
-		},
-		ModifyResponse: outbound.sanitize,
-		ErrorHandler:   func(writer http.ResponseWriter, _ *http.Request, _ error) { writer.WriteHeader(http.StatusBadGateway) },
+	target, err := http.NewRequestWithContext(
+		request.Context(),
+		request.Method,
+		destination.String(),
+		strings.NewReader(outbound.Body),
+	)
+	if err != nil {
+		response.WriteHeader(http.StatusBadRequest)
+		return
 	}
-	proxy.ServeHTTP(response, request)
-}
-
-func (outbound Request) sanitize(result *http.Response) error {
-	if outbound.WebSocket && result.StatusCode == http.StatusSwitchingProtocols {
-		return nil
+	target.Header.Set("Accept", "application/json")
+	for name, values := range outbound.Headers {
+		target.Header[name] = values
 	}
-	clean := make(http.Header)
-	clean.Set("Content-Type", result.Header.Get("Content-Type"))
+	result, err := transport.RoundTrip(target)
+	if err != nil {
+		response.WriteHeader(http.StatusBadGateway)
+		return
+	}
+	defer result.Body.Close()
+	if result.StatusCode < 200 || result.StatusCode >= 300 && result.StatusCode < 400 {
+		response.WriteHeader(http.StatusBadGateway)
+		return
+	}
+	response.Header().Set("Content-Type", result.Header.Get("Content-Type"))
 	if outbound.Response != nil {
-		outbound.Response(result, clean)
+		outbound.Response(result, response.Header())
 	}
-	result.Header = clean
-	result.Trailer = nil
-	if result.StatusCode >= 300 && result.StatusCode < 400 {
-		result.StatusCode = http.StatusBadGateway
-	}
-	return nil
+	response.WriteHeader(result.StatusCode)
+	io.Copy(response, result.Body)
 }

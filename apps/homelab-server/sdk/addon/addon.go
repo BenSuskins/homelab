@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 
@@ -25,7 +26,7 @@ type View struct {
 	Name, Tab string
 	List      List
 	Widget    bool
-	Options   string // Space-separated supported option names
+	Options   Options
 }
 
 type Connection struct {
@@ -69,6 +70,24 @@ type Registry struct {
 	order   []string
 }
 
+func NewRegistry(definitions ...Definition) (Registry, error) {
+	var registry Registry
+	for _, definition := range definitions {
+		if err := registry.Register(definition); err != nil {
+			return Registry{}, err
+		}
+	}
+	return registry, nil
+}
+
+func cloneViews(views []View) []View {
+	result := slices.Clone(views)
+	for index := range result {
+		result[index].Options = maps.Clone(result[index].Options)
+	}
+	return result
+}
+
 func (registry Registry) Order() []string { return slices.Clone(registry.order) }
 
 func (registry *Registry) Register(definition Definition) error {
@@ -81,7 +100,7 @@ func (registry *Registry) Register(definition Definition) error {
 	if definition.Configure == nil {
 		definition.Configure = Service(nil)
 	}
-	definition.Views = slices.Clone(definition.Views)
+	definition.Views = cloneViews(definition.Views)
 	seen := map[string]bool{}
 	for _, view := range definition.Views {
 		if view.Name == "" || seen[view.Name] || view.Tab == "" && !view.Widget {
@@ -100,7 +119,7 @@ func (registry *Registry) Register(definition Definition) error {
 
 func (registry Registry) Lookup(id string) (Definition, bool) {
 	definition, ok := registry.entries[id]
-	definition.Views = slices.Clone(definition.Views)
+	definition.Views = cloneViews(definition.Views)
 	return definition, ok
 }
 

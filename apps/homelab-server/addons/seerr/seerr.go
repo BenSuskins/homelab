@@ -20,8 +20,12 @@ func Definition() addon.Definition {
 	return addon.Definition{
 		ID: "seerr",
 		Views: []addon.View{
-			{Name: "my_requests", Tab: "home", Options: "limit hide_when_empty"},
-			{Name: "discovery", Tab: "media", Options: "limit"},
+			{
+				Name:    "my_requests",
+				Tab:     "home",
+				Options: addon.Options{"limit": addon.Limit, "hide_when_empty": addon.Boolean},
+			},
+			{Name: "discovery", Tab: "media", Options: addon.Options{"limit": addon.Limit}},
 			{Name: "requests", Tab: "media"},
 		},
 		Configure: func(node yaml.Node) (addon.Integration, error) {

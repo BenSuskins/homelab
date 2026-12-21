@@ -8,7 +8,6 @@ import (
 	"os"
 	"strings"
 
-	"github.com/BenSuskins/homelab/apps/homelab-server/addons"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/access"
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
 	"go.yaml.in/yaml/v3"
@@ -61,7 +60,7 @@ func validOrigin(raw string, local bool) bool {
 	return origin.Scheme == "https" || local && origin.Scheme == "http"
 }
 
-func Load(data []byte) (Config, error) {
+func Load(data []byte, registry addon.Registry) (Config, error) {
 	var file fileConfig
 	var config Config
 	decoder := yaml.NewDecoder(strings.NewReader(string(data)))
@@ -84,7 +83,7 @@ func Load(data []byte) (Config, error) {
 			"configure HTTPS server.url and auth.issuer, client_id and valid access groups",
 		)
 	}
-	instances, err := loadAddons(file.Addons, addons.Registry())
+	instances, err := loadAddons(file.Addons, registry)
 	if err != nil {
 		return Config{}, err
 	}

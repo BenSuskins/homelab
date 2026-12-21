@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/BenSuskins/homelab/apps/homelab-server/internal/access"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/session"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/upstream"
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
@@ -14,25 +13,18 @@ import (
 func (server *server) protectedRoutes() http.Handler {
 	mux := http.NewServeMux()
 	placements := server.config.Layout.placements()
+	origins := make(map[string]string, len(server.config.Addons))
 	for _, instance := range server.config.Addons {
-		server.registerLists(mux, instance, placements)
-		if instance.integration.Operations == nil {
-			continue
-		}
+		origins[instance.ID] = instance.URL
+	}
+	for _, instance := range server.config.Addons {
 		connection := addon.Connection{
-			LookupOrigin: func(id string) string {
-				for _, enabled := range server.config.Addons {
-					if enabled.ID == id {
-						return enabled.URL
-					}
-				}
-				return ""
-			},
-			Origin:    instance.URL,
-			Secret:    instance.Token,
-			Transport: upstream.Transport,
+			LookupOrigin: func(id string) string { return origins[id] },
+			Origin:       instance.URL,
+			Secret:       instance.Token,
+			Transport:    upstream.Transport,
 		}
-		for _, operation := range instance.integration.Operations(connection) {
+		for _, operation := range instance.operations(connection, placements) {
 			mux.HandleFunc(operation.Pattern, server.authorize(operation.Audience, operation.Handle))
 		}
 	}
@@ -48,41 +40,29 @@ func (server *server) protectedRoutes() http.Handler {
 	return mux
 }
 
-func (server *server) registerLists(mux *http.ServeMux, instance Instance, placements map[string]Placement) {
+func (instance Instance) operations(
+	connection addon.Connection,
+	placements map[string]Placement,
+) []addon.Operation {
+	var operations []addon.Operation
+	if instance.integration.Operations != nil {
+		operations = instance.integration.Operations(connection)
+	}
 	for _, view := range instance.definition.Views {
 		id := instance.ID + "." + view.Name
 		placement, visible := placements[id]
-		if !visible || view.List == nil {
-			continue
+		if visible && view.List != nil {
+			operations = append(operations, view.ListOperation(id, connection, placement.Options))
 		}
-		limit, _ := placement.Options["limit"].(int)
-		handler := listHandler(view.List, instance, limit)
-		mux.HandleFunc("GET /v1/views/"+id, server.authorize(addon.Members, handler))
 	}
-}
-
-func listHandler(list addon.List, instance Instance, limit int) http.HandlerFunc {
-	return func(response http.ResponseWriter, request *http.Request) {
-		rows, err := list(request.Context(), instance.URL, instance.Token)
-		if err != nil {
-			response.WriteHeader(http.StatusBadGateway)
-			return
-		}
-		if limit > 0 && len(rows) > limit {
-			rows = rows[:limit]
-		}
-		if rows == nil {
-			rows = []addon.Item{}
-		}
-		respond(response, rows)
-	}
+	return operations
 }
 
 func (server *server) manifest(response http.ResponseWriter, _ *http.Request, principal session.Principal) {
 	respond(response, map[string]any{
 		"addons":  server.config.Addons,
 		"login":   principal.Login,
-		"isAdmin": principal.Role == access.Admin,
+		"isAdmin": principal.Role.Permits(addon.Administrators, principal.Widget),
 		"layout":  server.config.Layout,
 		"name":    server.config.Name,
 	})

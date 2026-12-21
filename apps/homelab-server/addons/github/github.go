@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -17,11 +18,20 @@ func Definition() addon.Definition {
 	return addon.Definition{
 		ID: "github",
 		Views: []addon.View{
-			{Name: "activity", Tab: "home", Options: "limit show_duration"},
-			{Name: "workflows", Tab: "deployments", Options: "limit"},
-			{Name: "run_history", Tab: "deployments", Options: "limit"},
+			{
+				Name:    "activity",
+				Tab:     "home",
+				Options: addon.Options{"limit": addon.Limit, "show_duration": addon.Boolean},
+			},
+			{Name: "workflows", Tab: "deployments", Options: addon.Options{"limit": addon.Limit}},
+			{Name: "run_history", Tab: "deployments", Options: addon.Options{"limit": addon.Limit}},
 			{Name: "status", Widget: true},
-			{Name: "pull_requests", Tab: "deployments", Widget: true, Options: "limit"},
+			{
+				Name:    "pull_requests",
+				Tab:     "deployments",
+				Widget:  true,
+				Options: addon.Options{"limit": addon.Limit},
+			},
 		},
 		SecretEnv: "GITHUB_TOKEN",
 		Configure: configure,
@@ -47,12 +57,12 @@ func configure(node yaml.Node) (addon.Integration, error) {
 		config.Branch = "main"
 	}
 	owner, repo, found := strings.Cut(config.Repository, "/")
-	if !found || !component(owner) || !component(repo) || len(config.Workflows) == 0 ||
+	if !found || !validPathComponent(owner) || !validPathComponent(repo) || len(config.Workflows) == 0 ||
 		strings.ContainsAny(config.Branch, " ?#&\n") {
 		return addon.Integration{}, errors.New("invalid repository, branch or workflows")
 	}
 	for index, name := range config.Workflows {
-		if !component(name) || (path.Ext(name) != ".yml" && path.Ext(name) != ".yaml") ||
+		if !validPathComponent(name) || (path.Ext(name) != ".yml" && path.Ext(name) != ".yaml") ||
 			slices.Contains(config.Workflows[:index], name) {
 			return addon.Integration{}, errors.New("invalid or duplicate workflow file")
 		}
@@ -65,19 +75,12 @@ func configure(node yaml.Node) (addon.Integration, error) {
 	}, nil
 }
 
-func component(value string) bool {
-	if value == "" || value == "." || value == ".." {
-		return false
-	}
-	for _, character := range value {
-		if !strings.ContainsRune(
-			"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.",
-			character,
-		) {
-			return false
-		}
-	}
-	return true
+// Repository names and workflow filenames must fit in one URL path segment.
+// Dispatch authorization separately requires a configured workflow and admin access.
+var pathComponent = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
+
+func validPathComponent(value string) bool {
+	return value != "." && value != ".." && pathComponent.MatchString(value)
 }
 
 type client struct {

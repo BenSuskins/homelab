@@ -11,7 +11,7 @@ func Definition() addon.Definition {
 	return addon.Definition{
 		ID: "plex",
 		Views: []addon.View{
-			{Name: "recently_added", Tab: "media", Options: "limit"},
+			{Name: "recently_added", Tab: "media", Options: addon.Options{"limit": addon.Limit}},
 		},
 		Configure: addon.Service(operations),
 	}

@@ -91,14 +91,31 @@ func TestAddonContracts(test *testing.T) {
 		check(user, "GET", "seerr/request?kind=all&status=all&offset=0&scope=all", "", 403, "")
 		const commands = "qbittorrent/commands"
 		check(user, "GET", "qbittorrent/queue", "", 200, "Stalled")
-		check(user, "POST", commands, `{"action":"pauseAll"}`, 204, "")
+		check(user, "POST", commands, `{"action":"pause","all":true}`, 204, "")
 		check(user, "GET", "qbittorrent/queue", "", 200, `"stopped":true`)
 		check(user, "POST", commands, `{"action":"deleteFiles","id":"all"}`, 400, "")
+		check(user, "POST", commands, `{"action":"deleteFiles","all":true}`, 400, "")
+		check(user, "POST", commands, `{"action":"pause"}`, 400, "")
+		check(user, "POST", commands, `{"action":"setLimit","kib":20,"turtle":false}`, 400, "")
 		check(user, "POST", commands, `{"action":"setMode","turtle":true}`, 204, "")
-		check(user, "POST", commands, `{"action":"download","kib":20,"turtle":false}`, 409, "")
-		check(user, "POST", commands, `{"action":"download","kib":20,"turtle":true}`, 204, "")
+		check(
+			user,
+			"POST",
+			commands,
+			`{"action":"setLimit","direction":"download","kib":20,"turtle":false}`,
+			409,
+			"",
+		)
+		check(
+			user,
+			"POST",
+			commands,
+			`{"action":"setLimit","direction":"download","kib":20,"turtle":true}`,
+			204,
+			"",
+		)
 		check(user, "GET", "qbittorrent/limits", "", 200, "20480")
-		check(user, "POST", commands, `{"action":"resumeAll"}`, 204, "")
+		check(user, "POST", commands, `{"action":"resume","all":true}`, 204, "")
 		check(user, "POST", commands, `{"action":"setMode","turtle":false}`, 204, "")
 	}
 	exercise()

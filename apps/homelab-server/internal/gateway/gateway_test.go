@@ -11,11 +11,20 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BenSuskins/homelab/apps/homelab-server/addons"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/access"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/session"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/sessionfile"
 	"golang.org/x/oauth2"
 )
+
+func loadFixtureConfig(data []byte) (Config, error) {
+	registry, err := addons.Builtins()
+	if err != nil {
+		return Config{}, err
+	}
+	return Load(data, registry)
+}
 
 func fixture(test *testing.T) (*server, []byte) {
 	test.Helper()
@@ -26,7 +35,7 @@ func fixture(test *testing.T) (*server, []byte) {
 	if err != nil {
 		test.Fatal(err)
 	}
-	config, err := Load(data)
+	config, err := loadFixtureConfig(data)
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -44,7 +53,7 @@ func request(handler http.Handler, method, path, key, body string) *httptest.Res
 func TestConfig(test *testing.T) {
 	gateway, data := fixture(test)
 	for _, change := range [][2]string{{"  plex:", "  github:"}, {"  seerr:", "  unregistered:"}, {"github.activity", "loki.logs"}, {"enabled: true", "token: secret"}, {"update.yml", "../bad.yml"}, {"https://auth", "http://auth"}} {
-		if _, err := Load([]byte(strings.Replace(string(data), change[0], change[1], 1))); err == nil {
+		if _, err := loadFixtureConfig([]byte(strings.Replace(string(data), change[0], change[1], 1))); err == nil {
 			test.Errorf("accepted %v", change)
 		}
 	}
@@ -186,7 +195,7 @@ func TestUserMediaAndWidgetIsolation(test *testing.T) {
 	if err != nil {
 		test.Fatal(err)
 	}
-	for path, body := range map[string]string{"seerr/request": `{"kind":"movie","id":12}`, "qbittorrent/commands": `{"action":"pauseAll"}`} {
+	for path, body := range map[string]string{"seerr/request": `{"kind":"movie","id":12}`, "qbittorrent/commands": `{"action":"pause","all":true}`} {
 		if code := request(handler, "POST", "/v1/addons/"+path, user, body).Code; code != 200 && code != 204 {
 			test.Fatal("user blocked", path)
 		}
@@ -199,25 +208,25 @@ func TestUserMediaAndWidgetIsolation(test *testing.T) {
 func TestLayoutAndSecrets(test *testing.T) {
 	gateway, data := fixture(test)
 	base, _, _ := strings.Cut(string(data), "layout:")
-	defaults, err := Load([]byte(base))
+	defaults, err := loadFixtureConfig([]byte(base))
 	if err != nil || !reflect.DeepEqual(defaults.Layout, gateway.config.Layout) {
 		test.Errorf("defaults differ: %v %+v", err, defaults.Layout)
 	}
 	example := base + "layout:\n  tabs:\n    home:\n      - view: github.activity\n        options: {limit: 3, show_duration: false}\n  widgets: []\n"
-	config, err := Load([]byte(example))
+	config, err := loadFixtureConfig([]byte(example))
 	if err != nil || config.Layout.Tabs["home"][0].Options["limit"] != 3 || len(config.Layout.Widgets) != 0 {
 		test.Fatal("options", err)
 	}
 	for _, bad := range []string{"limit: -1", "limit: true", "unknown: 1"} {
-		if _, err := Load([]byte(strings.Replace(example, "limit: 3", bad, 1))); err == nil {
+		if _, err := loadFixtureConfig([]byte(strings.Replace(example, "limit: 3", bad, 1))); err == nil {
 			test.Fatal(bad)
 		}
 	}
 	test.Setenv("GITHUB_TOKEN", "")
-	if _, err := Load(data); err == nil {
+	if _, err := loadFixtureConfig(data); err == nil {
 		test.Fatal("missing env var")
 	}
-	if _, err := Load([]byte(strings.Replace(base, "enabled: true", "enabled: false", 1))); err != nil {
+	if _, err := loadFixtureConfig([]byte(strings.Replace(base, "enabled: true", "enabled: false", 1))); err != nil {
 		test.Fatal(err)
 	}
 }
@@ -290,14 +299,39 @@ func TestServerBuildsQueriesAndSummaries(test *testing.T) {
 func TestExplicitMemberAccess(test *testing.T) {
 	_, data := fixture(test)
 	example := strings.Replace(string(data), "user: household", "allow_authenticated: true", 1)
-	config, err := Load([]byte(example))
+	config, err := loadFixtureConfig([]byte(example))
 	if err != nil || config.Groups.Role(nil) != access.User ||
 		config.Groups.Role([]string{"operators"}) != access.Admin {
 		test.Fatal("invalid authenticated access", err)
 	}
 	for _, invalid := range []string{`user: "*"`, "allow_authenticated: false", "allow_authenticated: true\n    user: household"} {
-		if _, err := Load([]byte(strings.Replace(example, "allow_authenticated: true", invalid, 1))); err == nil {
+		if _, err := loadFixtureConfig([]byte(strings.Replace(example, "allow_authenticated: true", invalid, 1))); err == nil {
 			test.Errorf("permitted %s", invalid)
 		}
+	}
+}
+
+func TestAdminWidgetManifest(test *testing.T) {
+	gateway, _ := fixture(test)
+	app, widget, err := gateway.sessions.Start(session.Identity{Groups: []string{"operators"}}, "")
+	if err != nil {
+		test.Fatal(err)
+	}
+	handler := gateway.routes()
+	for key, want := range map[string]bool{app: true, widget: false} {
+		response := request(handler, "GET", "/v1/manifest", key, "")
+		var manifest struct{ IsAdmin bool }
+		if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &manifest) != nil ||
+			manifest.IsAdmin != want {
+			test.Errorf(
+				"manifest for admin credential: got %d, isAdmin=%t, want %t",
+				response.Code,
+				manifest.IsAdmin,
+				want,
+			)
+		}
+	}
+	if request(handler, "POST", "/v1/addons/github/dispatch/update.yml", widget, "").Code != 403 {
+		test.Fatal("admin widget obtained write access")
 	}
 }

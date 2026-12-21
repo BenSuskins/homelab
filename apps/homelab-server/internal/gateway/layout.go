@@ -5,7 +5,6 @@ import (
 	"maps"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
 	"go.yaml.in/yaml/v3"
@@ -98,37 +97,20 @@ func navigation(tabs map[string][]Placement) []Tab {
 
 func validate(views map[string]addon.View, tab string, items []Placement) error {
 	seen := map[string]bool{}
-	for _, placement := range items {
+	for index, placement := range items {
 		view, ok := views[placement.View]
 		if !ok || seen[placement.View] || (tab == "" && !view.Widget) || (tab != "" && tab != view.Tab) {
 			return fmt.Errorf("unsupported, disabled or duplicate placement %q in %q", placement.View, tab)
 		}
 		seen[placement.View] = true
-		if err := validateOptions(view, placement, tab == ""); err != nil {
-			return err
+		if tab == "" && len(placement.Options) > 0 {
+			return fmt.Errorf("widgets do not support options")
 		}
-	}
-	return nil
-}
-
-func validateOptions(view addon.View, placement Placement, widget bool) error {
-	for name, val := range placement.Options {
-		valid := false
-		switch name {
-		case "limit":
-			limit, ok := val.(int)
-			valid = ok && limit > 0 && limit <= 100
-		case "show_duration", "hide_when_empty":
-			_, valid = val.(bool)
-		case "refresh_interval":
-			raw, _ := val.(string)
-			duration, err := time.ParseDuration(raw)
-			valid = err == nil && duration >= 10*time.Second && duration <= time.Hour
-			placement.Options[name] = int(duration.Seconds())
+		options, err := view.Options.Parse(placement.Options)
+		if err != nil {
+			return fmt.Errorf("%s: %w", placement.View, err)
 		}
-		if !valid || widget || !slices.Contains(strings.Fields(view.Options), name) {
-			return fmt.Errorf("invalid option %s on %s", name, placement.View)
-		}
+		items[index].Options = options
 	}
 	return nil
 }

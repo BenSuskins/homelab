@@ -55,12 +55,18 @@ const maximumKiB = 2147483647 / 1024
 
 func (provider client) setLimit(ctx context.Context, input command) error {
 	if input.Action == "setMode" {
+		if input.Direction != "" || input.KiB != nil {
+			return errInput
+		}
 		mode := "0"
 		if *input.Turtle {
 			mode = "1"
 		}
 		_, err := provider.call(ctx, "transfer/setSpeedLimitsMode", url.Values{"mode": {mode}})
 		return err
+	}
+	if input.Direction != "upload" && input.Direction != "download" {
+		return errInput
 	}
 	if input.KiB == nil || *input.KiB < 0 || *input.KiB > maximumKiB {
 		return errInput
@@ -73,7 +79,7 @@ func (provider client) setLimit(ctx context.Context, input command) error {
 		return errModeChanged
 	}
 	path := "transfer/setDownloadLimit"
-	if input.Action == "upload" {
+	if input.Direction == "upload" {
 		path = "transfer/setUploadLimit"
 	}
 	_, err = provider.call(ctx, path, url.Values{"limit": {strconv.Itoa(*input.KiB * 1024)}})

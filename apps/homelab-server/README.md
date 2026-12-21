@@ -108,7 +108,7 @@ deployment. The service and Authelia client are always registered.
 - `HOMELAB_OIDC_SECRET` holds the random client secret.
 - `HOMELAB_OIDC_SECRET_HASH` holds its Authelia-compatible password digest.
 - `HOMELAB_GITHUB_TOKEN` grants repository-scoped access as described above.
-- `HOMELAB_QBITTORRENT_API_KEY` grants access to the shared queue.
+- `QBITTORRENT_API_KEY` grants access to the shared queue.
 
 Do not remove Vault keys as a way of stopping a running container. Remove
 the service registration through a reviewed change and revoke credentials.
@@ -147,9 +147,16 @@ cards. The optional refresh interval applies while Home is open, from 10s to
 
 Add a package under `addons/` and register its definition in
 [`addons/registry.go`](addons/registry.go). Registration order sets the
-default order of views. Declare the ID, views and secret environment variable
+default order of views. The executable injects this registry into
+`gateway.Load`. Tests can pass an isolated `addon.NewRegistry` with only
+the definitions under test. Declare the ID, views and secret environment variable
 in `addon.Definition`. Use `addon.Service` for a service with an origin or
 decode typed settings with `addon.Decode` as the GitHub addon does.
+
+Use `addon.Options{"limit": addon.Limit, "hide_when_empty": addon.Boolean}`
+on a view to opt into the shared parsers. A custom parser can validate a
+value and return its normalized public representation. Layout handles
+placement and delegates option validation to the view.
 
 Each operation declares a Go HTTP method and route, its audience and a
 handler. The handler receives a connection with its own origin, secret and

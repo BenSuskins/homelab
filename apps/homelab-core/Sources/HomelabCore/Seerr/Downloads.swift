@@ -20,8 +20,8 @@ public struct Torrent: Decodable, Identifiable, Sendable {
 
 public struct HomelabDownloads: Sendable {
     public enum Action: String, Sendable { case pause, resume, retry, remove, deleteFiles }
-    public enum QueueAction: String, Sendable { case pause = "pauseAll", resume = "resumeAll" }
-    public enum Direction: String, Sendable { case download, upload }
+    public enum QueueAction: String, Sendable { case pause, resume }
+    public enum Direction: String, Sendable, Encodable { case download, upload }
     public enum Failure: Error { case unauthorized, forbidden, route, rejected, modeChanged }
 
     public struct Limits: Decodable, Sendable {
@@ -40,6 +40,8 @@ public struct HomelabDownloads: Sendable {
     private struct Command: Encodable {
         let action: String
         var id: String?
+        var all: Bool?
+        var direction: Direction?
         var turtle: Bool?
         var kib: Int?
     }
@@ -63,7 +65,7 @@ public struct HomelabDownloads: Sendable {
     }
 
     public func performAll(_ action: QueueAction) async throws {
-        try await send(Command(action: action.rawValue))
+        try await send(Command(action: action.rawValue, all: true))
     }
 
     public func setTurtleMode(_ enabled: Bool) async throws {
@@ -71,7 +73,7 @@ public struct HomelabDownloads: Sendable {
     }
 
     public func setLimit(_ direction: Direction, kib: Int, turtle: Bool) async throws {
-        try await send(Command(action: direction.rawValue, turtle: turtle, kib: kib))
+        try await send(Command(action: "setLimit", direction: direction, turtle: turtle, kib: kib))
     }
 
     private func read<Value: Decodable>(_ path: String) async throws -> Value {

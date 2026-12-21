@@ -12,9 +12,9 @@ func Definition() addon.Definition {
 	return addon.Definition{
 		ID: "prometheus",
 		Views: []addon.View{
-			{Name: "summary", Tab: "home", Options: "refresh_interval"},
+			{Name: "summary", Tab: "home", Options: addon.Options{"refresh_interval": addon.RefreshInterval}},
 			{Name: "services", Tab: "health"},
-			{Name: "hosts", Tab: "health", Options: "limit"},
+			{Name: "hosts", Tab: "health", Options: addon.Options{"limit": addon.Limit}},
 			{Name: "health", Widget: true},
 		},
 		Configure: addon.Service(operations),

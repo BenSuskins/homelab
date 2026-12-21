@@ -10,15 +10,14 @@ import (
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
 )
 
-func Registry() addon.Registry {
-	var registry addon.Registry
-	for _, definition := range []addon.Definition{
-		github.Definition(), prometheus.Definition(), loki.Definition(),
-		qbittorrent.Definition(), plex.Definition(), seerr.Definition(),
-	} {
-		if err := registry.Register(definition); err != nil {
-			panic(err)
-		}
-	}
-	return registry
+// Builtins is the production composition root. Order determines default placement.
+func Builtins() (addon.Registry, error) {
+	return addon.NewRegistry(
+		github.Definition(),
+		prometheus.Definition(),
+		loki.Definition(),
+		qbittorrent.Definition(),
+		plex.Definition(),
+		seerr.Definition(),
+	)
 }

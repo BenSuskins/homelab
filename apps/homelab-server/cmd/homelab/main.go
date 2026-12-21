@@ -8,6 +8,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/BenSuskins/homelab/apps/homelab-server/addons"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/gateway"
 )
 
@@ -34,12 +35,16 @@ func main() {
 }
 
 func loadConfig(path string) (gateway.Config, error) {
+	registry, err := addons.Builtins()
+	if err != nil {
+		return gateway.Config{}, err
+	}
 	if inline := os.Getenv("HOMELAB_CONFIG_YAML"); inline != "" {
-		return gateway.Load([]byte(inline))
+		return gateway.Load([]byte(inline), registry)
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return gateway.Config{}, err
 	}
-	return gateway.Load(data)
+	return gateway.Load(data, registry)
 }
