@@ -90,7 +90,7 @@ public actor DownloadClient {
         config.httpCookieStorage = nil
         config.httpShouldSetCookies = false
         config.timeoutIntervalForRequest = 12
-        transport = URLSessionSeerrTransport(session: URLSession(configuration: config, delegate: NoRedirects(), delegateQueue: nil), feature: .downloads)
+        transport = URLSessionSeerrTransport(session: URLSession(configuration: config, delegate: NoRedirects(), delegateQueue: nil))
         self.key = key
     }
 

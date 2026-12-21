@@ -29,7 +29,6 @@ struct ProfileView: View {
                     account
                     repository
                     appSettings
-                    diagnostics
                     signOut
                 }
                 .padding(.horizontal, Metrics.gutter)
@@ -178,21 +177,6 @@ struct ProfileView: View {
         }
     }
 
-    private var diagnostics: some View {
-        NavigationLink {
-            DiagnosticHistoryView()
-        } label: {
-            HStack {
-                Label("Diagnostics", systemImage: "stethoscope")
-                Spacer()
-                Image(systemName: "chevron.right")
-            }
-            .foregroundStyle(palette.textPrimary)
-            .padding(16)
-        }
-        .background(palette.surface, in: RoundedRectangle(cornerRadius: 16))
-    }
-
     private var signOut: some View {
         VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
             SectionHeader("Session")
@@ -298,56 +282,6 @@ private struct Note: View {
                     .font(Typeface.footnote)
                     .foregroundStyle(palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-}
-
-/// Diagnostics contain only the typed fields emitted by HomelabCore.
-private struct DiagnosticHistoryView: View {
-    @State private var events: [DiagnosticEvent] = []
-    @State private var confirmClear = false
-
-    private var export: String {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        encoder.dateEncodingStrategy = .iso8601
-        guard let data = try? encoder.encode(events), let text = String(data: data, encoding: .utf8) else { return "[]" }
-        return text
-    }
-
-    var body: some View {
-        List {
-            Section {
-                Text("Diagnostics stay on this device until you share them. They do not include credentials, addresses or media titles.")
-                    .font(.footnote)
-                ShareLink("Share diagnostics", item: export)
-                    .disabled(events.isEmpty)
-                Button("Clear diagnostics", role: .destructive) { confirmClear = true }
-                    .disabled(events.isEmpty)
-            }
-            Section("Recent events") {
-                if events.isEmpty { Text("No diagnostic events") }
-                ForEach(Array(events.reversed().enumerated()), id: \.offset) { entry in
-                    let event = entry.element
-                    VStack(alignment: .leading) {
-                        Text("\(event.feature.rawValue) · \(event.operation.rawValue) · \(event.outcome.rawValue)")
-                        HStack {
-                            Text(event.timestamp, style: .date)
-                            Text(event.timestamp, style: .time)
-                            if let status = event.status { Text("HTTP \(status)") }
-                            if let duration = event.durationMilliseconds { Text("\(duration) ms") }
-                        }.font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-            }
-        }
-        .navigationTitle("Diagnostics")
-        .onAppear { events = Diagnostics.shared.events() }
-        .confirmationDialog("Clear diagnostic history?", isPresented: $confirmClear) {
-            Button("Clear", role: .destructive) {
-                Diagnostics.shared.clear()
-                events = Diagnostics.shared.events()
             }
         }
     }

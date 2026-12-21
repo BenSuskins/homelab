@@ -211,14 +211,12 @@ public struct DeviceFlow: Sendable {
         do {
             (data, _) = try await session.data(for: request)
         } catch {
-            Diagnostics.shared.failure(.authentication, .request, error: error)
             throw .network((error as NSError).localizedDescription)
         }
 
         do {
             return try JSONDecoder().decode(Value.self, from: data)
         } catch {
-            Diagnostics.shared.record(DiagnosticEvent(feature: .authentication, operation: .decode, outcome: .decoding))
             throw .malformedResponse(String(describing: error))
         }
     }

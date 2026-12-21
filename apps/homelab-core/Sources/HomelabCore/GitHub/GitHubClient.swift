@@ -146,7 +146,6 @@ public struct GitHubClient: Sendable {
         do {
             return try Self.decoder.decode(type, from: data)
         } catch {
-            Diagnostics.shared.record(DiagnosticEvent(feature: .github, operation: .decode, outcome: .decoding))
             throw GitHubFailure.malformedResponse(String(describing: error))
         }
     }

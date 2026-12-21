@@ -33,33 +33,20 @@ public struct PlexArrival: Identifiable, Sendable {
 public struct PlexLibraryClient: Sendable {
     public let clientIdentifier: String
     private let transport: any SeerrHTTPTransport
-    private let diagnostics: Diagnostics
     private enum Failure: Error { case unavailable }
 
     public init(clientIdentifier: String) {
         self.clientIdentifier = clientIdentifier
-        self.diagnostics = .shared
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 5
         configuration.httpShouldSetCookies = false
-        transport = URLSessionSeerrTransport(session: URLSession(configuration: configuration, delegate: NoRedirects(), delegateQueue: nil), feature: .plex)
-    }
-
-    init(clientIdentifier: String, transport: any SeerrHTTPTransport, diagnostics: Diagnostics) {
-        self.clientIdentifier = clientIdentifier
-        self.transport = transport
-        self.diagnostics = diagnostics
+        transport = URLSessionSeerrTransport(session: URLSession(configuration: configuration, delegate: NoRedirects(), delegateQueue: nil))
     }
 
     private func servers(using token: String) async throws -> [Resource] {
         let url = URL(string: "https://clients.plex.tv/api/v2/resources?includeHttps=1&includeRelay=1&includeIPv6=1")!
         let data = try await fetch(url, token: token)
-        let resources: [Resource]
-        do { resources = try JSONDecoder().decode([Resource].self, from: data) }
-        catch {
-            diagnostics.record(DiagnosticEvent(feature: .plex, operation: .discovery, outcome: .decoding))
-            throw error
-        }
+        let resources = try JSONDecoder().decode([Resource].self, from: data)
         return resources.filter { $0.provides.split(separator: ",").contains("server") }
     }
 
@@ -94,20 +81,13 @@ public struct PlexLibraryClient: Sendable {
     }
 
     private func recent(from server: Resource) async -> [PlexArrival]? {
-        guard let serverToken = server.accessToken else {
-            diagnostics.record(DiagnosticEvent(feature: .plex, operation: .connection, outcome: .unavailable))
-            return nil
-        }
+        guard let serverToken = server.accessToken else { return nil }
         for candidate in server.connections.sorted(by: { $0.priority < $1.priority }) {
             guard !Task.isCancelled else { return nil }
             guard let url = URL(string: candidate.uri), url.scheme == "https", url.host != nil,
                   url.user == nil, url.password == nil else { continue }
-            do {
-                let items = try await recent(on: url, token: serverToken)
+            if let items = try? await recent(on: url, token: serverToken) {
                 return items.map { PlexArrival(server: server.clientIdentifier, item: $0, connection: url, serverToken: serverToken) }
-            } catch {
-                let outcome: DiagnosticOutcome = error is DecodingError ? .decoding : Diagnostics.outcome(for: error)
-                diagnostics.record(DiagnosticEvent(feature: .plex, operation: .connection, outcome: outcome))
             }
         }
         return nil

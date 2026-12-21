@@ -129,28 +129,15 @@ public protocol SeerrHTTPTransport: Sendable {
 /// in the app.
 public struct URLSessionSeerrTransport: SeerrHTTPTransport {
     private let session: URLSession
-    private let feature: DiagnosticFeature
 
-    public init(session: URLSession? = nil, feature: DiagnosticFeature = .seerr) {
+    public init(session: URLSession? = nil) {
         self.session = session ?? Self.makeSession()
-        self.feature = feature
     }
 
     public func send(_ request: URLRequest) async throws -> SeerrHTTPResponse {
-        let started = Date()
-        let data: Data
-        let response: URLResponse
-        do { (data, response) = try await session.data(for: request) }
-        catch {
-            Diagnostics.shared.failure(feature, .request, error: error)
-            throw error
-        }
+        let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else {
-            Diagnostics.shared.record(DiagnosticEvent(feature: feature, operation: .request, outcome: .decoding))
             throw SeerrFailure.malformedResponse("Response was not HTTP")
-        }
-        if !(200..<300).contains(http.statusCode) {
-            Diagnostics.shared.record(DiagnosticEvent(feature: feature, operation: .request, outcome: .http, status: http.statusCode, durationMilliseconds: Int(Date().timeIntervalSince(started) * 1000)))
         }
         let headers = http.allHeaderFields.reduce(into: [String: String]()) { result, field in
             result[String(describing: field.key)] = String(describing: field.value)
@@ -405,10 +392,7 @@ public struct SeerrClient: Sendable {
         do {
             let payload = try JSONDecoder().decode(SearchPayload.self, from: data)
             return payload.results.filter { $0.mediaType == .movie || $0.mediaType == .tv }
-        } catch {
-            Diagnostics.shared.record(DiagnosticEvent(feature: .seerr, operation: .decode, outcome: .decoding))
-            throw .malformedResponse(String(describing: error))
-        }
+        } catch { throw .malformedResponse(String(describing: error)) }
     }
 
     public func popular(_ mediaType: SeerrMediaType) async throws(SeerrFailure) -> [SeerrSearchResult] {
@@ -427,10 +411,7 @@ public struct SeerrClient: Sendable {
         let decoder = JSONDecoder()
         decoder.userInfo[SeerrSearchResult.discoveryMediaType] = mediaType
         do { return try decoder.decode(SeerrDiscoveryPage.self, from: data) }
-        catch {
-            Diagnostics.shared.record(DiagnosticEvent(feature: .seerr, operation: .decode, outcome: .decoding))
-            throw .malformedResponse(String(describing: error))
-        }
+        catch { throw .malformedResponse(String(describing: error)) }
     }
 
     public func trendingPage(_ mediaType: SeerrMediaType, page: Int, timeWindow: String = "week") async throws(SeerrFailure) -> SeerrDiscoveryPage {
@@ -485,10 +466,7 @@ public struct SeerrClient: Sendable {
         let decoder = JSONDecoder()
         decoder.userInfo[SeerrSearchResult.discoveryMediaType] = mediaType
         do { return try decoder.decode(SeerrDiscoveryPage.self, from: data) }
-        catch {
-            Diagnostics.shared.record(DiagnosticEvent(feature: .seerr, operation: .decode, outcome: .decoding))
-            throw .malformedResponse(String(describing: error))
-        }
+        catch { throw .malformedResponse(String(describing: error)) }
     }
 
     public func details(for result: SeerrSearchResult) async throws(SeerrFailure) -> SeerrMediaDetails {
@@ -499,10 +477,7 @@ public struct SeerrClient: Sendable {
         guard mediaType == .movie || mediaType == .tv else { throw .malformedResponse("People do not have media details") }
         let data = try await get("\(mediaType.rawValue)/\(id)")
         do { return try JSONDecoder().decode(SeerrMediaDetails.self, from: data) }
-        catch {
-            Diagnostics.shared.record(DiagnosticEvent(feature: .seerr, operation: .decode, outcome: .decoding))
-            throw .malformedResponse(String(describing: error))
-        }
+        catch { throw .malformedResponse(String(describing: error)) }
     }
 
     public func viewer() async throws(SeerrFailure) -> Viewer {
@@ -558,10 +533,7 @@ public struct SeerrClient: Sendable {
         body["seasons"] = seasons
         let data = try await mutate("request/\(current.id)", method: "PUT", body: body)
         do { return try JSONDecoder().decode(SeerrRequest.self, from: data) }
-        catch {
-            Diagnostics.shared.record(DiagnosticEvent(feature: .seerr, operation: .decode, outcome: .decoding))
-            throw .malformedResponse(String(describing: error))
-        }
+        catch { throw .malformedResponse(String(describing: error)) }
     }
 
     public func deleteRequest(id: Int) async throws(SeerrFailure) {
@@ -596,10 +568,7 @@ public struct SeerrClient: Sendable {
     private func decode<T: Decodable>(_ path: String, query: [URLQueryItem] = [], as type: T.Type) async throws(SeerrFailure) -> T {
         let data = try await get(path, query: query)
         do { return try JSONDecoder().decode(type, from: data) }
-        catch {
-            Diagnostics.shared.record(DiagnosticEvent(feature: .seerr, operation: .decode, outcome: .decoding))
-            throw .malformedResponse(String(describing: error))
-        }
+        catch { throw .malformedResponse(String(describing: error)) }
     }
 
     private func mutate(
@@ -614,10 +583,7 @@ public struct SeerrClient: Sendable {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let body {
             do { request.httpBody = try JSONSerialization.data(withJSONObject: body) }
-            catch {
-            Diagnostics.shared.record(DiagnosticEvent(feature: .seerr, operation: .decode, outcome: .decoding))
-            throw .malformedResponse(String(describing: error))
-        }
+            catch { throw .malformedResponse(String(describing: error)) }
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
         let response = try await send(request, authenticated: true, preserveSessionOnUnauthorized: preserveSessionOnUnauthorized)
@@ -643,10 +609,7 @@ public struct SeerrClient: Sendable {
         }
         let data: Data
         do { data = try JSONSerialization.data(withJSONObject: fields) }
-        catch {
-            Diagnostics.shared.record(DiagnosticEvent(feature: .seerr, operation: .decode, outcome: .decoding))
-            throw .malformedResponse(String(describing: error))
-        }
+        catch { throw .malformedResponse(String(describing: error)) }
         var request = URLRequest(url: apiURL("request"))
         request.httpMethod = "POST"
         request.httpBody = data
@@ -655,10 +618,7 @@ public struct SeerrClient: Sendable {
         let response = try await send(request, authenticated: true)
         guard (200..<300).contains(response.statusCode) else { throw failure(for: response) }
         do { return try JSONDecoder().decode(SeerrRequest.self, from: response.data) }
-        catch {
-            Diagnostics.shared.record(DiagnosticEvent(feature: .seerr, operation: .decode, outcome: .decoding))
-            throw .malformedResponse(String(describing: error))
-        }
+        catch { throw .malformedResponse(String(describing: error)) }
     }
 
     public func posterURL(path: String, size: String = "w342") -> URL? {
@@ -686,10 +646,7 @@ public struct SeerrClient: Sendable {
     ) async throws(SeerrFailure) -> SeerrHTTPResponse {
         let data: Data
         do { data = try JSONSerialization.data(withJSONObject: fields) }
-        catch {
-            Diagnostics.shared.record(DiagnosticEvent(feature: .seerr, operation: .decode, outcome: .decoding))
-            throw .malformedResponse(String(describing: error))
-        }
+        catch { throw .malformedResponse(String(describing: error)) }
         var request = URLRequest(url: apiURL(path))
         request.httpMethod = method
         request.httpBody = data

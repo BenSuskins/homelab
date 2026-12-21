@@ -38,7 +38,7 @@ public struct PlexPINClient: Sendable {
     public let clientIdentifier: String
 
     public init(
-        transport: any SeerrHTTPTransport = URLSessionSeerrTransport(feature: .plex),
+        transport: any SeerrHTTPTransport = URLSessionSeerrTransport(),
         baseURL: URL = URL(string: "https://plex.tv")!,
         clientIdentifier: String = UUID().uuidString
     ) {
@@ -59,10 +59,7 @@ public struct PlexPINClient: Sendable {
 
         let payload: PINPayload
         do { payload = try JSONDecoder().decode(PINPayload.self, from: response.data) }
-        catch {
-            Diagnostics.shared.record(DiagnosticEvent(feature: .plex, operation: .decode, outcome: .decoding))
-            throw .malformedResponse(String(describing: error))
-        }
+        catch { throw .malformedResponse(String(describing: error)) }
         guard let id = payload.id, let code = payload.code else {
             throw .malformedResponse("Plex did not return a PIN")
         }
@@ -87,10 +84,7 @@ public struct PlexPINClient: Sendable {
         guard (200..<300).contains(response.statusCode) else { throw .rejected(response.statusCode) }
 
         do { return try JSONDecoder().decode(PINPayload.self, from: response.data).authToken }
-        catch {
-            Diagnostics.shared.record(DiagnosticEvent(feature: .plex, operation: .decode, outcome: .decoding))
-            throw .malformedResponse(String(describing: error))
-        }
+        catch { throw .malformedResponse(String(describing: error)) }
     }
 
     private func send(_ request: URLRequest) async throws(PlexPINFailure) -> SeerrHTTPResponse {

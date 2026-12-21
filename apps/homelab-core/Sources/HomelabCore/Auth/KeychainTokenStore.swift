@@ -68,7 +68,6 @@ public struct KeychainTokenStore: TokenStoring {
         if updateStatus == errSecSuccess { return }
 
         guard updateStatus == errSecItemNotFound else {
-            Diagnostics.shared.record(DiagnosticEvent(feature: .authentication, operation: .write, outcome: .storage))
             throw KeychainFailure(status: updateStatus, operation: "update")
         }
 
@@ -78,7 +77,6 @@ public struct KeychainTokenStore: TokenStoring {
 
         let addStatus = SecItemAdd(insert as CFDictionary, nil)
         guard addStatus == errSecSuccess else {
-            Diagnostics.shared.record(DiagnosticEvent(feature: .authentication, operation: .write, outcome: .storage))
             throw KeychainFailure(status: addStatus, operation: "add")
         }
     }
@@ -86,7 +84,6 @@ public struct KeychainTokenStore: TokenStoring {
     public func clear() async throws {
         let status = SecItemDelete(baseQuery as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {
-            Diagnostics.shared.record(DiagnosticEvent(feature: .authentication, operation: .write, outcome: .storage))
             throw KeychainFailure(status: status, operation: "delete")
         }
     }

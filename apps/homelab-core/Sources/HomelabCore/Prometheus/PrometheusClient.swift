@@ -159,12 +159,10 @@ public struct PrometheusClient: Sendable {
         do {
             (data, response) = try await transport.data(from: url)
         } catch {
-            Diagnostics.shared.failure(.prometheus, .request, error: error)
             throw .unreachable((error as NSError).localizedDescription)
         }
 
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-            Diagnostics.shared.record(DiagnosticEvent(feature: .prometheus, operation: .request, outcome: .http, status: http.statusCode))
             throw .queryRejected("HTTP \(http.statusCode)")
         }
 
@@ -176,7 +174,6 @@ public struct PrometheusClient: Sendable {
         do {
             payload = try JSONDecoder().decode(QueryPayload.self, from: data)
         } catch {
-            Diagnostics.shared.record(DiagnosticEvent(feature: .prometheus, operation: .decode, outcome: .decoding))
             throw .malformedResponse(String(describing: error))
         }
 
