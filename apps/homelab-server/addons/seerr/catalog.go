@@ -139,8 +139,10 @@ func (provider client) catalog(path string) http.HandlerFunc {
 			route = "search"
 			query = url.Values{"query": {request.URL.Query().Get("title")}}
 		}
+		// Seerr rejects "+" as a space. Encode has already escaped literal pluses.
+		encoded := strings.ReplaceAll(query.Encode(), "+", "%20")
 		var page catalogPage
-		if err := session.get(ctx, route+"?"+query.Encode(), &page); err != nil {
+		if err := session.get(ctx, route+"?"+encoded, &page); err != nil {
 			writeFailure(response, err)
 			return
 		}
