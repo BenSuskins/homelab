@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"sort"
@@ -93,7 +94,11 @@ func fetch[Data any](ctx context.Context, provider client, path string, params u
 	if err != nil {
 		return payload.Data, err
 	}
-	defer response.Body.Close()
+	defer func() {
+		if err := response.Body.Close(); err != nil {
+			slog.Error("Failed to close connection")
+		}
+	}()
 	err = json.NewDecoder(io.LimitReader(response.Body, 16<<20)).Decode(&payload)
 	if response.StatusCode != 200 || err != nil || payload.Status != "success" {
 		return payload.Data, errors.New("log query failed")
@@ -125,11 +130,19 @@ func (provider client) logs(response http.ResponseWriter, request *http.Request)
 	params.Del("query")
 	params.Del("limit")
 	params.Del("direction")
-	hosts, _ := fetch[[]string](ctx, provider, "label/host/values", params)
-	containers, _ := fetch[[]string](ctx, provider, "label/container/values", params)
+	hosts, err := fetch[[]string](ctx, provider, "label/host/values", params)
+	if err != nil {
+		slog.Warn("Loki host labels unavailable")
+	}
+	containers, err := fetch[[]string](ctx, provider, "label/container/values", params)
+	if err != nil {
+		slog.Warn("Loki container labels unavailable")
+	}
 	response.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(response).
-		Encode(map[string]any{"entries": entries(data.Result), "hosts": hosts, "containers": containers, "lastRefreshedAt": now.Unix()})
+	if err := json.NewEncoder(response).
+		Encode(map[string]any{"entries": entries(data.Result), "hosts": hosts, "containers": containers, "lastRefreshedAt": now.Unix()}); err != nil {
+		slog.Error("Failed to write JSON response")
+	}
 }
 
 func (provider client) live(response http.ResponseWriter, request *http.Request) {
@@ -150,13 +163,21 @@ func (provider client) live(response http.ResponseWriter, request *http.Request)
 		response.WriteHeader(502)
 		return
 	}
-	defer source.CloseNow()
+	defer func() {
+		if err := source.CloseNow(); err != nil {
+			slog.Error("Failed to close connection")
+		}
+	}()
 	source.SetReadLimit(8 << 20)
 	destination, err := websocket.Accept(response, request, nil)
 	if err != nil {
 		return
 	}
-	defer destination.CloseNow()
+	defer func() {
+		if err := destination.CloseNow(); err != nil {
+			slog.Error("Failed to close connection")
+		}
+	}()
 	ctx = destination.CloseRead(ctx)
 	for {
 		_, frame, err := source.Read(ctx)

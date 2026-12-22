@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 )
 
@@ -34,7 +35,9 @@ func writeFailure(response http.ResponseWriter, err error) {
 	var failure rejection
 	if errors.As(err, &failure) {
 		response.WriteHeader(failure.status)
-		response.Write(failure.body)
+		if _, err := response.Write(failure.body); err != nil {
+			slog.Warn("failed to write Seerr error response")
+		}
 		return
 	}
 	response.WriteHeader(http.StatusBadGateway)
@@ -69,15 +72,17 @@ func (session *session) call(ctx context.Context, method, route string, body, ta
 	if err != nil {
 		return err
 	}
-	defer result.Body.Close()
-	for _, cookie := range result.Cookies() {
-		if cookie.Name == "connect.sid" {
-			session.token = cookie.Value
-			session.rotate(cookie.Value)
+	defer func() {
+		if err := result.Body.Close(); err != nil {
+			slog.Warn("failed to close Seerr response")
 		}
-	}
+	}()
+	session.acceptCookies(result)
 	if result.StatusCode >= 400 {
-		message, _ := io.ReadAll(io.LimitReader(result.Body, 1<<16))
+		message, err := io.ReadAll(io.LimitReader(result.Body, 1<<16))
+		if err != nil {
+			return err
+		}
 		return rejection{result.StatusCode, message}
 	}
 	if result.StatusCode < 200 || result.StatusCode >= 300 {
@@ -87,4 +92,13 @@ func (session *session) call(ctx context.Context, method, route string, body, ta
 		return nil
 	}
 	return json.NewDecoder(io.LimitReader(result.Body, 16<<20)).Decode(target)
+}
+
+func (session *session) acceptCookies(response *http.Response) {
+	for _, cookie := range response.Cookies() {
+		if cookie.Name == "connect.sid" {
+			session.token = cookie.Value
+			session.rotate(cookie.Value)
+		}
+	}
 }

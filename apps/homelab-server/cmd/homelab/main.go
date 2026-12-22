@@ -30,8 +30,8 @@ func main() {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
 	handler, err := gateway.New(ctx, configuration)
+	cancel()
 	if err != nil {
 		log.Fatal(err)
 	}

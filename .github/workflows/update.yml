@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths-ignore:
       - 'apps/**'
+      - '.github/workflows/apps.yml'
+      - '.github/workflows/update.yml'
       - '.github/workflows/publish-homelab-server.yml'
   workflow_dispatch:
 

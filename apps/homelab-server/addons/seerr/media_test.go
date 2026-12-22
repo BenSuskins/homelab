@@ -35,7 +35,9 @@ func (fake *mediaFake) ServeHTTP(response http.ResponseWriter, request *http.Req
 		response.WriteHeader(404)
 		return
 	}
-	io.WriteString(response, body)
+	if _, err := io.WriteString(response, body); err != nil {
+		return
+	}
 }
 
 func (fake *mediaFake) run(test *testing.T, method, path string, status int, target any) {
@@ -123,7 +125,9 @@ func TestSearchEncodesReservedCharacters(test *testing.T) {
 	var sent []string
 	service := http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		sent = append(sent, request.URL.RawQuery)
-		io.WriteString(response, `{"results":[]}`)
+		if _, err := io.WriteString(response, `{"results":[]}`); err != nil {
+			test.Error(err)
+		}
 	})
 	provider := client{
 		addon.Connection{Origin: "https://media.test", Transport: addontest.InMemory{Service: service}},
@@ -233,17 +237,17 @@ func TestOptionalLookupRotatesCookieWithoutCommittingResponse(test *testing.T) {
 		}
 		switch request.URL.Path {
 		case "/api/v1/auth/me":
-			io.WriteString(response, `{"id":7}`)
+			writeTestResponse(test, response, `{"id":7}`)
 		case "/api/v1/request":
 			http.SetCookie(response, &http.Cookie{Name: "connect.sid", Value: "rotated"})
-			http.Error(response, "optional request unavailable", 503)
+			http.Error(response, "optional request unavailable", http.StatusServiceUnavailable)
 		case "/api/v1/movie/10":
 			if request.Header.Get("Cookie") != "connect.sid=rotated" {
 				test.Error("missed rotated cookie")
 			}
-			io.WriteString(response, `{"title":"Arrival"}`)
+			writeTestResponse(test, response, `{"title":"Arrival"}`)
 		case "/api/v1/movie/10/recommendations":
-			io.WriteString(response, `{"results":[{"id":11,"title":"Contact"}]}`)
+			writeTestResponse(test, response, `{"results":[{"id":11,"title":"Contact"}]}`)
 		default:
 			test.Errorf("unexpected route %s", request.URL)
 		}

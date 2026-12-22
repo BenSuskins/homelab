@@ -17,7 +17,7 @@ func TestRequestPageSkipsPagesWithoutIssues(test *testing.T) {
 	upstream := http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		switch request.URL.Path {
 		case "/api/v1/auth/me":
-			fmt.Fprint(response, `{"id":7}`)
+			writeTestResponse(test, response, `{"id":7}`)
 		case "/api/v1/request":
 			if request.URL.Query().Get("requestedBy") != "7" {
 				test.Error("missing requestedBy filter")
@@ -25,10 +25,10 @@ func TestRequestPageSkipsPagesWithoutIssues(test *testing.T) {
 			offset := request.URL.Query().Get("skip")
 			offsets = append(offsets, offset)
 			if offset == "0" {
-				fmt.Fprint(response, `{"results":[{"id":1,"status":1}],"pageInfo":{"results":3}}`)
+				writeTestResponse(test, response, `{"results":[{"id":1,"status":1}],"pageInfo":{"results":3}}`)
 				return
 			}
-			fmt.Fprint(response, `{"results":[{"id":2,"status":3}],"pageInfo":{"results":3}}`)
+			writeTestResponse(test, response, `{"results":[{"id":2,"status":3}],"pageInfo":{"results":3}}`)
 		default:
 			test.Errorf("unexpected upstream path %s", request.URL.Path)
 			response.WriteHeader(http.StatusNotFound)
@@ -61,12 +61,19 @@ func TestRequestPageRejectsAllScopeForNonManager(test *testing.T) {
 			response.WriteHeader(http.StatusInternalServerError)
 			return
 		}
-		fmt.Fprint(response, `{"id":7,"permissions":0}`)
+		writeTestResponse(test, response, `{"id":7,"permissions":0}`)
 	})
 	provider := client{addon.Connection{Origin: "https://media.test", Transport: addontest.InMemory{Service: upstream}}}
 	response := httptest.NewRecorder()
 	provider.page(response, httptest.NewRequest(http.MethodGet, "/?scope=all&status=all&kind=all&offset=0", nil))
 	if response.Code != http.StatusForbidden {
 		test.Fatalf("status = %d, want %d", response.Code, http.StatusForbidden)
+	}
+}
+
+func writeTestResponse(test *testing.T, response http.ResponseWriter, body string) {
+	test.Helper()
+	if _, err := fmt.Fprint(response, body); err != nil {
+		test.Error(err)
 	}
 }

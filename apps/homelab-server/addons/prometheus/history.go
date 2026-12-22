@@ -46,19 +46,7 @@ func (provider client) history(ctx context.Context, selected window, end int64) 
 		if err != nil {
 			return history{}, err
 		}
-		lines := make([]series, 0, len(samples))
-		for _, entry := range samples {
-			points := make([]point, 0, len(entry.Values))
-			for _, pair := range entry.Values {
-				if value, ok := reading(pair); ok {
-					points = append(points, value)
-				}
-			}
-			lines = append(
-				lines,
-				series{Labels: map[string]string{"host": entry.Metric["host"]}, Points: points},
-			)
-		}
+		lines := historySeries(samples)
 		switch metric {
 		case "cpu":
 			result.CPU = lines
@@ -75,6 +63,20 @@ func (provider client) history(ctx context.Context, selected window, end int64) 
 		}
 	}
 	return result, nil
+}
+
+func historySeries(samples []sample) []series {
+	lines := make([]series, 0, len(samples))
+	for _, entry := range samples {
+		points := make([]point, 0, len(entry.Values))
+		for _, pair := range entry.Values {
+			if value, ok := reading(pair); ok {
+				points = append(points, value)
+			}
+		}
+		lines = append(lines, series{Labels: map[string]string{"host": entry.Metric["host"]}, Points: points})
+	}
+	return lines
 }
 
 // Keep older readings in charts without reporting them as current values.
