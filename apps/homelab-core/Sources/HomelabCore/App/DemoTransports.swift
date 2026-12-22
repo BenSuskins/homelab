@@ -69,16 +69,23 @@ public struct DemoMediaTransport: ServerTransport {
     ]
 
     public init() {}
+    private func presentationJSON(path: String) async throws -> String {
+        guard let detailsURL = URL(string: path.replacingOccurrences(of: "/presentation/", with: "/")) else {
+            throw URLError(.badURL)
+        }
+        let details = try await send(URLRequest(url: detailsURL))
+        return """
+        {"details":\(String(decoding: details.data, as: UTF8.self)),"requested":[],"remaining":[],"editSeasons":[],
+         "seasonHeading":"Requested seasons","profiles":[],"quality":"","defaultLabel":"Service default",
+         "requestLabel":"Request title","more":false,"edit":false,"deleteRequest":false,"summary":"Demo"}
+        """
+    }
+
     public func send(_ request: URLRequest) async throws -> ServerResponse {
         let path = request.url?.path ?? ""
         let json: String
         if path.contains("/presentation/") {
-            let details = try await send(URLRequest(url: URL(string: path.replacingOccurrences(of: "/presentation/", with: "/"))!))
-            json = """
-            {"details":\(String(decoding: details.data, as: UTF8.self)),"requested":[],"remaining":[],"editSeasons":[],
-             "seasonHeading":"Requested seasons","profiles":[],"quality":"","defaultLabel":"Service default",
-             "requestLabel":"Request title","more":false,"edit":false,"deleteRequest":false,"summary":"Demo"}
-            """
+            json = try await presentationJSON(path: path)
         } else if let discovery = discoveryJSON(for: request, path: path) {
             json = discovery
         } else if path.hasSuffix("request") { json = "{\"viewer\":{\"canManageRequests\":false},\"summary\":\"1 processing\",\"homeSummary\":\"1 processing\",\"nextOffset\":1,\"hasMore\":false,\"results\":[{\"id\":1,\"status\":2,\"category\":\"processing\",\"media\":{\"tmdbId\":1,\"mediaType\":\"movie\",\"title\":\"Example film\",\"status\":3}}]}" }

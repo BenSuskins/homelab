@@ -37,9 +37,11 @@ func operations(connection addon.Connection) []addon.Operation {
 	}
 }
 
-var errModeChanged = errors.New("speed profile changed")
-var errInput = errors.New("invalid queue command")
-var errUpstream = errors.New("qBittorrent unavailable")
+var (
+	errModeChanged = errors.New("speed profile changed")
+	errInput       = errors.New("invalid queue command")
+	errUpstream    = errors.New("qBittorrent unavailable")
+)
 
 func (provider client) call(ctx context.Context, path string, fields url.Values) ([]byte, error) {
 	method := http.MethodGet
@@ -93,12 +95,12 @@ func (provider client) command(response http.ResponseWriter, request *http.Reque
 		return
 	}
 	err := provider.execute(request.Context(), input)
-	switch err {
-	case nil:
+	switch {
+	case err == nil:
 		response.WriteHeader(http.StatusNoContent)
-	case errModeChanged:
+	case errors.Is(err, errModeChanged):
 		response.WriteHeader(http.StatusConflict)
-	case errInput:
+	case errors.Is(err, errInput):
 		response.WriteHeader(http.StatusBadRequest)
 	default:
 		response.WriteHeader(http.StatusBadGateway)

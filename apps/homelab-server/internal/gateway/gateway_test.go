@@ -121,7 +121,8 @@ func TestProviderBoundary(test *testing.T) {
 		method, path, key, body string
 		status                  int
 	}{
-		{"POST", dispatch, read, "", 403}, {"POST", dispatch, write, `{"ref":"other"}`, 400},
+		{"POST", dispatch, read, "", 403},
+		{"POST", dispatch, write, `{"ref":"other"}`, 400},
 		{"POST", dispatch, write, `{"ref":"main","inputs":{"env":"test"}}`, 200},
 		{"GET", "/pulls", read, "", 200},
 		{"POST", "/graphql", read, `{"query":"mutation{}"}`, 403},

@@ -36,7 +36,7 @@ func (store *Store) Open(dir, secret, issuer, clientID, origin string) error {
 		return nil
 	}
 	store.dir = dir
-	if err := os.MkdirAll(dir, 0700); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
 	key, err := hkdf.Key(

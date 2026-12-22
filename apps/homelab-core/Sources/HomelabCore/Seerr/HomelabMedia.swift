@@ -81,7 +81,12 @@ public struct SeerrSearchResult: Decodable, Identifiable, Sendable, Equatable {
         case badge
     }
 
-    fileprivate static let discoveryMediaType = CodingUserInfoKey(rawValue: "seerr.discoveryMediaType")!
+    fileprivate static let discoveryMediaType: CodingUserInfoKey = {
+        guard let key = CodingUserInfoKey(rawValue: "seerr.discoveryMediaType") else {
+            preconditionFailure("CodingUserInfoKey accepts any string")
+        }
+        return key
+    }()
 
     public init(id: Int, mediaType: SeerrMediaType, title: String, overview: String? = nil,
                 posterPath: String? = nil, releaseDate: String? = nil) {
