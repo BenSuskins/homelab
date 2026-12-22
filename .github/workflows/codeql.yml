@@ -49,7 +49,7 @@ jobs:
     uses: ./.github/workflows/security-scan.yml
     with:
       languages: '[{"language":"go","build-mode":"manual"}]'
-      go-version: '1.25.x'
+      go-version: '1.27.x'
       go-cache-dependency-path: apps/homelab-server/go.sum
       manual-build-working-directory: apps/homelab-server
       manual-build-command: go build ./...
