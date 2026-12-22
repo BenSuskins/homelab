@@ -16,7 +16,6 @@ concurrency:
 
 permissions:
   contents: read
-  pull-requests: write
 
 env:
   AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
@@ -30,8 +29,14 @@ env:
 
 jobs:
   plan-pr:
-    if: github.event_name == 'pull_request'
+    # A pull request from a fork must never run on the home network's runner.
+    # A fork can edit this file, so the repository's approval setting for outside
+    # contributors is still what stops one.
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: self-hosted
+    permissions:
+      contents: read
+      pull-requests: write
     strategy:
       fail-fast: false
       matrix:
@@ -161,11 +166,21 @@ jobs:
           terraform show -no-color tfplan >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
 
-      - name: Upload plan artifact
+      # A saved plan holds every input variable in plain text, API tokens
+      # included, and anyone can download artifacts from a public repository. The
+      # state bucket's key is the passphrase because both jobs already have it.
+      - name: Encrypt plan
+        run: |
+          openssl enc -aes-256-cbc -pbkdf2 -salt -in tfplan -out tfplan.enc -pass env:AWS_SECRET_ACCESS_KEY
+          rm tfplan
+
+      - name: Upload encrypted plan
         uses: actions/upload-artifact@v7
         with:
           name: tfplan-${{ matrix.dir }}
-          path: terraform/${{ matrix.dir }}/tfplan
+          path: terraform/${{ matrix.dir }}/tfplan.enc
+          if-no-files-found: error
+          retention-days: 7
 
   apply:
     if: github.event_name != 'pull_request'
@@ -195,8 +210,15 @@ jobs:
           name: tfplan-${{ matrix.dir }}
           path: terraform/${{ matrix.dir }}
 
+      - name: Decrypt plan
+        run: openssl enc -d -aes-256-cbc -pbkdf2 -in tfplan.enc -out tfplan -pass env:AWS_SECRET_ACCESS_KEY
+
       - name: Terraform Apply
         run: terraform apply tfplan
+
+      - name: Remove plan files
+        if: always()
+        run: rm -f tfplan tfplan.enc
 
       - name: Post apply to job summary
         if: always()
