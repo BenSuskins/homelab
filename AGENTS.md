@@ -39,7 +39,7 @@ Alert rules and mute times live in `config/grafana/provisioning/alerting/`. Cont
 - `apps/homelab-ios/` contains the iOS app and widgets. `Homelab.xcodeproj` is committed and is the Xcode Cloud source of truth. Add new source files to both the project group and the target's sources build phase.
 - `GitHubTransport` is the seam for GitHub access. Keep `openPullRequests()` on GraphQL because the REST list endpoint omits mergeability.
 - Build Loki and Prometheus query strings with `QueryEncoding`; `URLComponents.queryItems` leaves `+` unescaped for Go query parsing.
-- Keep `paths-ignore: ['apps/**']` in `update.yml` so app-only changes do not deploy infrastructure. `apps.yml` is the Swift workflow and requires a GitHub-hosted macOS runner.
+- Keep `paths-ignore: ['apps/**']` in `update.yml` so app-only changes do not deploy infrastructure. `ci.yml` tests the apps and publishes the server image. Its Swift jobs require a GitHub-hosted macOS runner.
 
 From `apps/homelab-menubar/`, `make test` runs both package test suites. Other supported commands include `make bundle`, `make install`, `make ios-generate`, and `make ios-build`.
 
