@@ -7,10 +7,12 @@ on:
       - 'apps/**'
       - '.github/workflows/apps.yml'
       - '.github/workflows/ci.yml'
+      - '.github/workflows/codeql.yml'
       - '.github/workflows/update.yml'
       - '.github/workflows/publish-homelab-server.yml'
       - '.github/workflows/detect-changes.yml'
       - '.github/workflows/publish-container.yml'
+      - '.github/workflows/security-scan.yml'
       - '.github/workflows/verify-go.yml'
   workflow_dispatch:
 

@@ -1,0 +1,75 @@
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '11 6 * * 4'
+  workflow_dispatch:
+
+# A new push cancels the scan it replaces. The weekly scan covers everything.
+concurrency:
+  group: codeql-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    uses: ./.github/workflows/detect-changes.yml
+    with:
+      areas: |
+        actions: .github/workflows
+        go: apps/homelab-server .github/workflows/codeql.yml .github/workflows/security-scan.yml
+        swift: apps/homelab-core apps/homelab-ios .github/workflows/codeql.yml .github/workflows/security-scan.yml
+
+  actions:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.changed), 'actions')
+    permissions:
+      security-events: write
+      packages: read
+      actions: read
+      contents: read
+    uses: ./.github/workflows/security-scan.yml
+    with:
+      languages: '[{"language":"actions","build-mode":"none"}]'
+
+  go:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.changed), 'go')
+    permissions:
+      security-events: write
+      packages: read
+      actions: read
+      contents: read
+    uses: ./.github/workflows/security-scan.yml
+    with:
+      languages: '[{"language":"go","build-mode":"manual"}]'
+      go-version: '1.25.x'
+      go-cache-dependency-path: apps/homelab-server/go.sum
+      manual-build-working-directory: apps/homelab-server
+      manual-build-command: go build ./...
+
+  # Runs on a Mac, so it is skipped unless the iOS app or its shared code changed.
+  swift:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.changed), 'swift')
+    permissions:
+      security-events: write
+      packages: read
+      actions: read
+      contents: read
+    uses: ./.github/workflows/security-scan.yml
+    with:
+      languages: '[{"language":"swift","build-mode":"manual"}]'
+      manual-build-working-directory: apps/homelab-ios
+      manual-build-command: >-
+        xcodebuild clean build
+        -project Homelab.xcodeproj
+        -scheme Homelab
+        -destination 'generic/platform=iOS'
+        CODE_SIGNING_ALLOWED=NO
