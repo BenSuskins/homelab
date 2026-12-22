@@ -112,7 +112,7 @@ struct WidgetSurface<Content: View>: View {
     var body: some View {
         content
             .homelabPalette(colorScheme)
-            .widgetURL(URL(string: "homelab://\(route)")!)
+            .widgetURL(URL(string: "homelab://\(route)"))
             .containerBackground(for: .widget) {
                 Palette.forScheme(colorScheme).canvas
             }

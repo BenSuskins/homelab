@@ -14,7 +14,7 @@ public struct RepositoryReference: Sendable, Equatable, Codable {
     public var slug: String { "\(owner)/\(name)" }
 
     public var browserURL: URL {
-        URL(string: "https://github.com/\(slug)")!
+        URL(string: "https://github.com")!.appendingPathComponent(slug)
     }
 
     public var actionsURL: URL {

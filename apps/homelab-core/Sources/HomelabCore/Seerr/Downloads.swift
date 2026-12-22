@@ -86,7 +86,8 @@ public struct HomelabDownloads: Sendable {
     }
 
     private func call(_ path: String, body: Data? = nil) async throws -> Data {
-        var request = URLRequest(url: URL(string: "/" + path)!)
+        guard let url = URL(string: "/" + path) else { throw Failure.rejected }
+        var request = URLRequest(url: url)
         request.httpMethod = body == nil ? "GET" : "POST"
         request.httpBody = body
         let response = try await transport.send(request)

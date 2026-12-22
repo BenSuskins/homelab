@@ -7,9 +7,12 @@ public struct DispatchableWorkflow: RawRepresentable, Hashable, CaseIterable, Se
         guard rawValue.range(of: #"^[A-Za-z0-9_.-]+\.ya?ml$"#, options: .regularExpression) != nil else { return nil }
         self.rawValue = rawValue
     }
-    public static let update = Self(rawValue: "update.yml")!
-    public static let terraform = Self(rawValue: "terraform.yml")!
-    public static let clean = Self(rawValue: "clean.yml")!
+    private init(knownFileName: String) {
+        rawValue = knownFileName
+    }
+    public static let update = Self(knownFileName: "update.yml")
+    public static let terraform = Self(knownFileName: "terraform.yml")
+    public static let clean = Self(knownFileName: "clean.yml")
     public static let allCases = [update, terraform, clean]
 
     public var id: String { rawValue }

@@ -88,6 +88,7 @@ type transport struct {
 func (observer *Observer) Transport(addon string, next http.RoundTripper) http.RoundTripper {
 	return transport{next: next, addon: addon, observer: observer}
 }
+
 func (t transport) RoundTrip(request *http.Request) (*http.Response, error) {
 	start := time.Now()
 	response, err := t.next.RoundTrip(request)
