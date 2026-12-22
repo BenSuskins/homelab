@@ -60,6 +60,7 @@ func (item mediaRequest) editable(viewer account, kind string) bool {
 	return item.Status == 1 &&
 		(viewer.managesRequests() || item.ownedBy(viewer) && (kind == "tv" || viewer.advanced()))
 }
+
 func (viewer account) advanced() bool {
 	return viewer.managesRequests() || viewer.Permissions&8192 != 0
 }

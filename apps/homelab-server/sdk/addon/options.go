@@ -6,8 +6,10 @@ import (
 )
 
 // Option validates a YAML value and returns its public representation.
-type Option func(any) (any, bool)
-type Options map[string]Option
+type (
+	Option  func(any) (any, bool)
+	Options map[string]Option
+)
 
 func (options Options) Parse(values map[string]any) (map[string]any, error) {
 	if len(values) == 0 {

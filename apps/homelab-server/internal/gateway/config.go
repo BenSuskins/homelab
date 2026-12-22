@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -65,7 +66,7 @@ func Load(data []byte, registry addon.Registry) (Config, error) {
 	var config Config
 	decoder := yaml.NewDecoder(strings.NewReader(string(data)))
 	decoder.KnownFields(true)
-	if decoder.Decode(&file) != nil || decoder.Decode(new(any)) != io.EOF || file.Version != 1 {
+	if decoder.Decode(&file) != nil || !errors.Is(decoder.Decode(new(any)), io.EOF) || file.Version != 1 {
 		return config, fmt.Errorf("expected a single version 1 config.yml with known keys")
 	}
 	config.Name = file.Server.Name

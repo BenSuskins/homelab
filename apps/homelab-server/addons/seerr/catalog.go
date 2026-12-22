@@ -19,6 +19,7 @@ var availabilityBadges = map[int]addon.Component{
 	6: {Symbol: "exclamationmark", Label: "Blocklisted", Tone: "negative"},
 	7: {Symbol: "exclamationmark", Label: "Deleted", Tone: "negative"},
 }
+
 var requestBadges = map[int]addon.Component{
 	1: {Symbol: "clock", Label: "Pending", Tone: "warning"},
 	2: {Symbol: "checkmark.circle", Label: "Approved", Tone: "positive"},
@@ -98,6 +99,7 @@ func (item candidate) ready(kind string) card {
 	}
 	return result
 }
+
 func priority(status int) int {
 	for rank, value := range []int{1, 2, 5, 4, 3} {
 		if status == value {
@@ -120,6 +122,7 @@ func normalized(name string) string {
 		return unicode.ToLower(letter)
 	}, norm.NFD.String(strings.TrimSpace(name)))
 }
+
 func (provider client) catalog(path string) http.HandlerFunc {
 	return func(response http.ResponseWriter, request *http.Request) {
 		session := provider.session(response, request)

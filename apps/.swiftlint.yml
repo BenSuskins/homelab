@@ -4,6 +4,7 @@ only_rules:
   - void_function_in_ternary
   - force_cast
   - force_try
+  - force_unwrapping
   - duplicate_conditions
   - duplicate_imports
   - identical_operands

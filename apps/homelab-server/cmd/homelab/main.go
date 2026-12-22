@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"log"
 	"log/slog"
@@ -29,13 +30,14 @@ func main() {
 	if *check {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	background := context.Background()
+	ctx, cancel := context.WithTimeout(background, 15*time.Second)
 	handler, err := gateway.New(ctx, configuration)
 	cancel()
 	if err != nil {
 		log.Fatal(err)
 	}
-	metricsListener, err := net.Listen("tcp", ":9090")
+	metricsListener, err := new(net.ListenConfig).Listen(background, "tcp", ":9090")
 	if err != nil {
 		slog.Error("metrics listener failed", "category", observability.Category(err))
 		os.Exit(1)
@@ -44,14 +46,20 @@ func main() {
 	metricsMux.Handle("GET /metrics", observability.Default.Metrics())
 	metricsServer := http.Server{Handler: metricsMux, ReadHeaderTimeout: 5 * time.Second}
 	go func() {
-		if err := metricsServer.Serve(metricsListener); err != nil && err != http.ErrServerClosed {
+		if err := metricsServer.Serve(metricsListener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			slog.Error("metrics server stopped", "category", observability.Category(err))
 			os.Exit(1)
 		}
 	}()
 	slog.Info("server started", "port", 8080, "metrics_port", 9090)
-	httpServer := http.Server{Addr: ":8080", Handler: handler,
-		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 20 * time.Second, WriteTimeout: 45 * time.Second, IdleTimeout: 90 * time.Second}
+	httpServer := http.Server{
+		Addr:              ":8080",
+		Handler:           handler,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       20 * time.Second,
+		WriteTimeout:      45 * time.Second,
+		IdleTimeout:       90 * time.Second,
+	}
 	log.Fatal(httpServer.ListenAndServe())
 }
 

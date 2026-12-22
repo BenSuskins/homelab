@@ -3,27 +3,94 @@ version: "2"
 linters:
   default: none
   enable:
+    - depguard
     - dupl
     - errcheck
+    - errorlint
+    - exhaustive
     - funlen
     - gocognit
     - gocritic
     - ineffassign
     - nestif
+    - nilerr
+    - noctx
+    - nolintlint
     - revive
     - staticcheck
     - unparam
     - unused
     - varnamelen
   settings:
+    depguard:
+      # Tests are exempt.
+      rules:
+        core:
+          files:
+            - "**/internal/session/**"
+            - "**/internal/access/**"
+            - "!$test"
+          deny:
+            - pkg: net/http
+              desc: Sessions and access rules must not know about transport.
+            - pkg: github.com/BenSuskins/homelab/apps/homelab-server/internal/authelia
+              desc: Dependencies point inwards. Adapters depend on sessions and access rules.
+            - pkg: github.com/BenSuskins/homelab/apps/homelab-server/internal/gateway
+              desc: Dependencies point inwards. Adapters depend on sessions and access rules.
+            - pkg: github.com/BenSuskins/homelab/apps/homelab-server/internal/sessionfile
+              desc: Dependencies point inwards. Adapters depend on sessions and access rules.
+            - pkg: github.com/BenSuskins/homelab/apps/homelab-server/addons
+              desc: Sessions and access rules must not know about addons.
+        sdk:
+          files:
+            - "**/sdk/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/BenSuskins/homelab/apps/homelab-server/internal
+              desc: The SDK must not depend on the server that hosts it.
+            - pkg: github.com/BenSuskins/homelab/apps/homelab-server/addons
+              desc: The SDK must not depend on individual addons.
+        addons:
+          files:
+            - "**/addons/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/BenSuskins/homelab/apps/homelab-server/internal/access
+              desc: Addons use the SDK. They must not reach into the server.
+            - pkg: github.com/BenSuskins/homelab/apps/homelab-server/internal/authelia
+              desc: Addons use the SDK. They must not reach into the server.
+            - pkg: github.com/BenSuskins/homelab/apps/homelab-server/internal/gateway
+              desc: Addons use the SDK. They must not reach into the server.
+            - pkg: github.com/BenSuskins/homelab/apps/homelab-server/internal/session
+              desc: Addons use the SDK. They must not reach into the server.
+        server:
+          files:
+            - "**/internal/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/BenSuskins/homelab/apps/homelab-server/addons
+              desc: The registry connects addons at startup. The server must not import them.
     errcheck:
       check-blank: true
     gocognit:
       min-complexity: 15
     nestif:
       min-complexity: 3
+    nolintlint:
+      require-explanation: true
+      require-specific: true
     revive:
       enable-default-rules: false
       rules:
         - name: max-control-nesting
           arguments: [3]
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters:
+          - noctx
+
+formatters:
+  enable:
+    - gofumpt
+    - goimports

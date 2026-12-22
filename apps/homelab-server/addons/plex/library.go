@@ -109,25 +109,28 @@ func (client library) authorize(ctx context.Context, identifier, token string) e
 	return libraryFailure{category: "not_shared"}
 }
 
-type section struct{ Key, Type string }
-type metadata struct {
-	RatingKey        string `json:"ratingKey"`
-	Title            string `json:"title"`
-	GrandparentTitle string `json:"grandparentTitle,omitempty"`
-	ParentIndex      *int   `json:"parentIndex,omitempty"`
-	Index            *int   `json:"index,omitempty"`
-	Summary          string `json:"summary,omitempty"`
-	AddedAt          int64  `json:"addedAt"`
-	Thumb            string `json:"thumb,omitempty"`
-	GrandparentThumb string `json:"grandparentThumb,omitempty"`
-	// Plex sends both "guid" (a string) and "Guid" (a list). Go matches keys
-	// case-insensitively, so without this field the string breaks Guids.
-	GUID   string                `json:"guid,omitempty"`
-	Guids  []struct{ ID string } `json:"Guid,omitempty"`
-	Viewed int64                 `json:"lastViewedAt,omitempty"`
-	Count  int                   `json:"viewCount,omitempty"`
-	Leaves int                   `json:"viewedLeafCount,omitempty"`
-}
+type (
+	section  struct{ Key, Type string }
+	metadata struct {
+		RatingKey        string `json:"ratingKey"`
+		Title            string `json:"title"`
+		GrandparentTitle string `json:"grandparentTitle,omitempty"`
+		ParentIndex      *int   `json:"parentIndex,omitempty"`
+		Index            *int   `json:"index,omitempty"`
+		Summary          string `json:"summary,omitempty"`
+		AddedAt          int64  `json:"addedAt"`
+		Thumb            string `json:"thumb,omitempty"`
+		GrandparentThumb string `json:"grandparentThumb,omitempty"`
+		// Plex sends both "guid" (a string) and "Guid" (a list). Go matches keys
+		// case-insensitively, so without this field the string breaks Guids.
+		GUID   string                `json:"guid,omitempty"`
+		Guids  []struct{ ID string } `json:"Guid,omitempty"`
+		Viewed int64                 `json:"lastViewedAt,omitempty"`
+		Count  int                   `json:"viewCount,omitempty"`
+		Leaves int                   `json:"viewedLeafCount,omitempty"`
+	}
+)
+
 type Seed struct {
 	Type   string `json:"type"`
 	ID     int    `json:"id"`
@@ -186,6 +189,7 @@ func (client library) sections(ctx context.Context) ([]section, error) {
 		func(source section) bool { return source.Type != "movie" && source.Type != "show" },
 	), nil
 }
+
 func (client library) arrivals(ctx context.Context) ([]metadata, error) {
 	sources, err := client.sections(ctx)
 	if err != nil {
