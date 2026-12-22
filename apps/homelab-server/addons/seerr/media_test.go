@@ -125,7 +125,9 @@ func TestSearchEncodesReservedCharacters(test *testing.T) {
 	var sent []string
 	service := http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		sent = append(sent, request.URL.RawQuery)
-		io.WriteString(response, `{"results":[]}`)
+		if _, err := io.WriteString(response, `{"results":[]}`); err != nil {
+			test.Error(err)
+		}
 	})
 	provider := client{
 		addon.Connection{Origin: "https://media.test", Transport: addontest.InMemory{Service: service}},
