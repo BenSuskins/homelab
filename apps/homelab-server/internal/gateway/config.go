@@ -108,28 +108,18 @@ func loadAddons(settings map[string]yaml.Node, registry addon.Registry) ([]Insta
 		return nil, err
 	}
 	for _, definition := range definitions {
-		id := definition.ID
-		node, exists := settings[id]
+		identifier := definition.ID
+		node, exists := settings[identifier]
 		if !exists {
 			continue
 		}
-		delete(settings, id)
-		integration, err := definition.Configure(node)
+		delete(settings, identifier)
+		instance, enabled, err := configureAddon(definition, node)
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", id, err)
+			return nil, err
 		}
-		if !integration.Enabled {
+		if !enabled {
 			continue
-		}
-		if !validOrigin(integration.Origin, true) {
-			return nil, fmt.Errorf("invalid %s origin", id)
-		}
-		instance := Instance{ID: id, URL: integration.Origin, definition: definition, integration: integration}
-		if env := definition.SecretEnv; env != "" {
-			instance.Token = strings.TrimSpace(os.Getenv(env))
-			if instance.Token == "" {
-				return nil, fmt.Errorf("missing %s", env)
-			}
 		}
 		instances = append(instances, instance)
 	}
@@ -140,4 +130,25 @@ func loadAddons(settings map[string]yaml.Node, registry addon.Registry) ([]Insta
 		return nil, fmt.Errorf("enable at least one addon")
 	}
 	return instances, nil
+}
+
+func configureAddon(definition addon.Definition, node yaml.Node) (Instance, bool, error) {
+	integration, err := definition.Configure(node)
+	if err != nil {
+		return Instance{}, false, fmt.Errorf("%s: %w", definition.ID, err)
+	}
+	if !integration.Enabled {
+		return Instance{}, false, nil
+	}
+	if !validOrigin(integration.Origin, true) {
+		return Instance{}, false, fmt.Errorf("invalid %s origin", definition.ID)
+	}
+	instance := Instance{ID: definition.ID, URL: integration.Origin, definition: definition, integration: integration}
+	if env := definition.SecretEnv; env != "" {
+		instance.Token = strings.TrimSpace(os.Getenv(env))
+		if instance.Token == "" {
+			return Instance{}, false, fmt.Errorf("missing %s", env)
+		}
+	}
+	return instance, true, nil
 }

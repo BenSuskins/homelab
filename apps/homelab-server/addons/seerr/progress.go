@@ -79,21 +79,33 @@ func (source *mediaRequest) prepare() string {
 	if source.Status == 2 && availability != 5 && availability != 6 && availability != 7 {
 		current = progress(source.selected(queue))
 	}
-	category := "unknown"
+	category := requestCategory(source.Status, availability, current)
+	source.LibraryReadings = libraryReadings(queue, availability, current)
+	source.Category = category
+	source.Transfer = current
+	source.decorate(availability)
+	return category
+}
+
+func requestCategory(status, availability int, current *transfer) string {
 	switch {
-	case source.Status == 3 || source.Status == 4 || availability == 6 || availability == 7:
-		category = "issue"
-	case source.Status == 1:
-		category = "pending"
-	case source.Status == 5 || availability == 5:
-		category = "ready"
+	case status == 3 || status == 4 || availability == 6 || availability == 7:
+		return "issue"
+	case status == 1:
+		return "pending"
+	case status == 5 || availability == 5:
+		return "ready"
 	case current != nil && current.Stage == "Download failed":
-		category = "issue"
+		return "issue"
 	case current != nil && current.Stage == "Downloading":
-		category = "downloading"
-	case source.Status == 2 || availability >= 2 && availability <= 7:
-		category = "processing"
+		return "downloading"
+	case status == 2 || availability >= 2 && availability <= 7:
+		return "processing"
 	}
+	return "unknown"
+}
+
+func libraryReadings(queue []queueItem, availability int, current *transfer) map[string]string {
 	readings := map[string]string{}
 	for _, entry := range queue {
 		if entry.DownloadID == "" {
@@ -114,11 +126,7 @@ func (source *mediaRequest) prepare() string {
 			readings[strings.ToLower(entry.DownloadID)] = label
 		}
 	}
-	source.LibraryReadings = readings
-	source.Category = category
-	source.Transfer = current
-	source.decorate(availability)
-	return category
+	return readings
 }
 
 func (source mediaRequest) selected(queue []queueItem) []queueItem {

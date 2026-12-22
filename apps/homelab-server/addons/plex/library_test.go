@@ -16,38 +16,33 @@ func (service fakePlex) RoundTrip(request *http.Request) (*http.Response, error)
 	token := request.Header.Get("X-Plex-Token")
 	result := httptest.NewRecorder()
 	result.Header().Set("Content-Type", "application/json")
+	var body string
 	switch request.URL.String() {
 	case "http://library/identity":
 		if token != "" {
 			service.test.Error("unexpected token on identity")
 		}
 		result.Header().Set("Content-Type", "application/xml")
-		io.WriteString(result, `<MediaContainer machineIdentifier="home"/>`)
+		body = `<MediaContainer machineIdentifier="home"/>`
 	case "https://clients.plex.tv/api/v2/resources":
 		if token != "person" {
 			service.test.Error("expected personal grant")
 		}
-		io.WriteString(
-			result,
-			`[{"clientIdentifier":"other","accessToken":"other-secret"},{"clientIdentifier":"home","accessToken":"home-secret"}]`,
-		)
+		body = `[{"clientIdentifier":"other","accessToken":"other-secret"},{"clientIdentifier":"home","accessToken":"home-secret"}]`
 	case "http://library/library/sections":
 		if token != "home-secret" {
 			service.test.Error("wrong server credential")
 		}
-		io.WriteString(result, `{"MediaContainer":{"Directory":[{"type":"show","key":"2"}]}}`)
+		body = `{"MediaContainer":{"Directory":[{"type":"show","key":"2"}]}}`
 	case "http://library/library/sections/2/all?sort=addedAt%3Adesc&type=4":
-		io.WriteString(
-			result,
-			`{"MediaContainer":{"Metadata":[{"ratingKey":"5","title":"Pilot","addedAt":100}]}}`,
-		)
+		body = `{"MediaContainer":{"Metadata":[{"ratingKey":"5","title":"Pilot","addedAt":100}]}}`
 	case "http://library/library/sections/2/all?includeGuids=1&sort=lastViewedAt%3Adesc&type=2":
-		io.WriteString(
-			result,
-			`{"MediaContainer":{"Metadata":[{"viewCount":1,"Guid":[{"id":"tmdb://42"}]},{"viewCount":0,"Guid":[{"id":"tmdb://43"}]}]}}`,
-		)
+		body = `{"MediaContainer":{"Metadata":[{"viewCount":1,"Guid":[{"id":"tmdb://42"}]},{"viewCount":0,"Guid":[{"id":"tmdb://43"}]}]}}`
 	default:
 		service.test.Fatalf("unexpected request %s", request.URL)
+	}
+	if _, err := io.WriteString(result, body); err != nil {
+		return nil, err
 	}
 	return result.Result(), nil
 }

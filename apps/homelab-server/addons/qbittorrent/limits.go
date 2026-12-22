@@ -3,6 +3,7 @@ package qbittorrent
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -47,8 +48,10 @@ func (provider client) limits(response http.ResponseWriter, request *http.Reques
 		return
 	}
 	response.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(response).
-		Encode(map[string]any{"turtle": turtle, "download": download, "upload": upload, "maximumKiB": maximumKiB})
+	if err := json.NewEncoder(response).
+		Encode(map[string]any{"turtle": turtle, "download": download, "upload": upload, "maximumKiB": maximumKiB}); err != nil {
+		slog.Error("Failed to write JSON response")
+	}
 }
 
 const maximumKiB = 2147483647 / 1024

@@ -28,23 +28,28 @@ var requestBadges = map[int]addon.Component{
 }
 
 func cover(availability, status int, requested bool) *addon.Component {
-	value, ok := availabilityBadges[availability]
-	if !ok {
-		value, ok = requestBadges[status]
-		if !ok {
-			if !requested {
-				return nil
-			}
+	value, available := availabilityBadges[availability]
+	if !available {
+		value, available = requestBadges[status]
+		if !available && !requested {
+			return nil
+		}
+		if !available {
 			value = addon.Component{Symbol: "clock", Label: "Requested", Tone: "warning"}
 		}
-		if status == 2 {
-			value.Tone = "accent"
-		}
+		value = requestCover(value, status)
 	}
 	if value.Tone == "negative" {
 		value.Label = "Needs attention"
 	}
 	return &value
+}
+
+func requestCover(value addon.Component, status int) addon.Component {
+	if status == 2 {
+		value.Tone = "accent"
+	}
+	return value
 }
 
 type identity struct {
@@ -144,24 +149,28 @@ func (provider client) catalog(path string) http.HandlerFunc {
 			writeFailure(response, err)
 			return
 		}
-		items := []card{}
-		for _, entry := range page.Results {
-			item := entry.ready(kind)
-			if item.Kind != "movie" && item.Kind != "tv" {
-				continue
-			}
-			if match {
-				if (request.URL.Query().Has("series")) != (item.Kind == "tv") ||
-					normalized(item.Title) != normalized(query.Get("query")) {
-					continue
-				}
-				items = append(items, item)
-				break
-			}
-			items = append(items, item)
-		}
+		items := catalogCards(page.Results, kind, match, request.URL.Query().Has("series"), query.Get("query"))
 		send(response, map[string]any{"results": items, "totalPages": page.TotalPages})
 	}
+}
+
+func catalogCards(results []candidate, kind string, match, series bool, query string) []card {
+	items := []card{}
+	for _, entry := range results {
+		item := entry.ready(kind)
+		if item.Kind != "movie" && item.Kind != "tv" {
+			continue
+		}
+		if match {
+			if series != (item.Kind == "tv") || normalized(item.Title) != normalized(query) {
+				continue
+			}
+			items = append(items, item)
+			break
+		}
+		items = append(items, item)
+	}
+	return items
 }
 
 type discoveryRow struct {

@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"os"
 
@@ -92,7 +93,9 @@ func New(ctx context.Context, config Config) (http.Handler, error) {
 
 func respond(response http.ResponseWriter, value any) {
 	response.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(response).Encode(value)
+	if err := json.NewEncoder(response).Encode(value); err != nil {
+		slog.Error("response encoding failed")
+	}
 }
 
 func (gateway *server) routes() http.Handler {
@@ -179,13 +182,13 @@ func (server *server) callback(response http.ResponseWriter, request *http.Reque
 }
 
 func (gateway *server) exchange(response http.ResponseWriter, request *http.Request) {
-	var in struct{ Code, Verifier string }
-	if json.NewDecoder(request.Body).Decode(&in) != nil {
+	var input struct{ Code, Verifier string }
+	if json.NewDecoder(request.Body).Decode(&input) != nil {
 		response.WriteHeader(400)
 		return
 	}
-	ticket, ok := gateway.codes.consume(in.Code)
-	hash := sha256.Sum256([]byte(in.Verifier))
+	ticket, ok := gateway.codes.consume(input.Code)
+	hash := sha256.Sum256([]byte(input.Verifier))
 	if !ok || ticket.challenge != base64.RawURLEncoding.EncodeToString(hash[:]) {
 		response.WriteHeader(401)
 		return

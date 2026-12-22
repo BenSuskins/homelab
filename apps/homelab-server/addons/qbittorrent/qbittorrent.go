@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -63,7 +64,11 @@ func (provider client) call(ctx context.Context, path string, fields url.Values)
 	if err != nil {
 		return nil, err
 	}
-	defer result.Body.Close()
+	defer func() {
+		if err := result.Body.Close(); err != nil {
+			slog.Error("Failed to close connection")
+		}
+	}()
 	if result.StatusCode != http.StatusOK || strings.HasPrefix(result.Header.Get("Content-Type"), "text/html") {
 		return nil, errUpstream
 	}
@@ -122,6 +127,10 @@ func (provider client) execute(ctx context.Context, input command) error {
 	if _, err := hex.DecodeString(input.ID); err != nil {
 		return errInput
 	}
+	return provider.executeTorrent(ctx, input)
+}
+
+func (provider client) executeTorrent(ctx context.Context, input command) error {
 	switch input.Action {
 	case "pause", "resume":
 		return provider.changeQueue(ctx, input.Action, input.ID)

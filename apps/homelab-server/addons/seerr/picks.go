@@ -113,8 +113,8 @@ func (provider client) picks(response http.ResponseWriter, request *http.Request
 		session.recommendations(ctx, group, &ranking, &preferences)
 	}
 	for _, kind := range []string{"movie", "tv"} {
-		id := preferences.best[kind]
-		if id == 0 {
+		genreID := preferences.best[kind]
+		if genreID == 0 {
 			continue
 		}
 		path, label := "movies", "Movies"
@@ -122,9 +122,9 @@ func (provider client) picks(response http.ResponseWriter, request *http.Request
 			path, label = "tv", "TV"
 		}
 		var suggestions catalogPage
-		route := "discover/" + path + "/genre/" + strconv.Itoa(id) + "?page=1"
+		route := "discover/" + path + "/genre/" + strconv.Itoa(genreID) + "?page=1"
 		if session.get(ctx, route, &suggestions) == nil {
-			ranking.add(kind, "More "+preferences.names[kind][id]+" · "+label, kind, suggestions.Results)
+			ranking.add(kind, "More "+preferences.names[kind][genreID]+" · "+label, kind, suggestions.Results)
 		}
 	}
 	send(response, ranking.shelves())
@@ -136,21 +136,22 @@ func (session *session) requestedSeeds(ctx context.Context, viewer account, rank
 	path := "request?take=100&skip=0&filter=all&mediaType=all&sort=added&sortDirection=desc&requestedBy=" + strconv.Itoa(
 		viewer.ID,
 	)
-	if session.get(ctx, path, &page) == nil {
-		for _, item := range page.Results {
-			if item.Media == nil || item.Media.TMDB == nil ||
-				item.RequestedBy != nil && item.RequestedBy.ID != viewer.ID {
-				continue
-			}
-			kind := item.Media.Type
-			if kind == "" {
-				kind = item.Type
-			}
-			key := identity{kind, *item.Media.TMDB}
-			ranking.excluded[key] = true
-			if item.Status != 3 && item.Status != 4 {
-				requested.seeds = append(requested.seeds, key)
-			}
+	if session.get(ctx, path, &page) != nil {
+		return requested
+	}
+	for _, item := range page.Results {
+		if item.Media == nil || item.Media.TMDB == nil ||
+			item.RequestedBy != nil && item.RequestedBy.ID != viewer.ID {
+			continue
+		}
+		kind := item.Media.Type
+		if kind == "" {
+			kind = item.Type
+		}
+		key := identity{kind, *item.Media.TMDB}
+		ranking.excluded[key] = true
+		if item.Status != 3 && item.Status != 4 {
+			requested.seeds = append(requested.seeds, key)
 		}
 	}
 	return requested
@@ -175,17 +176,7 @@ func (session *session) recommendations(ctx context.Context, group source, ranki
 		if session.get(ctx, route, &detail) != nil {
 			continue
 		}
-		for _, genre := range detail.Genres {
-			if genre.ID <= 0 {
-				continue
-			}
-			scores := preferences.counts[key.Kind]
-			scores[genre.ID]++
-			preferences.names[key.Kind][genre.ID] = genre.Name
-			if scores[genre.ID] > scores[preferences.best[key.Kind]] {
-				preferences.best[key.Kind] = genre.ID
-			}
-		}
+		preferences.recordGenres(key.Kind, detail.Genres)
 		if found {
 			continue
 		}
@@ -194,10 +185,28 @@ func (session *session) recommendations(ctx context.Context, group source, ranki
 			len(suggestions.Results) == 0 {
 			continue
 		}
-		if detail.Title == "" {
-			detail.Title = detail.Name
-		}
-		ranking.add(group.name, "Because you "+group.name+" "+detail.Title, key.Kind, suggestions.Results)
+		ranking.add(group.name, "Because you "+group.name+" "+recommendationTitle(detail.Title, detail.Name), key.Kind, suggestions.Results)
 		found = true
+	}
+}
+
+func recommendationTitle(title, name string) string {
+	if title != "" {
+		return title
+	}
+	return name
+}
+
+func (preferences *genrePreferences) recordGenres(kind string, genres []genre) {
+	for _, genre := range genres {
+		if genre.ID <= 0 {
+			continue
+		}
+		scores := preferences.counts[kind]
+		scores[genre.ID]++
+		preferences.names[kind][genre.ID] = genre.Name
+		if scores[genre.ID] > scores[preferences.best[kind]] {
+			preferences.best[kind] = genre.ID
+		}
 	}
 }
