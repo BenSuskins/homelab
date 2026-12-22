@@ -26,14 +26,7 @@ func (details titleDetails) summary(kind string) string {
 		}
 	}
 	if kind == "movie" && details.Runtime > 0 {
-		var parts []string
-		if hours := details.Runtime / 60; hours > 0 {
-			parts = append(parts, strconv.Itoa(hours)+" hr")
-		}
-		if minutes := details.Runtime % 60; minutes > 0 {
-			parts = append(parts, strconv.Itoa(minutes)+" min")
-		}
-		fields = append(fields, strings.Join(parts, " "))
+		fields = append(fields, movieRuntime(details.Runtime))
 	} else if kind == "tv" {
 		for _, minutes := range details.EpisodeRunTime {
 			if minutes > 0 {
@@ -43,6 +36,17 @@ func (details titleDetails) summary(kind string) string {
 		}
 	}
 	return strings.Join(fields, " · ")
+}
+
+func movieRuntime(runtime int) string {
+	var parts []string
+	if hours := runtime / 60; hours > 0 {
+		parts = append(parts, strconv.Itoa(hours)+" hr")
+	}
+	if minutes := runtime % 60; minutes > 0 {
+		parts = append(parts, strconv.Itoa(minutes)+" min")
+	}
+	return strings.Join(parts, " ")
 }
 
 func summarize(items []mediaRequest) string {

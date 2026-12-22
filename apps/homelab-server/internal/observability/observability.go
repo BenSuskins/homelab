@@ -28,45 +28,45 @@ type Observer struct {
 
 func New(logger *slog.Logger) *Observer {
 	registry := prometheus.NewRegistry()
-	o := &Observer{
+	observer := &Observer{
 		registry: registry, logger: logger,
 		requests:         prometheus.NewCounterVec(prometheus.CounterOpts{Name: "homelab_http_requests_total", Help: "Completed HTTP requests by registered route, method and status."}, []string{"route", "method", "status"}),
 		duration:         prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: "homelab_http_request_duration_seconds", Help: "HTTP request duration in seconds.", Buckets: prometheus.DefBuckets}, []string{"route", "method"}),
 		upstream:         prometheus.NewCounterVec(prometheus.CounterOpts{Name: "homelab_upstream_requests_total", Help: "Provider requests by addon and outcome."}, []string{"addon", "outcome"}),
 		upstreamDuration: prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: "homelab_upstream_request_duration_seconds", Help: "Provider request duration in seconds.", Buckets: prometheus.DefBuckets}, []string{"addon"}),
 	}
-	registry.MustRegister(o.requests, o.duration, o.upstream, o.upstreamDuration, collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
-	return o
+	registry.MustRegister(observer.requests, observer.duration, observer.upstream, observer.upstreamDuration, collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
+	return observer
 }
 
 var Default = New(slog.Default())
 
-func (o *Observer) Metrics() http.Handler {
-	return promhttp.HandlerFor(o.registry, promhttp.HandlerOpts{})
+func (observer *Observer) Metrics() http.Handler {
+	return promhttp.HandlerFor(observer.registry, promhttp.HandlerOpts{})
 }
 
 // Route labels are registered ServeMux patterns, never raw request paths.
-func (o *Observer) Middleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		m := httpsnoop.CaptureMetrics(next, w, r)
-		route := r.Pattern
+func (observer *Observer) Middleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		metrics := httpsnoop.CaptureMetrics(next, w, request)
+		route := request.Pattern
 		if route == "" {
 			route = "unmatched"
 		}
-		method := safeMethod(r.Method)
-		status := strconv.Itoa(m.Code)
-		o.requests.WithLabelValues(route, method, status).Inc()
-		o.duration.WithLabelValues(route, method).Observe(m.Duration.Seconds())
-		if route == "GET /v1/bootstrap" && m.Code < 400 {
+		method := safeMethod(request.Method)
+		status := strconv.Itoa(metrics.Code)
+		observer.requests.WithLabelValues(route, method, status).Inc()
+		observer.duration.WithLabelValues(route, method).Observe(metrics.Duration.Seconds())
+		if route == "GET /v1/bootstrap" && metrics.Code < 400 {
 			return
 		}
 		level := slog.LevelInfo
-		if m.Code >= 500 {
+		if metrics.Code >= 500 {
 			level = slog.LevelError
-		} else if m.Code >= 400 {
+		} else if metrics.Code >= 400 {
 			level = slog.LevelWarn
 		}
-		o.logger.Log(r.Context(), level, "http request", "method", method, "route", route, "status", m.Code, "duration_ms", m.Duration.Milliseconds())
+		observer.logger.Log(request.Context(), level, "http request", "method", method, "route", route, "status", metrics.Code, "duration_ms", metrics.Duration.Milliseconds())
 	})
 }
 
@@ -85,12 +85,12 @@ type transport struct {
 	observer *Observer
 }
 
-func (o *Observer) Transport(addon string, next http.RoundTripper) http.RoundTripper {
-	return transport{next: next, addon: addon, observer: o}
+func (observer *Observer) Transport(addon string, next http.RoundTripper) http.RoundTripper {
+	return transport{next: next, addon: addon, observer: observer}
 }
-func (t transport) RoundTrip(r *http.Request) (*http.Response, error) {
+func (t transport) RoundTrip(request *http.Request) (*http.Response, error) {
 	start := time.Now()
-	response, err := t.next.RoundTrip(r)
+	response, err := t.next.RoundTrip(request)
 	outcome := "success"
 	if err != nil {
 		outcome = Category(err)
@@ -104,7 +104,7 @@ func (t transport) RoundTrip(r *http.Request) (*http.Response, error) {
 		if response != nil {
 			attrs = append(attrs, "status", response.StatusCode)
 		}
-		t.observer.logger.WarnContext(r.Context(), "upstream request failed", attrs...)
+		t.observer.logger.WarnContext(request.Context(), "upstream request failed", attrs...)
 	}
 	return response, err
 }

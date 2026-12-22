@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"reflect"
 	"strings"
@@ -99,28 +100,7 @@ func TestHandoffAndLogout(test *testing.T) {
 
 func TestProviderBoundary(test *testing.T) {
 	gateway, _ := fixture(test)
-	github := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, incoming *http.Request) {
-		if incoming.Header.Get("Authorization") != "Bearer sensitive-GITHUB_TOKEN" {
-			test.Error("credential mismatch")
-		}
-		payload, _ := io.ReadAll(incoming.Body)
-		switch incoming.URL.Path {
-		case "/graphql":
-			defer io.WriteString(response, `{"data":{"repository":{"pullRequests":{"nodes":[]}}}}`)
-			if strings.Contains(string(payload), "mutation") ||
-				!strings.Contains(string(payload), "mergeable") {
-				test.Error("arbitrary query or missing mergeability")
-			}
-		case "/repos/example/infrastructure/actions/workflows/update.yml/dispatches":
-			if string(payload) != `{"ref":"main","inputs":{"env":"test"}}` {
-				test.Errorf("bad dispatch %s", payload)
-			}
-		default:
-			test.Error("unexpected path", incoming.URL.Path)
-		}
-		response.Header().Set("Set-Cookie", "secret=x")
-		response.WriteHeader(200)
-	}))
+	github := httptest.NewServer(providerBoundaryHandler(test))
 	defer github.Close()
 	gateway.config.Addons[0].URL = github.URL
 	handler := gateway.routes()
@@ -137,7 +117,7 @@ func TestProviderBoundary(test *testing.T) {
 	}
 	read, write := issue(access.User), issue(access.Admin)
 	const dispatch = "/dispatch/update.yml"
-	for _, tc := range []struct {
+	for _, testCase := range []struct {
 		method, path, key, body string
 		status                  int
 	}{
@@ -150,9 +130,9 @@ func TestProviderBoundary(test *testing.T) {
 		{"POST", "/cancel/1", read, "", 403},
 		{"PUT", "/merge/3", read, "", 403},
 	} {
-		response := request(handler, tc.method, "/v1/addons/github"+tc.path, tc.key, tc.body)
-		if response.Code != tc.status || response.Header().Get("Set-Cookie") != "" {
-			test.Errorf("%s got %d, expected %d", tc.path, response.Code, tc.status)
+		response := request(handler, testCase.method, "/v1/addons/github"+testCase.path, testCase.key, testCase.body)
+		if response.Code != testCase.status || response.Header().Get("Set-Cookie") != "" {
+			test.Errorf("%s got %d, expected %d", testCase.path, response.Code, testCase.status)
 		}
 	}
 	for _, path := range []string{"prometheus/api/v1/admin/tsdb/delete_series"} {
@@ -164,24 +144,7 @@ func TestProviderBoundary(test *testing.T) {
 
 func TestUserMediaAndWidgetIsolation(test *testing.T) {
 	gateway, _ := fixture(test)
-	svc := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, incoming *http.Request) {
-		if incoming.Header.Get("Authorization") != "" {
-			test.Error("leaked bearer token")
-		}
-		if incoming.URL.Path == "/api/v2/app/version" {
-			io.WriteString(response, "v5.0.0")
-			return
-		}
-		if incoming.URL.Path == "/api/v2/torrents/stop" &&
-			incoming.Header.Get("X-API-Key") != "sensitive-QBITTORRENT_API_KEY" {
-			test.Error("missing API key")
-		}
-		if incoming.URL.Path == "/api/v2/torrents/stop" {
-			response.WriteHeader(200)
-			return
-		}
-		io.WriteString(response, `{"id":1,"status":1}`)
-	}))
+	svc := httptest.NewServer(mediaIsolationHandler(test))
 	defer svc.Close()
 	for index := range gateway.config.Addons {
 		gateway.config.Addons[index].URL = svc.URL
@@ -229,41 +192,7 @@ func TestLayoutAndSecrets(test *testing.T) {
 
 func TestServerBuildsQueriesAndSummaries(test *testing.T) {
 	gateway, _ := fixture(test)
-	service := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, incoming *http.Request) {
-		query := incoming.URL.Query()
-		switch incoming.URL.Path {
-		case "/api/v1/query":
-			io.WriteString(response, `{"status":"success","data":{"result":[]}}`)
-		case "/api/v1/query_range":
-			io.WriteString(response, `{"status":"success","data":{"result":[]}}`)
-			if query.Get("step") != "180" || query.Get("query") == "override" {
-				test.Error("unexpected range", query)
-			}
-			if !strings.Contains(query.Get("query"), "node_cpu") {
-				return
-			}
-			if query.Get("query") != `1 - avg by (host) (rate(node_cpu_seconds_total{mode="idle"}[5m]))` {
-				test.Error("unexpected CPU query", query)
-			}
-		case "/loki/api/v1/label/host/values", "/loki/api/v1/label/container/values":
-			io.WriteString(response, `{"status":"success","data":[]}`)
-		case "/loki/api/v1/query_range":
-			io.WriteString(response, `{"status":"success","data":{"result":[]}}`)
-			if query.Get("query") != `{host="lab+one", container="quoted\"name"}` {
-				test.Error("unexpected selector", query)
-			}
-		case "/repos/example/infrastructure/actions/workflows/update.yml/runs":
-			if query.Get("branch") != "main" || query.Get("per_page") != "5" {
-				test.Error("unexpected workflow filters", query)
-			}
-			io.WriteString(
-				response,
-				`{"workflow_runs":[{"id":3,"status":"in_progress","html_url":"https://example.org","updated_at":"2026-01-01T00:00:00Z"}]}`,
-			)
-		default:
-			test.Errorf("unexpected route %s", incoming.URL)
-		}
-	}))
+	service := httptest.NewServer(queriesHandler(test))
 	defer service.Close()
 	for index := range gateway.config.Addons {
 		gateway.config.Addons[index].URL = service.URL
@@ -339,5 +268,105 @@ func TestAdminWidgetManifest(test *testing.T) {
 	}
 	if request(handler, "POST", "/v1/addons/github/dispatch/update.yml", widget, "").Code != 403 {
 		test.Fatal("admin widget obtained write access")
+	}
+}
+
+func writeTestResponse(test *testing.T, writer io.Writer, content string) {
+	test.Helper()
+	if _, err := io.WriteString(writer, content); err != nil {
+		test.Error(err)
+	}
+}
+
+func providerBoundaryHandler(test *testing.T) http.HandlerFunc {
+	return func(response http.ResponseWriter, incoming *http.Request) {
+		if incoming.Header.Get("Authorization") != "Bearer sensitive-GITHUB_TOKEN" {
+			test.Error("credential mismatch")
+		}
+		payload, err := io.ReadAll(incoming.Body)
+		if err != nil {
+			test.Error(err)
+			return
+		}
+		switch incoming.URL.Path {
+		case "/graphql":
+			defer writeTestResponse(test, response, `{"data":{"repository":{"pullRequests":{"nodes":[]}}}}`)
+			if strings.Contains(string(payload), "mutation") ||
+				!strings.Contains(string(payload), "mergeable") {
+				test.Error("arbitrary query or missing mergeability")
+			}
+		case "/repos/example/infrastructure/actions/workflows/update.yml/dispatches":
+			if string(payload) != `{"ref":"main","inputs":{"env":"test"}}` {
+				test.Errorf("bad dispatch %s", payload)
+			}
+		default:
+			test.Error("unexpected path", incoming.URL.Path)
+		}
+		response.Header().Set("Set-Cookie", "secret=x")
+		response.WriteHeader(200)
+	}
+}
+
+func mediaIsolationHandler(test *testing.T) http.HandlerFunc {
+	return func(response http.ResponseWriter, incoming *http.Request) {
+		if incoming.Header.Get("Authorization") != "" {
+			test.Error("leaked bearer token")
+		}
+		if incoming.URL.Path == "/api/v2/app/version" {
+			writeTestResponse(test, response, "v5.0.0")
+			return
+		}
+		if incoming.URL.Path == "/api/v2/torrents/stop" &&
+			incoming.Header.Get("X-API-Key") != "sensitive-QBITTORRENT_API_KEY" {
+			test.Error("missing API key")
+		}
+		if incoming.URL.Path == "/api/v2/torrents/stop" {
+			response.WriteHeader(200)
+			return
+		}
+		writeTestResponse(test, response, `{"id":1,"status":1}`)
+	}
+}
+
+func queriesHandler(test *testing.T) http.HandlerFunc {
+	return func(response http.ResponseWriter, incoming *http.Request) {
+		query := incoming.URL.Query()
+		switch incoming.URL.Path {
+		case "/api/v1/query":
+			writeTestResponse(test, response, `{"status":"success","data":{"result":[]}}`)
+		case "/api/v1/query_range":
+			writeTestResponse(test, response, `{"status":"success","data":{"result":[]}}`)
+			checkRangeQuery(test, query)
+		case "/loki/api/v1/label/host/values", "/loki/api/v1/label/container/values":
+			writeTestResponse(test, response, `{"status":"success","data":[]}`)
+		case "/loki/api/v1/query_range":
+			writeTestResponse(test, response, `{"status":"success","data":{"result":[]}}`)
+			if query.Get("query") != `{host="lab+one", container="quoted\"name"}` {
+				test.Error("unexpected selector", query)
+			}
+		case "/repos/example/infrastructure/actions/workflows/update.yml/runs":
+			if query.Get("branch") != "main" || query.Get("per_page") != "5" {
+				test.Error("unexpected workflow filters", query)
+			}
+			writeTestResponse(test,
+				response,
+				`{"workflow_runs":[{"id":3,"status":"in_progress","html_url":"https://example.org","updated_at":"2026-01-01T00:00:00Z"}]}`,
+			)
+		default:
+			test.Errorf("unexpected route %s", incoming.URL)
+		}
+	}
+}
+
+func checkRangeQuery(test *testing.T, query url.Values) {
+	test.Helper()
+	if query.Get("step") != "180" || query.Get("query") == "override" {
+		test.Error("unexpected range", query)
+	}
+	if !strings.Contains(query.Get("query"), "node_cpu") {
+		return
+	}
+	if query.Get("query") != `1 - avg by (host) (rate(node_cpu_seconds_total{mode="idle"}[5m]))` {
+		test.Error("unexpected CPU query", query)
 	}
 }

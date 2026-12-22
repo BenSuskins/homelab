@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"math"
 	"net/http"
 	"net/url"
@@ -46,7 +47,11 @@ func (provider client) fetch(ctx context.Context, route string, params url.Value
 	if err != nil {
 		return nil, err
 	}
-	defer response.Body.Close()
+	defer func() {
+		if err := response.Body.Close(); err != nil {
+			slog.Error("Failed to close connection")
+		}
+	}()
 	var payload struct {
 		Status string
 		Data   struct{ Result []sample }
@@ -83,27 +88,7 @@ func (provider client) snapshot(ctx context.Context, end int64) (snapshot, error
 	}
 	result := snapshot{Services: []service{}, Hosts: []host{}, Refreshed: end, Issue: "targetMissing"}
 	for _, entry := range samples {
-		current, ok := reading(entry.Value)
-		if !ok {
-			continue
-		}
-		if entry.Metric["__name__"] == "up" {
-			if current.Value == 1 {
-				result.Issue = "noEndpointReadings"
-			} else if result.Issue == "targetMissing" {
-				result.Issue = "scrapeFailed"
-			}
-			continue
-		}
-		name := entry.Metric["name"]
-		if name == "" || current.Value != 0 && current.Value != 1 {
-			continue
-		}
-		group := entry.Metric["group"]
-		if group == "" {
-			group = "Unknown"
-		}
-		result.Services = append(result.Services, service{name, group, current.Value == 1})
+		result.addService(entry)
 	}
 	if len(result.Services) > 0 {
 		result.Issue = ""
@@ -116,4 +101,28 @@ func (provider client) snapshot(ctx context.Context, end int64) (snapshot, error
 		return left.Name < right.Name
 	})
 	return result, nil
+}
+
+func (result *snapshot) addService(entry sample) {
+	current, ok := reading(entry.Value)
+	if !ok {
+		return
+	}
+	if entry.Metric["__name__"] == "up" {
+		if current.Value == 1 {
+			result.Issue = "noEndpointReadings"
+		} else if result.Issue == "targetMissing" {
+			result.Issue = "scrapeFailed"
+		}
+		return
+	}
+	name := entry.Metric["name"]
+	if name == "" || current.Value != 0 && current.Value != 1 {
+		return
+	}
+	group := entry.Metric["group"]
+	if group == "" {
+		group = "Unknown"
+	}
+	result.Services = append(result.Services, service{name, group, current.Value == 1})
 }

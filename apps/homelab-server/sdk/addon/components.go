@@ -2,6 +2,7 @@ package addon
 
 import (
 	"encoding/json"
+	"log/slog"
 	"maps"
 	"net/http"
 )
@@ -25,7 +26,9 @@ func (view View) ComponentOperation(id string, connection Connection, options ma
 				rows = []Component{}
 			}
 			response.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(response).Encode(rows)
+			if err := json.NewEncoder(response).Encode(rows); err != nil {
+				slog.Error("write addon components")
+			}
 		},
 	}
 }

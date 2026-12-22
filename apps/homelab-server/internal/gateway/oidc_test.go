@@ -63,40 +63,7 @@ func TestBrowserLogin(test *testing.T) {
 	if err != nil {
 		test.Fatal(err)
 	}
-	verifier := oauth2.GenerateVerifier()
-	start := request(handler, "GET", "/v1/login?challenge="+oauth2.S256ChallengeFromVerifier(verifier), "", "")
-	login, err := start.Result().Location()
-	if err != nil {
-		test.Fatal(err)
-	}
-	auth = login.Query()
-	if auth.Get("nonce") == "" || auth.Get("code_challenge_method") != "S256" ||
-		auth.Get("redirect_uri") != cfg.config.Origin+"/v1/callback" {
-		test.Fatal("bad login parameters")
-	}
-	callback := "/v1/callback?code=demo&state=" + auth.Get("state")
-	if request(handler, "GET", callback, "", "").Code != 403 {
-		test.Fatal("accepted callback without browser cookie")
-	}
-	incoming := httptest.NewRequest("GET", callback, nil)
-	incoming.AddCookie(start.Result().Cookies()[0])
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, incoming)
-	dest, err := response.Result().Location()
-	if err != nil || dest.Scheme != "homelab" || dest.Host != "login" {
-		test.Fatal("callback failed", response.Code)
-	}
-	exchange := request(
-		handler,
-		"POST",
-		"/v1/session",
-		"",
-		`{"code":"`+dest.Query().Get("code")+`","verifier":"`+verifier+`"}`,
-	)
-	var creds struct{ Token, WidgetToken string }
-	if json.Unmarshal(exchange.Body.Bytes(), &creds) != nil || creds.Token == creds.WidgetToken {
-		test.Fatal("invalid credentials")
-	}
+	creds := startBrowserSession(test, handler, cfg.config.Origin, &auth)
 	handler, err = New(context.Background(), cfg.config)
 	if err != nil {
 		test.Fatal(err)
@@ -110,46 +77,7 @@ func TestBrowserLogin(test *testing.T) {
 	if request(handler, "GET", "/v1/manifest", creds.WidgetToken, "").Code != 200 {
 		test.Fatal("widget unavailable")
 	}
-	// Force periodic revalidation and simulate a group change.
-	expire := func(expected string) {
-		var store sessionfile.Store
-		if err := store.Open(dir, cfg.config.Secret, cfg.config.Issuer, cfg.config.ClientID, cfg.config.Origin); err != nil {
-			test.Fatal(err)
-		}
-		record := store.Records[0]
-		if record.Token.RefreshToken != expected {
-			test.Fatal("unexpected refresh credential")
-		}
-		record.Checked = time.Now().Add(-2 * time.Hour)
-		if err := store.Save(record); err != nil {
-			test.Fatal(err)
-		}
-		handler, err = New(context.Background(), cfg.config)
-		if err != nil {
-			test.Fatal(err)
-		}
-	}
-	expire("rotating")
-	if request(handler, "GET", "/v1/manifest", creds.WidgetToken, "").Code != 200 {
-		test.Fatal("widget failed to refresh")
-	}
-	if !strings.Contains(
-		request(handler, "GET", "/v1/manifest", creds.Token, "").Body.String(),
-		`"isAdmin":false`,
-	) {
-		test.Fatal("admin access survived group change")
-	}
-	expire("rotated")
-	if request(handler, "GET", "/v1/manifest", creds.Token, "").Code != 401 {
-		test.Fatal("invalid grant survived")
-	}
-	handler, err = New(context.Background(), cfg.config)
-	if err != nil {
-		test.Fatal(err)
-	}
-	if request(handler, "GET", "/v1/manifest", creds.WidgetToken, "").Code != 401 {
-		test.Fatal("widget session survived revocation")
-	}
+	checkBrowserRefresh(test, cfg.config, dir, handler, creds)
 }
 
 func browserTokenHandler(test *testing.T, clientID string, issuer *string, auth *url.Values, signer jose.Signer) http.HandlerFunc {
@@ -180,7 +108,7 @@ func browserTokenHandler(test *testing.T, clientID string, issuer *string, auth 
 			response.WriteHeader(400)
 			return
 		}
-		claims, _ := json.Marshal(
+		claims, err := json.Marshal(
 			map[string]any{
 				"iss":   *issuer,
 				"aud":   clientID,
@@ -189,6 +117,10 @@ func browserTokenHandler(test *testing.T, clientID string, issuer *string, auth 
 				"exp":   time.Now().Add(time.Minute).Unix(),
 			},
 		)
+		if err != nil {
+			test.Error(err)
+			return
+		}
 		token, err := signer.Sign(claims)
 		if err != nil {
 			test.Error(err)
@@ -223,4 +155,89 @@ func browserUserinfoHandler() http.HandlerFunc {
 		}
 		respond(response, map[string]any{"sub": "test-person", "groups": []string{"operators"}})
 	}
+}
+
+type browserCredentials struct{ Token, WidgetToken string }
+
+func checkBrowserRefresh(test *testing.T, config Config, dir string, handler http.Handler, creds browserCredentials) {
+	var err error
+	// Force periodic revalidation and simulate a group change.
+	expire := func(expected string) {
+		var store sessionfile.Store
+		if err := store.Open(dir, config.Secret, config.Issuer, config.ClientID, config.Origin); err != nil {
+			test.Fatal(err)
+		}
+		record := store.Records[0]
+		if record.Token.RefreshToken != expected {
+			test.Fatal("unexpected refresh credential")
+		}
+		record.Checked = time.Now().Add(-2 * time.Hour)
+		if err := store.Save(record); err != nil {
+			test.Fatal(err)
+		}
+		handler, err = New(context.Background(), config)
+		if err != nil {
+			test.Fatal(err)
+		}
+	}
+	expire("rotating")
+	if request(handler, "GET", "/v1/manifest", creds.WidgetToken, "").Code != 200 {
+		test.Fatal("widget failed to refresh")
+	}
+	if !strings.Contains(
+		request(handler, "GET", "/v1/manifest", creds.Token, "").Body.String(),
+		`"isAdmin":false`,
+	) {
+		test.Fatal("admin access survived group change")
+	}
+	expire("rotated")
+	if request(handler, "GET", "/v1/manifest", creds.Token, "").Code != 401 {
+		test.Fatal("invalid grant survived")
+	}
+	handler, err = New(context.Background(), config)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if request(handler, "GET", "/v1/manifest", creds.WidgetToken, "").Code != 401 {
+		test.Fatal("widget session survived revocation")
+	}
+}
+
+func startBrowserSession(test *testing.T, handler http.Handler, origin string, auth *url.Values) browserCredentials {
+	test.Helper()
+	verifier := oauth2.GenerateVerifier()
+	start := request(handler, "GET", "/v1/login?challenge="+oauth2.S256ChallengeFromVerifier(verifier), "", "")
+	login, err := start.Result().Location()
+	if err != nil {
+		test.Fatal(err)
+	}
+	*auth = login.Query()
+	if auth.Get("nonce") == "" || auth.Get("code_challenge_method") != "S256" ||
+		auth.Get("redirect_uri") != origin+"/v1/callback" {
+		test.Fatal("bad login parameters")
+	}
+	callback := "/v1/callback?code=demo&state=" + auth.Get("state")
+	if request(handler, "GET", callback, "", "").Code != 403 {
+		test.Fatal("accepted callback without browser cookie")
+	}
+	incoming := httptest.NewRequest("GET", callback, nil)
+	incoming.AddCookie(start.Result().Cookies()[0])
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, incoming)
+	dest, err := response.Result().Location()
+	if err != nil || dest.Scheme != "homelab" || dest.Host != "login" {
+		test.Fatal("callback failed", response.Code)
+	}
+	exchange := request(
+		handler,
+		"POST",
+		"/v1/session",
+		"",
+		`{"code":"`+dest.Query().Get("code")+`","verifier":"`+verifier+`"}`,
+	)
+	var creds browserCredentials
+	if json.Unmarshal(exchange.Body.Bytes(), &creds) != nil || creds.Token == creds.WidgetToken {
+		test.Fatal("invalid credentials")
+	}
+	return creds
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"slices"
@@ -32,7 +33,11 @@ func (provider client) fetch(ctx context.Context, method, route string, body io.
 	if err != nil {
 		return err
 	}
-	defer result.Body.Close()
+	defer func() {
+		if err := result.Body.Close(); err != nil {
+			slog.Error("Failed to close connection")
+		}
+	}()
 	if result.StatusCode != 200 {
 		return fmt.Errorf("GitHub returned HTTP %d", result.StatusCode)
 	}
@@ -86,7 +91,9 @@ func (provider client) pulls(response http.ResponseWriter, request *http.Request
 		})
 	}
 	response.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(response).Encode(summaries)
+	if err := json.NewEncoder(response).Encode(summaries); err != nil {
+		slog.Error("Failed to write JSON response")
+	}
 }
 
 type run struct {
@@ -147,5 +154,7 @@ func (provider client) runs(response http.ResponseWriter, request *http.Request)
 		})
 	}
 	response.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(response).Encode(summaries)
+	if err := json.NewEncoder(response).Encode(summaries); err != nil {
+		slog.Error("Failed to write JSON response")
+	}
 }

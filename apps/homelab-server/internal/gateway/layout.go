@@ -45,26 +45,33 @@ func resolveLayout(instances []Instance, tabs map[string][]Placement, widgets []
 	views := map[string]addon.View{}
 	for _, instance := range instances {
 		for _, view := range instance.definition.Views {
-			id := instance.ID + "." + view.Name
-			views[id] = view
+			identifier := instance.ID + "." + view.Name
+			views[identifier] = view
 			if tabs == nil && view.Tab != "" {
-				layout.Tabs[view.Tab] = append(layout.Tabs[view.Tab], Placement{View: id})
+				layout.Tabs[view.Tab] = append(layout.Tabs[view.Tab], Placement{View: identifier})
 			}
 			if widgets == nil && view.Widget {
-				layout.Widgets = append(layout.Widgets, Placement{View: id})
+				layout.Widgets = append(layout.Widgets, Placement{View: identifier})
 			}
 		}
 	}
-	for tab, items := range layout.Tabs {
-		if tab == "" || len(items) == 0 {
-			return layout, fmt.Errorf("empty tab")
-		}
-		if err := validate(views, tab, items); err != nil {
-			return layout, err
-		}
+	if err := validateTabs(views, layout.Tabs); err != nil {
+		return layout, err
 	}
 	layout.Navigation = navigation(layout.Tabs)
 	return layout, validate(views, "", layout.Widgets)
+}
+
+func validateTabs(views map[string]addon.View, tabs map[string][]Placement) error {
+	for tab, items := range tabs {
+		if tab == "" || len(items) == 0 {
+			return fmt.Errorf("empty tab")
+		}
+		if err := validate(views, tab, items); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 type Tab struct {

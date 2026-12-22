@@ -1,6 +1,7 @@
 package addontest_test
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,6 +12,19 @@ import (
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addontest"
 	"go.yaml.in/yaml/v3"
 )
+
+type failingCloseBody struct{ *strings.Reader }
+
+func (failingCloseBody) Close() error { return errors.New("close failed") }
+
+func TestInMemoryReportsRequestBodyCloseFailure(test *testing.T) {
+	request := httptest.NewRequest(http.MethodPost, "/", nil)
+	request.Body = failingCloseBody{strings.NewReader("body")}
+	transport := addontest.InMemory{Service: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})}
+	if _, err := transport.RoundTrip(request); err == nil {
+		test.Fatal("expected request body close error")
+	}
+}
 
 func TestSwapDuringLogQuery(test *testing.T) {
 	var config yaml.Node

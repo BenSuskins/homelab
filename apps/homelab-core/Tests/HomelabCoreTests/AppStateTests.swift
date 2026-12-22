@@ -225,7 +225,7 @@ struct AppStateTests {
     }
 
     @Test("manual dispatch stays queued while GitHub still returns the old run")
-    func dispatchedRunWaitsForGitHub() async {
+    func dispatchedRunWaitsForGitHub() async throws {
         let transport = FakeTransport()
         stubHealthyRepository(transport)
         let state = makeState(transport)
@@ -234,7 +234,7 @@ struct AppStateTests {
 
         await state.trigger(.clean)
 
-        let pending = try! #require(state.snapshot.row(for: .clean))
+        let pending = try #require(state.snapshot.row(for: .clean))
         #expect(pending.status == .queued)
         #expect(pending.run == nil)
         #expect(pending.subtitle() == "dispatch requested · waiting for GitHub")
@@ -275,13 +275,13 @@ struct AppStateTests {
     }
 
     @Test("will not merge a draft or a conflicting pull request")
-    func refusesUnmergeablePullRequests() async {
+    func refusesUnmergeablePullRequests() async throws {
         let transport = FakeTransport()
         stubHealthyRepository(transport)
         let state = makeState(transport)
         await state.refresh()
 
-        let draft = try! #require(state.snapshot.pullRequests.first { $0.number == 139 })
+        let draft = try #require(state.snapshot.pullRequests.first { $0.number == 139 })
         let readCount = transport.requests.count
 
         await state.merge(draft)
@@ -290,13 +290,13 @@ struct AppStateTests {
     }
 
     @Test("squash merges a ready pull request")
-    func mergesReadyPullRequest() async {
+    func mergesReadyPullRequest() async throws {
         let transport = FakeTransport()
         stubHealthyRepository(transport)
         let state = makeState(transport)
         await state.refresh()
 
-        let ready = try! #require(state.snapshot.pullRequests.first { $0.number == 141 })
+        let ready = try #require(state.snapshot.pullRequests.first { $0.number == 141 })
         await state.merge(ready)
 
         #expect(transport.descriptions.contains { $0.contains("merge_method=squash") })
@@ -347,7 +347,7 @@ struct WriteAuthorisationTests {
     }
 
     @Test("the prompt says what is about to happen, not that auth is needed")
-    func promptNamesTheConsequence() async {
+    func promptNamesTheConsequence() async throws {
         let transport = FakeTransport()
         stubSettled(transport)
         let authorisation = StubWriteAuthorisation(allow: true)
@@ -355,7 +355,7 @@ struct WriteAuthorisationTests {
         await state.refresh()
 
         await state.trigger(.update)
-        let ready = try! #require(state.snapshot.pullRequests.first { $0.number == 141 })
+        let ready = try #require(state.snapshot.pullRequests.first { $0.number == 141 })
         await state.merge(ready)
 
         #expect(authorisation.requestedReasons.first == "Run Update Homelab")
