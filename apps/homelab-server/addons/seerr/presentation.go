@@ -92,17 +92,7 @@ func (plan *presentation) seasons(kind string, available []season, items []media
 			edit[entry.Number] = true
 		}
 	}
-	for _, entry := range available {
-		if entry.Number > 0 {
-			edit[entry.Number] = true
-		}
-		if requested[entry.Number] || (all && entry.Number > 0) {
-			plan.Requested = append(plan.Requested, entry)
-			delete(requested, entry.Number)
-		} else if entry.Number > 0 && !incomplete {
-			plan.Remaining = append(plan.Remaining, entry)
-		}
-	}
+	plan.partitionSeasons(available, requested, edit, all, incomplete)
 	for number := range requested {
 		plan.Requested = append(plan.Requested, season{Number: number})
 	}
@@ -125,6 +115,20 @@ func (plan *presentation) seasons(kind string, available []season, items []media
 		}
 	case len(items) > 0:
 		plan.Notice = "All available seasons have already been requested."
+	}
+}
+
+func (plan *presentation) partitionSeasons(available []season, requested, edit map[int]bool, all, incomplete bool) {
+	for _, entry := range available {
+		if entry.Number > 0 {
+			edit[entry.Number] = true
+		}
+		if requested[entry.Number] || (all && entry.Number > 0) {
+			plan.Requested = append(plan.Requested, entry)
+			delete(requested, entry.Number)
+		} else if entry.Number > 0 && !incomplete {
+			plan.Remaining = append(plan.Remaining, entry)
+		}
 	}
 }
 
@@ -196,30 +200,37 @@ func (session *session) quality(ctx context.Context, plan *presentation, loaded 
 		if entry.Is4K != (item != nil && item.ultra()) {
 			continue
 		}
-		if explicit != nil && *explicit >= 0 {
-			if entry.ID != *explicit {
-				continue
-			}
-		} else if !entry.IsDefault {
+		if !matchesService(entry, explicit) {
 			continue
 		}
 		var settings struct{ Profiles []profile }
 		if session.get(ctx, loaded.servicePath+"/"+strconv.Itoa(entry.ID), &settings) != nil {
 			return
 		}
-		for _, option := range settings.Profiles {
-			if entry.ActiveProfileID != nil && option.ID == *entry.ActiveProfileID {
-				plan.DefaultLabel = "Service default (" + option.Name + ")"
-			}
-			if item != nil && item.ProfileID != nil && option.ID == *item.ProfileID {
-				plan.Quality = prefix + option.Name
-			}
-		}
+		plan.describeProfiles(entry, item, settings.Profiles, prefix)
 		if needsProfiles && settings.Profiles != nil {
 			plan.Profiles = settings.Profiles
 		}
 		return
 	}
+}
+
+func (plan *presentation) describeProfiles(entry service, item *mediaRequest, profiles []profile, prefix string) {
+	for _, option := range profiles {
+		if entry.ActiveProfileID != nil && option.ID == *entry.ActiveProfileID {
+			plan.DefaultLabel = "Service default (" + option.Name + ")"
+		}
+		if item != nil && item.ProfileID != nil && option.ID == *item.ProfileID {
+			plan.Quality = prefix + option.Name
+		}
+	}
+}
+
+func matchesService(entry service, explicit *int) bool {
+	if explicit != nil && *explicit >= 0 {
+		return entry.ID == *explicit
+	}
+	return entry.IsDefault
 }
 
 func (session *session) loadTitle(request *http.Request) (loadedTitle, error) {
@@ -290,25 +301,7 @@ func (provider client) present(response http.ResponseWriter, request *http.Reque
 			}
 		}
 	}
-	var items []mediaRequest
-	for _, id := range ids {
-		var item mediaRequest
-		if session.get(ctx, "request/"+strconv.Itoa(id), &item) != nil {
-			continue
-		}
-		if item.ID != id || item.Media == nil || item.Media.TMDB == nil || *item.Media.TMDB != detail.ID {
-			continue
-		}
-		actual := item.Media.Type
-		if actual == "" {
-			actual = item.Type
-		}
-		if actual != kind {
-			continue
-		}
-		item.prepare()
-		items = append(items, item)
-	}
+	items := session.titleRequests(ctx, ids, detail.ID, kind)
 	sort.Slice(items, func(left, right int) bool {
 		first, second := items[left], items[right]
 		if first.ID == selected || second.ID == selected {
@@ -336,6 +329,29 @@ func (provider client) present(response http.ResponseWriter, request *http.Reque
 	}
 	session.quality(ctx, &plan, loaded)
 	send(response, plan)
+}
+
+func (session *session) titleRequests(ctx context.Context, ids []int, titleID int, kind string) []mediaRequest {
+	var items []mediaRequest
+	for _, id := range ids {
+		var item mediaRequest
+		if session.get(ctx, "request/"+strconv.Itoa(id), &item) != nil {
+			continue
+		}
+		if item.ID != id || item.Media == nil || item.Media.TMDB == nil || *item.Media.TMDB != titleID {
+			continue
+		}
+		actual := item.Media.Type
+		if actual == "" {
+			actual = item.Type
+		}
+		if actual != kind {
+			continue
+		}
+		item.prepare()
+		items = append(items, item)
+	}
+	return items
 }
 
 func (provider client) deleteTitle(response http.ResponseWriter, request *http.Request) {

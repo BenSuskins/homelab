@@ -8,11 +8,12 @@ final class MediaStore {
     private let client: HomelabMedia
     let isDemo: Bool
     private let plexTokens: any TokenStoring
-    private var plexToken: String?
+    private let plexCredential: PlexCredential
     private var arrivalLoad: UUID?
     private(set) var arrivals: [PlexArrival]?
     private(set) var arrivalsFailed = false
-    var hasPlexAccess: Bool { plexToken != nil }
+    var hasPlexAccess: Bool { plexCredential.token != nil }
+    var credentialWarning: PlexCredential.Warning? { plexCredential.warning }
     private enum Access { case checking, signedOut, signedIn }
     private var access = Access.checking
     var isRestoring: Bool { access == .checking }
@@ -69,6 +70,7 @@ final class MediaStore {
         plexTokens = KeychainTokenStore(account: "plex-library")
         let tokens = KeychainTokenStore(account: "seerr-session")
         #endif
+        plexCredential = PlexCredential(store: plexTokens)
         client = isDemo ? HomelabMedia(transport: DemoMediaTransport(), tokens: InMemoryTokenStore(token: "demo")) : HomelabMedia(clientIdentifier: clientIdentifier, tokens: tokens)
     }
 
@@ -78,7 +80,7 @@ final class MediaStore {
         let savedPlexToken = usesLibrary && (!usesSeerr || savedSession) && !isDemo ? await plexTokens.token() : nil
         // If the scene became inactive, the next activation can retry the check.
         guard !Task.isCancelled, isRestoring else { return }
-        plexToken = savedPlexToken
+        plexCredential.restore(savedPlexToken)
         access = (savedSession || savedPlexToken != nil) ? .signedIn : .signedOut
         if savedSession { await refreshRequests() }
     }
@@ -99,8 +101,7 @@ final class MediaStore {
         do {
             if usesSeerr { try await client.login(plexToken: token) }
             pinGrant = nil
-            try? await plexTokens.save(token)
-            plexToken = token
+            await plexCredential.save(token)
             access = .signedIn
             await refreshRequests()
         } catch {
@@ -163,13 +164,13 @@ final class MediaStore {
         guard usesSeerr else { return }
         guard isSignedIn, !isDemo else { return }
         let session = sessionID
-        let rows = (try? await client.personalPicks(token: plexToken)) ?? []
+        let rows = (try? await client.personalPicks(token: plexCredential.token)) ?? []
         guard sessionID == session, isSignedIn, !Task.isCancelled else { return }
         personalShelves = rows
     }
 
     func refreshArrivals(onlyMissing: Bool = false) async {
-        guard usesLibrary, let plexToken, isSignedIn, arrivalLoad == nil,
+        guard usesLibrary, let plexToken = plexCredential.token, isSignedIn, arrivalLoad == nil,
               !onlyMissing || arrivals == nil else { return }
         let load = UUID()
         arrivalLoad = load
@@ -379,10 +380,14 @@ final class MediaStore {
         do {
             if usesSeerr { try await client.signOut() }
             clearSessionContent()
-            try? await plexTokens.clear()
+            await plexCredential.clear()
         } catch {
             handle(error)
         }
+    }
+
+    func retryPlexTokenRemoval() async {
+        await plexCredential.retryClear()
     }
 
     private func handle(_ error: Error) {
@@ -418,7 +423,7 @@ final class MediaStore {
         results = []
         requestDetails = [:]
         sessionID = UUID()
-        plexToken = nil
+        plexCredential.restore(nil)
         arrivals = nil
         arrivalsFailed = false
         arrivalLoad = nil
@@ -441,6 +446,11 @@ struct MediaView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
+                if media.credentialWarning == .saveFailed {
+                    Text("Plex access may need sign-in again after restarting because the credential could not be saved.")
+                        .font(Typeface.footnote)
+                        .foregroundStyle(palette.negative)
+                }
                 if media.isSignedIn && session.displays("seerr.discovery") { searchField }
                 if !media.isDemo && session.displays("qbittorrent.downloads") && query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     NavigationLink { DownloadsView() } label: {
@@ -999,7 +1009,13 @@ struct MediaDiscoveryView: View {
             updated.append(contentsOf: response.results.filter { seen.insert($0.id).inserted })
             results = updated
             nextPage = page + 1
-            lastPage = response.results.isEmpty ? page : (response.totalPages ?? (page == 1 ? nil : lastPage))
+            if response.results.isEmpty {
+                lastPage = page
+            } else if let totalPages = response.totalPages {
+                lastPage = totalPages
+            } else if page == 1 {
+                lastPage = nil
+            }
         } catch {
             guard !Task.isCancelled, media.isSignedIn else { return }
             failure = error.displayMessage

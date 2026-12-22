@@ -90,6 +90,8 @@ struct HealthHistoryTests {
         #expect(MetricKind.memory.severity(for: 0.5) == .nominal)
         #expect(MetricKind.memory.severity(for: 0.85) == .warning)
         #expect(MetricKind.memory.severity(for: 0.95) == .critical)
+        #expect(MetricKind.memory.severity(for: 0.8) == .warning)
+        #expect(MetricKind.memory.severity(for: 0.9) == .critical)
         #expect(MetricKind.load.severity(for: 1) == .nominal)
         #expect(MetricKind.load.severity(for: 9) == .critical)
     }

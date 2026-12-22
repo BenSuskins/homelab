@@ -186,6 +186,14 @@ struct ProfileView: View {
     private var signOut: some View {
         VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
             SectionHeader("Session")
+            if media.credentialWarning == .clearFailed {
+                Text("The saved Plex credential could not be removed.")
+                    .font(Typeface.footnote)
+                    .foregroundStyle(palette.negative)
+                Button("Retry removing Plex credential") {
+                    Task { await media.retryPlexTokenRemoval() }
+                }
+            }
             if media.isSignedIn && !session.isDemo {
                 Button(role: .destructive) {
                     Task {

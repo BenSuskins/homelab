@@ -99,7 +99,15 @@ struct HealthWidgetView: View {
         if entry.isStale { return "Last known" }
         return isHealthy ? "all up" : "\(entry.snapshot.downCount) down"
     }
-    private var tint: Color { hasReading && !entry.isStale ? (isHealthy ? palette.positive : palette.negative) : palette.textSecondary }
+    private var tint: Color {
+        guard hasReading, !entry.isStale else { return palette.textSecondary }
+        return isHealthy ? palette.positive : palette.negative
+    }
+
+    private var statusSymbol: String {
+        guard hasReading, !entry.isStale else { return "questionmark.circle" }
+        return isHealthy ? "checkmark.circle" : "exclamationmark.triangle.fill"
+    }
 
     var body: some View {
         switch family {
@@ -219,7 +227,7 @@ struct HealthWidgetView: View {
     private var rectangular: some View {
         VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 4) {
-                Image(systemName: !hasReading || entry.isStale ? "questionmark.circle" : (isHealthy ? "checkmark.circle" : "exclamationmark.triangle.fill"))
+                Image(systemName: statusSymbol)
                     .font(.system(size: 11, weight: .medium))
                 Text("Services")
                     .font(.system(size: 12, weight: .semibold))

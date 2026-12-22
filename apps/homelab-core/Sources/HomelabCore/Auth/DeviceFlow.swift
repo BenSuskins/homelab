@@ -134,20 +134,18 @@ public struct DeviceFlow: Sendable {
 
             if let token = payload.accessToken { return token }
 
-            switch payload.error {
-            case "authorization_pending", nil:
-                break
-            case "slow_down":
-                interval += .seconds(5)
-            case "expired_token":
-                throw .expired
-            case "access_denied":
-                throw .declinedByUser
-            case .some(let other):
-                throw .server(payload.errorDescription ?? other)
-            }
-
+            interval = try nextInterval(for: payload, current: interval)
             delay = interval
+        }
+    }
+
+    private func nextInterval(for payload: AccessTokenPayload, current: Duration) throws(DeviceFlowFailure) -> Duration {
+        switch payload.error {
+        case "authorization_pending", nil: return current
+        case "slow_down": return current + .seconds(5)
+        case "expired_token": throw .expired
+        case "access_denied": throw .declinedByUser
+        case .some(let other): throw .server(payload.errorDescription ?? other)
         }
     }
 

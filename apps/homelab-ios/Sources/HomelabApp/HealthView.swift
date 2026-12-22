@@ -371,9 +371,7 @@ struct HostDetailView: View {
                     Text(title)
                         .font(Typeface.headline)
                         .foregroundStyle(palette.textPrimary)
-                    Text(host.isReporting
-                         ? (host.severity == .nominal ? "Reporting now" : host.pressureDetail)
-                         : "Waiting for host metrics")
+                    Text(hostStatusDetail(host))
                         .font(Typeface.caption)
                         .foregroundStyle(palette.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -381,6 +379,11 @@ struct HostDetailView: View {
             }
             .frame(minHeight: 44)
         }
+    }
+
+    private func hostStatusDetail(_ host: HostHealth) -> String {
+        guard host.isReporting else { return "Waiting for host metrics" }
+        return host.severity == .nominal ? "Reporting now" : host.pressureDetail
     }
 
 }
@@ -439,10 +442,9 @@ private struct ServiceGroupCard: View {
                         .font(Typeface.headline)
                         .foregroundStyle(palette.textPrimary)
                     Spacer()
-                    let down = services.filter { !$0.isUp }.count
                     Pill(
-                        text: services.isEmpty ? "No readings" : (down == 0 ? "All up" : "\(down) down"),
-                        tint: services.isEmpty ? palette.textSecondary : (down == 0 ? palette.positive : palette.negative)
+                        text: statusText,
+                        tint: statusTint
                     )
                 }
 
@@ -465,5 +467,17 @@ private struct ServiceGroupCard: View {
                 }
             }
         }
+    }
+
+    private var downCount: Int { services.filter { !$0.isUp }.count }
+
+    private var statusText: String {
+        if services.isEmpty { return "No readings" }
+        return downCount == 0 ? "All up" : "\(downCount) down"
+    }
+
+    private var statusTint: Color {
+        if services.isEmpty { return palette.textSecondary }
+        return downCount == 0 ? palette.positive : palette.negative
     }
 }
