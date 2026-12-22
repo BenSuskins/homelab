@@ -1,0 +1,64 @@
+# Canonical copy: BenSuskins/repo-templates. Edit it there, then run scripts/copy-workflows.sh.
+name: Detect changed areas (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      areas:
+        description: |
+          Newline-separated `name: path path` list. Paths are git pathspecs.
+          Example:
+            server: server .github/workflows
+            web: web .github/workflows
+        required: true
+        type: string
+    outputs:
+      changed:
+        description: |
+          JSON array of the areas that changed. Every area is listed when there
+          is nothing to compare with, such as on a manual or scheduled run.
+          Use as `contains(fromJSON(needs.changes.outputs.changed), 'server')`.
+        value: ${{ jobs.detect.outputs.changed }}
+
+jobs:
+  detect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.detect.outputs.changed }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          # A pull request checks out its merge commit, whose first parent is the base branch.
+          fetch-depth: 2
+
+      - name: Compare
+        id: detect
+        env:
+          AREAS: ${{ inputs.areas }}
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          base=''
+          if [ "$EVENT" = "pull_request" ]; then
+            base=$(git rev-parse HEAD^1)
+          elif [ "$EVENT" = "push" ] && git fetch --quiet --depth=1 origin "$BEFORE"; then
+            base="$BEFORE"
+          fi
+
+          changed=()
+          while IFS= read -r line; do
+            [ -z "$line" ] && continue
+            area="${line%%:*}"
+            read -ra paths <<< "${line#*:}"
+            if [ -z "$base" ] || ! git diff --quiet "$base" HEAD -- "${paths[@]}"; then
+              changed+=("$area")
+            fi
+          done <<< "$AREAS"
+
+          json=$(jq -cn '$ARGS.positional' --args "${changed[@]}")
+          echo "Comparing with ${base:-nothing, so every area runs}: $json"
+          echo "changed=$json" >> "$GITHUB_OUTPUT"

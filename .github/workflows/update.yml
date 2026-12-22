@@ -8,6 +8,9 @@ on:
       - '.github/workflows/apps.yml'
       - '.github/workflows/update.yml'
       - '.github/workflows/publish-homelab-server.yml'
+      - '.github/workflows/detect-changes.yml'
+      - '.github/workflows/publish-container.yml'
+      - '.github/workflows/verify-go.yml'
   workflow_dispatch:
 
 concurrency:
