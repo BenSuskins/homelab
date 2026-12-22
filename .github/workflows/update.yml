@@ -16,6 +16,9 @@ on:
       - '.github/workflows/verify-go.yml'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: update-homelab
   cancel-in-progress: false
@@ -36,12 +39,16 @@ jobs:
           repository: bensuskins/secrets
           path: secrets
           token: ${{ secrets.SECRETS_REPO_TOKEN }}
+          persist-credentials: false
 
       - name: Setup secrets
+        env:
+          ANSIBLE_VAULT_PASS: ${{ secrets.ANSIBLE_VAULT_PASS }}
         run: |
+          umask 077
           mkdir -p ~/.ansible
           mv secrets/vault.yml ~/.ansible/vault.yml
-          echo "${{ secrets.ANSIBLE_VAULT_PASS }}" > ~/.ansible_vault_pass
+          echo "$ANSIBLE_VAULT_PASS" > ~/.ansible_vault_pass
           chmod 600 ~/.ansible_vault_pass ~/.ansible/vault.yml
 
       - name: Run Ansible

@@ -1,21 +1,16 @@
 module github.com/BenSuskins/homelab/apps/homelab-server
 
-go 1.25.5
+go 1.27.5
 
 require (
-	github.com/coreos/go-oidc/v3 v3.17.0
-	go.yaml.in/yaml/v3 v3.0.4
-	golang.org/x/oauth2 v0.34.0
-)
-
-require github.com/go-jose/go-jose/v4 v4.1.6
-
-require github.com/coder/websocket v1.8.14
-
-require (
+	github.com/coder/websocket v1.8.14
+	github.com/coreos/go-oidc/v3 v3.22.0
 	github.com/felixge/httpsnoop v1.0.4
+	github.com/go-jose/go-jose/v4 v4.1.8
 	github.com/prometheus/client_golang v1.23.2
-	golang.org/x/text v0.32.0
+	go.yaml.in/yaml/v3 v3.0.4
+	golang.org/x/oauth2 v0.38.0
+	golang.org/x/text v0.45.0
 )
 
 require (
@@ -27,6 +22,6 @@ require (
 	github.com/prometheus/common v0.66.1 // indirect
 	github.com/prometheus/procfs v0.16.1 // indirect
 	go.yaml.in/yaml/v2 v2.4.2 // indirect
-	golang.org/x/sys v0.35.0 // indirect
+	golang.org/x/sys v0.51.0 // indirect
 	google.golang.org/protobuf v1.36.8 // indirect
 )
