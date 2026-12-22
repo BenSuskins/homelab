@@ -21,18 +21,7 @@ func TestForwardingBoundary(test *testing.T) {
 		Headers: http.Header{"Authorization": {"Bearer provider"}},
 	}
 	for _, status := range []int{200, 302, 403} {
-		service := http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-			body, err := io.ReadAll(request.Body)
-			if err != nil || string(body) != "input" || request.URL.String() != "https://service.test/run" ||
-				request.Header.Get("Authorization") != "Bearer provider" || request.Header.Get("Cookie") != "" {
-				test.Fatal("forwarded untrusted request data")
-			}
-			writer.Header().Set("Set-Cookie", "key=private")
-			writer.Header().Set("Location", "https://other.test")
-			writer.Header().Set("Content-Type", "text/plain")
-			writer.WriteHeader(status)
-			io.WriteString(writer, "response")
-		})
+		service := forwardingService(test, status)
 		response := httptest.NewRecorder()
 		outbound.Send(response, incoming, addontest.InMemory{Service: service})
 		if response.Header().Get("Set-Cookie") != "" || response.Header().Get("Location") != "" {
@@ -44,6 +33,23 @@ func TestForwardingBoundary(test *testing.T) {
 			}
 		} else if response.Code != status || response.Body.String() != "response" || response.Header().Get("Content-Type") != "text/plain" {
 			test.Error("lost upstream response")
+		}
+	}
+}
+
+func forwardingService(test *testing.T, status int) http.HandlerFunc {
+	return func(writer http.ResponseWriter, request *http.Request) {
+		body, err := io.ReadAll(request.Body)
+		if err != nil || string(body) != "input" || request.URL.String() != "https://service.test/run" ||
+			request.Header.Get("Authorization") != "Bearer provider" || request.Header.Get("Cookie") != "" {
+			test.Fatal("forwarded untrusted request data")
+		}
+		writer.Header().Set("Set-Cookie", "key=private")
+		writer.Header().Set("Location", "https://other.test")
+		writer.Header().Set("Content-Type", "text/plain")
+		writer.WriteHeader(status)
+		if _, err := io.WriteString(writer, "response"); err != nil {
+			test.Error(err)
 		}
 	}
 }

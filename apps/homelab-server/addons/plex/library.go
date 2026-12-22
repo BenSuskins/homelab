@@ -53,7 +53,11 @@ func (client library) read(ctx context.Context, endpoint string, target any) err
 	if err != nil {
 		return libraryFailure{category: observability.Category(err)}
 	}
-	defer result.Body.Close()
+	defer func() {
+		if err := result.Body.Close(); err != nil {
+			slog.Error("Failed to close connection")
+		}
+	}()
 	if result.StatusCode != http.StatusOK {
 		return libraryFailure{category: "http_error", status: result.StatusCode}
 	}
@@ -224,7 +228,9 @@ func arrivals(connection addon.Connection) http.HandlerFunc {
 			return
 		}
 		response.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(response).Encode(map[string]any{"server": serverID, "items": items})
+		if err := json.NewEncoder(response).Encode(map[string]any{"server": serverID, "items": items}); err != nil {
+			slog.Error("Failed to write JSON response")
+		}
 	}
 }
 

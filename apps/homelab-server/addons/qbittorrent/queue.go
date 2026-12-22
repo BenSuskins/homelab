@@ -3,6 +3,7 @@ package qbittorrent
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"sort"
@@ -105,7 +106,9 @@ func (provider client) queue(response http.ResponseWriter, request *http.Request
 		rows = append(rows, item.summary())
 	}
 	response.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(response).Encode(rows)
+	if err := json.NewEncoder(response).Encode(rows); err != nil {
+		slog.Error("Failed to write JSON response")
+	}
 }
 
 func (provider client) retry(ctx context.Context, item torrent) error {

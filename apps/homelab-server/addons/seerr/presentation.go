@@ -72,19 +72,9 @@ func (plan *presentation) seasons(kind string, available []season, items []media
 	if kind != "tv" {
 		return
 	}
-	requested := map[int]bool{}
-	all := false
-	for _, item := range items {
-		if item.Seasons == nil {
-			all = true
-		}
-		for _, entry := range item.Seasons {
-			requested[entry.Number] = true
-		}
-		if item.Media != nil &&
-			((!item.ultra() && item.Media.Status == 4) || (item.ultra() && item.Media.Status4K == 4)) {
-			plan.SeasonHeading = "Partly available · requested seasons"
-		}
+	requested, all, partlyAvailable := requestedSeasons(items)
+	if partlyAvailable {
+		plan.SeasonHeading = "Partly available · requested seasons"
 	}
 	edit := map[int]bool{}
 	if plan.Current != nil {
@@ -118,6 +108,24 @@ func (plan *presentation) seasons(kind string, available []season, items []media
 	}
 }
 
+func requestedSeasons(items []mediaRequest) (map[int]bool, bool, bool) {
+	requested := map[int]bool{}
+	all, partlyAvailable := false, false
+	for _, item := range items {
+		if item.Seasons == nil {
+			all = true
+		}
+		for _, entry := range item.Seasons {
+			requested[entry.Number] = true
+		}
+		if item.Media != nil &&
+			((!item.ultra() && item.Media.Status == 4) || (item.ultra() && item.Media.Status4K == 4)) {
+			partlyAvailable = true
+		}
+	}
+	return requested, all, partlyAvailable
+}
+
 func (plan *presentation) partitionSeasons(available []season, requested, edit map[int]bool, all, incomplete bool) {
 	for _, entry := range available {
 		if entry.Number > 0 {
@@ -148,15 +156,7 @@ func (loaded loadedTitle) deletion() (*int, []bool) {
 	if record == nil || record.ID == nil || *record.ID <= 0 || record.Status == 6 || !viewer.managesRequests() {
 		return nil, nil
 	}
-	for _, ultra := range []bool{false, true} {
-		status, external := record.Status, record.External
-		if ultra {
-			status, external = record.Status4K, record.External4K
-		}
-		if status != 7 && (external != nil || status >= 3 && status <= 5) {
-			copies = append(copies, ultra)
-		}
-	}
+	copies = deletableCopies(record)
 	if len(copies) > 0 && viewer.Permissions&2 == 0 {
 		return nil, nil
 	}
@@ -174,25 +174,28 @@ func (loaded loadedTitle) deletion() (*int, []bool) {
 	return record.ID, copies
 }
 
+func deletableCopies(record *title) []bool {
+	var copies []bool
+	for _, ultra := range []bool{false, true} {
+		status, external := record.Status, record.External
+		if ultra {
+			status, external = record.Status4K, record.External4K
+		}
+		if status != 7 && (external != nil || status >= 3 && status <= 5) {
+			copies = append(copies, ultra)
+		}
+	}
+	return copies
+}
+
 func (session *session) quality(ctx context.Context, plan *presentation, loaded loadedTitle) {
 	viewer := loaded.viewer
 	item := plan.Current
 	plan.DefaultLabel = "Service default"
 	plan.Quality = plan.DefaultLabel
-	prefix := ""
-	var explicit *int
-	if item != nil {
-		explicit = item.ServerID
-		if item.ultra() {
-			prefix = "4K · "
-		}
-		if item.ProfileID != nil {
-			plan.Quality = "Profile #" + strconv.Itoa(*item.ProfileID)
-		}
-		plan.Quality = prefix + plan.Quality
-	}
+	prefix, explicit := plan.initialQuality(item)
 	needsProfiles := viewer.advanced() && (item == nil || plan.Edit)
-	needsLookup := needsProfiles || item != nil && item.ProfileID != nil
+	needsLookup := needsProfiles || hasProfile(item)
 	if !needsLookup {
 		return
 	}
@@ -213,6 +216,25 @@ func (session *session) quality(ctx context.Context, plan *presentation, loaded 
 		}
 		return
 	}
+}
+
+func hasProfile(item *mediaRequest) bool {
+	return item != nil && item.ProfileID != nil
+}
+
+func (plan *presentation) initialQuality(item *mediaRequest) (string, *int) {
+	if item == nil {
+		return "", nil
+	}
+	prefix := ""
+	if item.ultra() {
+		prefix = "4K · "
+	}
+	if item.ProfileID != nil {
+		plan.Quality = "Profile #" + strconv.Itoa(*item.ProfileID)
+	}
+	plan.Quality = prefix + plan.Quality
+	return prefix, item.ServerID
 }
 
 func (plan *presentation) describeProfiles(entry service, item *mediaRequest, profiles []profile, prefix string) {
@@ -290,31 +312,9 @@ func (provider client) present(response http.ResponseWriter, request *http.Reque
 		response.WriteHeader(400)
 		return
 	}
-	ids := []int{}
-	if selected > 0 {
-		ids = append(ids, selected)
-	}
-	if record != nil {
-		for _, summary := range record.Requests {
-			if summary.ID > 0 && !slices.Contains(ids, summary.ID) {
-				ids = append(ids, summary.ID)
-			}
-		}
-	}
+	ids := titleRequestIDs(record, selected)
 	items := session.titleRequests(ctx, ids, detail.ID, kind)
-	sort.Slice(items, func(left, right int) bool {
-		first, second := items[left], items[right]
-		if first.ID == selected || second.ID == selected {
-			return first.ID == selected && second.ID != selected
-		}
-		if first.ultra() != second.ultra() {
-			return !first.ultra()
-		}
-		if first.Status != second.Status {
-			return priority(first.Status) < priority(second.Status)
-		}
-		return first.ID < second.ID
-	})
+	sortTitleRequests(items, selected)
 	if len(items) > 0 {
 		plan.Current = &items[0]
 	}
@@ -329,6 +329,37 @@ func (provider client) present(response http.ResponseWriter, request *http.Reque
 	}
 	session.quality(ctx, &plan, loaded)
 	send(response, plan)
+}
+
+func titleRequestIDs(record *title, selected int) []int {
+	ids := []int{}
+	if selected > 0 {
+		ids = append(ids, selected)
+	}
+	if record != nil {
+		for _, summary := range record.Requests {
+			if summary.ID > 0 && !slices.Contains(ids, summary.ID) {
+				ids = append(ids, summary.ID)
+			}
+		}
+	}
+	return ids
+}
+
+func sortTitleRequests(items []mediaRequest, selected int) {
+	sort.Slice(items, func(left, right int) bool {
+		first, second := items[left], items[right]
+		if first.ID == selected || second.ID == selected {
+			return first.ID == selected && second.ID != selected
+		}
+		if first.ultra() != second.ultra() {
+			return !first.ultra()
+		}
+		if first.Status != second.Status {
+			return priority(first.Status) < priority(second.Status)
+		}
+		return first.ID < second.ID
+	})
 }
 
 func (session *session) titleRequests(ctx context.Context, ids []int, titleID int, kind string) []mediaRequest {

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"sync"
 )
@@ -33,7 +34,7 @@ func (fake *GitHub) ServeHTTP(response http.ResponseWriter, request *http.Reques
 		if fake.runs == nil {
 			fake.runs = []map[string]any{}
 		}
-		json.NewEncoder(response).Encode(map[string]any{"workflow_runs": fake.runs})
+		writeJSON(response, map[string]any{"workflow_runs": fake.runs})
 	default:
 		http.NotFound(response, request)
 	}
@@ -44,13 +45,13 @@ type Prometheus struct{ Host string }
 func (fake Prometheus) ServeHTTP(response http.ResponseWriter, request *http.Request) {
 	switch request.URL.Path {
 	case "/api/v1/query":
-		fmt.Fprintf(
+		writeFormatted(
 			response,
 			`{"status":"success","data":{"result":[{"metric":{"name":"web","group":%q},"value":[1,"1"]}]}}`,
 			fake.Host,
 		)
 	case "/api/v1/query_range":
-		fmt.Fprintf(
+		writeFormatted(
 			response,
 			`{"status":"success","data":{"result":[{"metric":{"host":%q},"values":[[1,"NaN"],[%s,"0.25"]]}]}}`,
 			fake.Host,
@@ -66,15 +67,15 @@ type Loki struct{ Line string }
 func (fake Loki) ServeHTTP(response http.ResponseWriter, request *http.Request) {
 	switch request.URL.Path {
 	case "/loki/api/v1/query_range":
-		fmt.Fprintf(
+		writeFormatted(
 			response,
 			`{"status":"success","data":{"result":[{"stream":{"host":"lab","container":"app"},"values":[["1000000000",%q]]}]}}`,
 			fake.Line,
 		)
 	case "/loki/api/v1/label/host/values":
-		io.WriteString(response, `{"status":"success","data":["lab"]}`)
+		writeText(response, `{"status":"success","data":["lab"]}`)
 	case "/loki/api/v1/label/container/values":
-		io.WriteString(response, `{"status":"success","data":["app"]}`)
+		writeText(response, `{"status":"success","data":["app"]}`)
 	default:
 		http.NotFound(response, request)
 	}
@@ -91,17 +92,17 @@ func (fake Plex) ServeHTTP(response http.ResponseWriter, request *http.Request) 
 			return
 		}
 		response.WriteHeader(http.StatusCreated)
-		io.WriteString(response, `{"id":42,"code":"sample","expires_in":300}`)
+		writeText(response, `{"id":42,"code":"sample","expires_in":300}`)
 	case "/api/v2/pins/42":
-		io.WriteString(response, `{"id":42,"authToken":"library"}`)
+		writeText(response, `{"id":42,"authToken":"library"}`)
 	case "/identity":
-		io.WriteString(response, `{"MediaContainer":{"machineIdentifier":"home"}}`)
+		writeText(response, `{"MediaContainer":{"machineIdentifier":"home"}}`)
 	case "/api/v2/resources":
-		io.WriteString(response, `[{"clientIdentifier":"home","accessToken":"local"}]`)
+		writeText(response, `[{"clientIdentifier":"home","accessToken":"local"}]`)
 	case "/library/sections":
-		io.WriteString(response, `{"MediaContainer":{"Directory":[{"type":"movie","key":"1"}]}}`)
+		writeText(response, `{"MediaContainer":{"Directory":[{"type":"movie","key":"1"}]}}`)
 	case "/library/sections/1/all":
-		fmt.Fprintf(
+		writeFormatted(
 			response,
 			`{"MediaContainer":{"Metadata":[{"ratingKey":"1","title":%q,"addedAt":12}]}}`,
 			fake.Title,
@@ -122,7 +123,7 @@ func (fake *Seerr) ServeHTTP(response http.ResponseWriter, request *http.Request
 	defer fake.mutex.Unlock()
 	switch request.Method + " " + request.URL.Path {
 	case "GET /api/v1/auth/me":
-		fmt.Fprintf(response, `{"id":7,"permissions":%d}`, fake.Permissions)
+		writeFormatted(response, `{"id":7,"permissions":%d}`, fake.Permissions)
 	case "POST /api/v1/request":
 		var input struct {
 			MediaType string
@@ -138,14 +139,13 @@ func (fake *Seerr) ServeHTTP(response http.ResponseWriter, request *http.Request
 			"media":  map[string]any{"mediaType": input.MediaType, "tmdbId": input.MediaID},
 		}
 		fake.requests = append(fake.requests, item)
-		json.NewEncoder(response).Encode(item)
+		writeJSON(response, item)
 	case "GET /api/v1/request":
 		if fake.Permissions == 0 && request.URL.Query().Get("requestedBy") != "7" {
 			response.WriteHeader(403)
 			return
 		}
-		json.NewEncoder(response).
-			Encode(map[string]any{"results": fake.requests, "pageInfo": map[string]int{"results": len(fake.requests)}})
+		writeJSON(response, map[string]any{"results": fake.requests, "pageInfo": map[string]int{"results": len(fake.requests)}})
 	default:
 		http.NotFound(response, request)
 	}
@@ -163,7 +163,7 @@ func (fake *Queue) ServeHTTP(response http.ResponseWriter, request *http.Request
 	defer fake.mutex.Unlock()
 	switch request.Method + " " + request.URL.Path {
 	case "GET /api/v2/app/version":
-		io.WriteString(response, "v5.0.1")
+		writeText(response, "v5.0.1")
 	case "POST /api/v2/torrents/stop", "POST /api/v2/torrents/start":
 		if request.PostFormValue("hashes") != "all" {
 			response.WriteHeader(400)
@@ -175,16 +175,16 @@ func (fake *Queue) ServeHTTP(response http.ResponseWriter, request *http.Request
 		if fake.stopped {
 			state = "stoppedDL"
 		}
-		fmt.Fprintf(
+		writeFormatted(
 			response,
 			`[{"name":"Test","state":%q,"hash":"0123456789012345678901234567890123456789","progress":0.5}]`,
 			state,
 		)
 	case "GET /api/v2/transfer/speedLimitsMode":
 		if fake.alternative {
-			io.WriteString(response, "1")
+			writeText(response, "1")
 		} else {
-			io.WriteString(response, "0")
+			writeText(response, "0")
 		}
 	case "POST /api/v2/transfer/setSpeedLimitsMode":
 		fake.alternative = request.PostFormValue("mode") == "1"
@@ -194,10 +194,28 @@ func (fake *Queue) ServeHTTP(response http.ResponseWriter, request *http.Request
 		if fake.download == "" {
 			fake.download = "0"
 		}
-		io.WriteString(response, fake.download)
+		writeText(response, fake.download)
 	case "GET /api/v2/transfer/uploadLimit":
-		io.WriteString(response, "0")
+		writeText(response, "0")
 	default:
 		http.NotFound(response, request)
+	}
+}
+
+func writeText(response http.ResponseWriter, value string) {
+	if _, err := io.WriteString(response, value); err != nil {
+		slog.Error("write fake response")
+	}
+}
+
+func writeFormatted(response http.ResponseWriter, format string, values ...any) {
+	if _, err := fmt.Fprintf(response, format, values...); err != nil {
+		slog.Error("write fake response")
+	}
+}
+
+func writeJSON(response http.ResponseWriter, value any) {
+	if err := json.NewEncoder(response).Encode(value); err != nil {
+		slog.Error("write fake response")
 	}
 }

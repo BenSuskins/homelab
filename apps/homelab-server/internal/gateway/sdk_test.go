@@ -12,26 +12,7 @@ import (
 
 func TestCustomTab(test *testing.T) {
 	test.Setenv("AUTHELIA_CLIENT_SECRET", "test-secret")
-	def := addon.Definition{
-		ID: "network",
-		Views: []addon.View{
-			{
-				Name: "devices",
-				Tab:  "networking",
-				Options: addon.Options{"limit": addon.Limit, "zone": func(raw any) (any, bool) {
-					value, ok := raw.(string)
-					return strings.ToUpper(value), ok && value == "home"
-				}},
-				Components: func(ctx context.Context, connection addon.Connection, options map[string]any) ([]addon.Component, error) {
-					if connection.Origin != "http://network" || connection.Transport == nil ||
-						options["zone"] != "HOME" {
-						test.Fatal("missing connection or normalized options")
-					}
-					return []addon.Component{{Label: "Router", Detail: "Online"}, {Label: "Switch"}}, nil
-				},
-			},
-		},
-	}
+	def := customTabDefinition(test)
 	registry := func() []addon.Definition { return []addon.Definition{def} }
 	const config = `version: 1
 server: {name: Lab, url: https://lab.example.org}
@@ -71,5 +52,28 @@ layout:
 	response := request(gateway.routes(), "GET", "/v1/views/network.devices", key, "")
 	if response.Body.String() != `[{"label":"Router","detail":"Online","symbol":"","tone":""}]`+"\n" {
 		test.Fatal(response.Code, response.Body.String())
+	}
+}
+
+func customTabDefinition(test *testing.T) addon.Definition {
+	return addon.Definition{
+		ID: "network",
+		Views: []addon.View{
+			{
+				Name: "devices",
+				Tab:  "networking",
+				Options: addon.Options{"limit": addon.Limit, "zone": func(raw any) (any, bool) {
+					value, ok := raw.(string)
+					return strings.ToUpper(value), ok && value == "home"
+				}},
+				Components: func(ctx context.Context, connection addon.Connection, options map[string]any) ([]addon.Component, error) {
+					if connection.Origin != "http://network" || connection.Transport == nil ||
+						options["zone"] != "HOME" {
+						test.Fatal("missing connection or normalized options")
+					}
+					return []addon.Component{{Label: "Router", Detail: "Online"}, {Label: "Switch"}}, nil
+				},
+			},
+		},
 	}
 }

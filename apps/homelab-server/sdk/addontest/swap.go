@@ -19,11 +19,13 @@ func (fake InMemory) RoundTrip(request *http.Request) (*http.Response, error) {
 	if err := request.Context().Err(); err != nil {
 		return nil, err
 	}
-	if request.Body != nil {
-		defer request.Body.Close()
-	}
 	recorder := httptest.NewRecorder()
 	fake.Service.ServeHTTP(recorder, request.Clone(request.Context()))
+	if request.Body != nil {
+		if err := request.Body.Close(); err != nil {
+			return nil, err
+		}
+	}
 	return recorder.Result(), nil
 }
 

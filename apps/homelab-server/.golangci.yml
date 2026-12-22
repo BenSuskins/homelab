@@ -3,9 +3,27 @@ version: "2"
 linters:
   default: none
   enable:
+    - dupl
+    - errcheck
+    - funlen
     - gocognit
     - gocritic
     - ineffassign
     - nestif
+    - revive
     - staticcheck
+    - unparam
     - unused
+    - varnamelen
+  settings:
+    errcheck:
+      check-blank: true
+    gocognit:
+      min-complexity: 15
+    nestif:
+      min-complexity: 3
+    revive:
+      enable-default-rules: false
+      rules:
+        - name: max-control-nesting
+          arguments: [3]

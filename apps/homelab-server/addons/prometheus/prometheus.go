@@ -2,6 +2,7 @@ package prometheus
 
 import (
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -66,7 +67,9 @@ func (provider client) services(response http.ResponseWriter, request *http.Requ
 		return
 	}
 	response.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(response).Encode(snapshot)
+	if err := json.NewEncoder(response).Encode(snapshot); err != nil {
+		slog.Error("Failed to write JSON response")
+	}
 }
 
 func (provider client) dashboard(response http.ResponseWriter, request *http.Request) {
@@ -91,5 +94,7 @@ func (provider client) dashboard(response http.ResponseWriter, request *http.Req
 	history.Window = name
 	current.Hosts = latestHosts(history, end)
 	response.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(response).Encode(map[string]any{"snapshot": current, "history": history})
+	if err := json.NewEncoder(response).Encode(map[string]any{"snapshot": current, "history": history}); err != nil {
+		slog.Error("Failed to write JSON response")
+	}
 }

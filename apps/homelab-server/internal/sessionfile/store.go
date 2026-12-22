@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 
@@ -60,6 +61,10 @@ func (store *Store) Open(dir, secret, issuer, clientID, origin string) error {
 	if err != nil {
 		return err
 	}
+	return store.loadRecords(dir, files)
+}
+
+func (store *Store) loadRecords(dir string, files []os.DirEntry) error {
 	for _, entry := range files {
 		if filepath.Ext(entry.Name()) != ".session" {
 			continue
@@ -97,7 +102,11 @@ func (store *Store) Save(record session.Record) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(file.Name())
+	defer func() {
+		if err := os.Remove(file.Name()); err != nil && !errors.Is(err, os.ErrNotExist) {
+			slog.Warn("temporary session file cleanup failed")
+		}
+	}()
 	if _, err = file.Write(data); err == nil {
 		err = file.Sync()
 	}

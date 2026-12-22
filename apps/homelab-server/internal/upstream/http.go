@@ -4,6 +4,7 @@ package upstream
 
 import (
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -77,7 +78,11 @@ func (outbound Request) Send(response http.ResponseWriter, request *http.Request
 		response.WriteHeader(http.StatusBadGateway)
 		return
 	}
-	defer result.Body.Close()
+	defer func() {
+		if err := result.Body.Close(); err != nil {
+			slog.Warn("upstream response close failed")
+		}
+	}()
 	if result.StatusCode < 200 || result.StatusCode >= 300 && result.StatusCode < 400 {
 		response.WriteHeader(http.StatusBadGateway)
 		return
@@ -87,5 +92,7 @@ func (outbound Request) Send(response http.ResponseWriter, request *http.Request
 		outbound.Response(result, response.Header())
 	}
 	response.WriteHeader(result.StatusCode)
-	io.Copy(response, result.Body)
+	if _, err := io.Copy(response, result.Body); err != nil {
+		slog.Warn("upstream response forwarding failed")
+	}
 }
