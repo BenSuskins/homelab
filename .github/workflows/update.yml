@@ -6,6 +6,7 @@ on:
     paths-ignore:
       - 'apps/**'
       - '.github/workflows/apps.yml'
+      - '.github/workflows/ci.yml'
       - '.github/workflows/update.yml'
       - '.github/workflows/publish-homelab-server.yml'
       - '.github/workflows/detect-changes.yml'
