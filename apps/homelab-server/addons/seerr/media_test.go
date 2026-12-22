@@ -119,6 +119,32 @@ func TestArrivalMatchAndBadges(test *testing.T) {
 	}
 }
 
+func TestSearchEncodesReservedCharacters(test *testing.T) {
+	var sent []string
+	service := http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		sent = append(sent, request.URL.RawQuery)
+		io.WriteString(response, `{"results":[]}`)
+	})
+	provider := client{
+		addon.Connection{Origin: "https://media.test", Transport: addontest.InMemory{Service: service}},
+	}
+	for path, target := range map[string]string{
+		"search": "/?query=The%20legend%20of%20Zelda%20%2B%20more",
+		"match":  "/?title=The%20legend%20of%20Zelda%20%2B%20more",
+	} {
+		request := httptest.NewRequest("GET", target, nil)
+		response := httptest.NewRecorder()
+		provider.catalog(path)(response, request)
+		if response.Code != 200 {
+			test.Fatalf("%s: got %d", path, response.Code)
+		}
+	}
+	const expected = "query=The%20legend%20of%20Zelda%20%2B%20more"
+	if !reflect.DeepEqual(sent, []string{expected, expected}) {
+		test.Fatal(sent)
+	}
+}
+
 func TestPresentationAndRevalidation(test *testing.T) {
 	fake := mediaFake{routes: map[string]string{
 		"auth/me": `{"id":7,"permissions":2}`,

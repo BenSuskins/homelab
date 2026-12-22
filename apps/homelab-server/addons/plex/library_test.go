@@ -39,12 +39,12 @@ func (service fakePlex) RoundTrip(request *http.Request) (*http.Response, error)
 	case "http://library/library/sections/2/all?sort=addedAt%3Adesc&type=4":
 		io.WriteString(
 			result,
-			`{"MediaContainer":{"Metadata":[{"ratingKey":"5","title":"Pilot","addedAt":100}]}}`,
+			`{"MediaContainer":{"Metadata":[{"ratingKey":"5","guid":"plex://episode/5","title":"Pilot","addedAt":100}]}}`,
 		)
 	case "http://library/library/sections/2/all?includeGuids=1&sort=lastViewedAt%3Adesc&type=2":
 		io.WriteString(
 			result,
-			`{"MediaContainer":{"Metadata":[{"viewCount":1,"Guid":[{"id":"tmdb://42"}]},{"viewCount":0,"Guid":[{"id":"tmdb://43"}]}]}}`,
+			`{"MediaContainer":{"Metadata":[{"guid":"plex://show/1","viewCount":1,"Guid":[{"id":"tmdb://42"}]},{"guid":"plex://show/2","viewCount":0,"Guid":[{"id":"tmdb://43"}]}]}}`,
 		)
 	default:
 		service.test.Fatalf("unexpected request %s", request.URL)

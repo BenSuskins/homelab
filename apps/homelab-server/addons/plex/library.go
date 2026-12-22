@@ -107,19 +107,22 @@ func (client library) authorize(ctx context.Context, identifier, token string) e
 
 type section struct{ Key, Type string }
 type metadata struct {
-	RatingKey        string                `json:"ratingKey"`
-	Title            string                `json:"title"`
-	GrandparentTitle string                `json:"grandparentTitle,omitempty"`
-	ParentIndex      *int                  `json:"parentIndex,omitempty"`
-	Index            *int                  `json:"index,omitempty"`
-	Summary          string                `json:"summary,omitempty"`
-	AddedAt          int64                 `json:"addedAt"`
-	Thumb            string                `json:"thumb,omitempty"`
-	GrandparentThumb string                `json:"grandparentThumb,omitempty"`
-	Guids            []struct{ ID string } `json:"Guid,omitempty"`
-	Viewed           int64                 `json:"lastViewedAt,omitempty"`
-	Count            int                   `json:"viewCount,omitempty"`
-	Leaves           int                   `json:"viewedLeafCount,omitempty"`
+	RatingKey        string `json:"ratingKey"`
+	Title            string `json:"title"`
+	GrandparentTitle string `json:"grandparentTitle,omitempty"`
+	ParentIndex      *int   `json:"parentIndex,omitempty"`
+	Index            *int   `json:"index,omitempty"`
+	Summary          string `json:"summary,omitempty"`
+	AddedAt          int64  `json:"addedAt"`
+	Thumb            string `json:"thumb,omitempty"`
+	GrandparentThumb string `json:"grandparentThumb,omitempty"`
+	// Plex sends both "guid" (a string) and "Guid" (a list). Go matches keys
+	// case-insensitively, so without this field the string breaks Guids.
+	GUID   string                `json:"guid,omitempty"`
+	Guids  []struct{ ID string } `json:"Guid,omitempty"`
+	Viewed int64                 `json:"lastViewedAt,omitempty"`
+	Count  int                   `json:"viewCount,omitempty"`
+	Leaves int                   `json:"viewedLeafCount,omitempty"`
 }
 type Seed struct {
 	Type   string `json:"type"`
