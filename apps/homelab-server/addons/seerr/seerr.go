@@ -36,6 +36,7 @@ func Definition(history History) addon.Definition {
 		Configure: func(node yaml.Node) (addon.Integration, error) {
 			integration, err := configure(node)
 			integration.Public = map[string]any{"discovery": discovery}
+			integration.Activity = &addon.ActivitySource{View: "my_requests", Read: activity}
 			return integration, err
 		},
 	}

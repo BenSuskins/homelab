@@ -54,6 +54,8 @@ type Integration struct {
 	// Public is the optional, non-secret metadata included in the manifest.
 	Public     any
 	Operations func(Connection) []Operation
+	// Activity is optional. It feeds the combined activity list on Home.
+	Activity *ActivitySource
 }
 
 type Definition struct {

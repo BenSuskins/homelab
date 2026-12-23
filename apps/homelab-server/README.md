@@ -175,10 +175,27 @@ layout:
 
 The sample configuration lists every built-in placement. Each view declares
 its supported options in the corresponding package under `addons/`. Limits range from 1 to
-100. A limit on activity or run history displays a timeline of loaded runs.
-Without it, Home features one workflow and Deployments retains its existing
-cards. The optional refresh interval applies while Home is open, from 10s to
+100. A limit on run history displays a timeline of loaded runs. Without it,
+Deployments retains its existing cards. The optional refresh interval applies while Home is open, from 10s to
 1h. Invalid options, unavailable views and duplicate placements fail startup.
+
+### Home activity
+
+`GET /v1/activity` merges recent entries from every placed activity view,
+newest first. `github.activity` supplies workflow runs by start time.
+`seerr.my_requests` supplies the signed-in person's own requests by request
+date, even for Seerr admins. Removing a placement removes its entries.
+
+| Option | Effect |
+|---|---|
+| `limit` | Most entries taken from that view. The default is 10. The whole feed holds up to 20. |
+| `show_duration` | `false` leaves run durations out of the feed. |
+| `hide_when_empty` | Hides the Media requests tile when there are no requests. |
+
+Each source is read separately and has 8 seconds to answer. The `failed` list
+names the sources that did not, and the other entries are still returned. A
+person who has not linked Seerr sees workflow runs only, without a failure.
+Widgets cannot read the feed. Nothing is stored on the server.
 
 ## Adding an addon
 
@@ -200,6 +217,10 @@ handler. The handler receives a connection with its own origin, secret and
 HTTP transport. Use `Members` for app operations, `MembersAndWidgets` for
 widget reads and `Administrators` for GitHub writes. An unspecified audience
 denies access. Include only safe metadata in `Integration.Public`.
+
+To add entries to the Home feed, set `Integration.Activity` to the name of a
+home view and a read function. Return entries with a stable ID, a time, a title
+and a status. Use the request's context and connection for provider calls.
 
 For a new tab, provide a tab ID and a `View.Components` function. It receives
 the addon connection and normalized placement options. Return ordered

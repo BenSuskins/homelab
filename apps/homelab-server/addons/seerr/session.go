@@ -19,8 +19,12 @@ type session struct {
 }
 
 func (provider client) session(response http.ResponseWriter, request *http.Request) *session {
+	return provider.linkedSession(request, response.Header())
+}
+
+func (provider client) linkedSession(request *http.Request, headers http.Header) *session {
 	return &session{client: provider, token: request.Header.Get("X-Homelab-Media"), rotate: func(token string) {
-		response.Header().Set("X-Homelab-Media", token)
+		headers.Set("X-Homelab-Media", token)
 	}}
 }
 

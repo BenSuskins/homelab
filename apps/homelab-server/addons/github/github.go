@@ -72,6 +72,7 @@ func configure(node yaml.Node) (addon.Integration, error) {
 		Origin:     "https://api.github.com",
 		Public:     config,
 		Operations: config.operations,
+		Activity:   &addon.ActivitySource{View: "activity", Read: config.activity},
 	}, nil
 }
 
