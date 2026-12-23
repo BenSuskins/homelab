@@ -20,6 +20,13 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v7
 
+      - name: Report start
+        if: github.ref == 'refs/heads/main'
+        uses: ./.github/actions/report-deployment
+        with:
+          status: running
+          token: ${{ secrets.HOMELAB_EVENTS_TOKEN }}
+
       - name: Checkout secrets repo
         uses: actions/checkout@v7
         with:
@@ -54,3 +61,10 @@ jobs:
         if: always()
         run: |
           rm -f ~/.ansible_vault_pass ~/.ansible/vault.yml
+
+      - name: Report result
+        if: always() && github.ref == 'refs/heads/main'
+        uses: ./.github/actions/report-deployment
+        with:
+          status: ${{ job.status }}
+          token: ${{ secrets.HOMELAB_EVENTS_TOKEN }}

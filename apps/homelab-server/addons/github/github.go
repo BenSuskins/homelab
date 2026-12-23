@@ -33,6 +33,7 @@ func Definition() addon.Definition {
 				Options: addon.Options{"limit": addon.Limit},
 			},
 		},
+		Events:    deploymentEvents(),
 		SecretEnv: "GITHUB_TOKEN",
 		Configure: configure,
 	}
@@ -72,7 +73,6 @@ func configure(node yaml.Node) (addon.Integration, error) {
 		Origin:     "https://api.github.com",
 		Public:     config,
 		Operations: config.operations,
-		Activity:   &addon.ActivitySource{View: "activity", Read: config.activity},
 	}, nil
 }
 

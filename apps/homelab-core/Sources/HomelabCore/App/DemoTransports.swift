@@ -56,19 +56,22 @@ struct DemoMonitoring: HealthProviding, LogsProviding {
     }
 }
 
-public struct DemoActivity: ActivityProviding {
+public struct DemoEvents: HomeEventProviding {
     public init() {}
 
-    public func activity() async throws -> ActivityFeed {
+    public func events(before cursor: String?) async throws -> HomeEventPage {
         let now = Date()
-        return ActivityFeed(entries: [
-            ActivityEntry(id: "github:1", time: now.addingTimeInterval(-1_800), title: "Update Homelab",
-                          detail: "Update service images · 4m 00s", source: ActivitySourceID.workflows,
-                          status: AddonComponent(symbol: "checkmark.circle.fill", label: "Passed", detail: nil, tone: "positive")),
-            ActivityEntry(id: "seerr:1", time: now.addingTimeInterval(-7_200), title: "Example film",
-                          detail: "Movie", source: ActivitySourceID.mediaRequests,
-                          status: AddonComponent(symbol: "arrow.down", label: "Downloading", detail: nil, tone: "accent")),
-        ], failed: [])
+        return HomeEventPage(events: [
+            HomeEvent(id: "3", time: now.addingTimeInterval(-1_800), symbol: "shippingbox", title: "Update Homelab",
+                      detail: "Update service images",
+                      status: AddonComponent(symbol: "checkmark.circle.fill", label: "Passed", detail: nil, tone: "positive")),
+            HomeEvent(id: "2", time: now.addingTimeInterval(-7_200), symbol: "play.rectangle", title: "Example film (2026)",
+                      detail: "Movie · requested by Alex",
+                      status: AddonComponent(symbol: "checkmark", label: "Available", detail: nil, tone: "positive")),
+            HomeEvent(id: "1", time: now.addingTimeInterval(-9_000), symbol: "plus.rectangle.on.rectangle",
+                      title: "Example film (2026)", detail: "Movie · requested by Alex",
+                      status: AddonComponent(symbol: "clock", label: "Requested", detail: nil, tone: "accent")),
+        ], next: nil)
     }
 }
 

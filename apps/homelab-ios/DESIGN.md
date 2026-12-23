@@ -102,7 +102,7 @@ Use the shared continuous corner on cards and the inner corner on inset surfaces
 
 - **Dashboard tile.** Place the tinted symbol on the left and the tabular value on the right. Put the label and its detail below. Use a quiet wash of the symbol tint over the card surface.
 - **Dashboard link.** Align a tinted symbol badge, a title and supporting line, and a quiet trailing chevron. Keep the row as one accessible target.
-- **Activity feed.** Lead with the source symbol tinted by status, then the title and detail. Put the status pill above the relative time. Rows have no tap action. Stack each row at accessibility text sizes.
+- **Activity feed.** Lead with the event's symbol tinted by status, then the title and detail. Put the status pill above the relative time. Rows have no tap action. Stack each row at accessibility text sizes.
 - **Workflow action.** Put the work trigger in an accent capsule beside the current run status. Keep the external run link separate.
 - **Status and feedback.** Pair the status pill with the item it describes. Keep the last good reading visible during refresh. Place Retry beside failures, and show the last successful read time for stale data.
 - **Charts.** Keep metric sparklines next to their values. Use a stepped line for failed-service counts. Keep the full chart's metric name and units visible.

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -99,8 +98,6 @@ func (provider client) pulls(response http.ResponseWriter, request *http.Request
 
 type run struct {
 	ID                 int64
-	Name               string
-	Title              string `json:"display_title"`
 	Status, Conclusion string
 	URL                string     `json:"html_url"`
 	Started            *time.Time `json:"run_started_at"`
@@ -129,30 +126,6 @@ func (workflow run) status() string {
 	}
 }
 
-func (workflow run) finished() *time.Time {
-	switch workflow.status() {
-	case "succeeded", "failed", "cancelled":
-		return workflow.Updated
-	default:
-		return nil
-	}
-}
-
-func (provider client) recentRuns(ctx context.Context, workflow string, limit int) ([]run, error) {
-	query := url.Values{"branch": {provider.Branch}, "per_page": {strconv.Itoa(limit)}}
-	route := "/repos/" + provider.Repository + "/actions/workflows/" + workflow + "/runs?" + query.Encode()
-	var result struct {
-		Runs []run `json:"workflow_runs"`
-	}
-	if err := provider.fetch(ctx, "GET", route, nil, &result); err != nil {
-		return nil, err
-	}
-	if result.Runs == nil {
-		return nil, errors.New("GitHub returned no run list")
-	}
-	return result.Runs, nil
-}
-
 func (provider client) runs(response http.ResponseWriter, request *http.Request) {
 	workflow := request.PathValue("workflow")
 	limit, err := strconv.Atoi(request.URL.Query().Get("limit"))
@@ -160,15 +133,22 @@ func (provider client) runs(response http.ResponseWriter, request *http.Request)
 		response.WriteHeader(400)
 		return
 	}
-	runs, err := provider.recentRuns(request.Context(), workflow, limit)
-	if err != nil {
+	query := url.Values{"branch": {provider.Branch}, "per_page": {strconv.Itoa(limit)}}
+	route := "/repos/" + provider.Repository + "/actions/workflows/" + workflow + "/runs?" + query.Encode()
+	var result struct {
+		Runs []run `json:"workflow_runs"`
+	}
+	if err := provider.fetch(request.Context(), "GET", route, nil, &result); err != nil || result.Runs == nil {
 		response.WriteHeader(502)
 		return
 	}
-	summaries := make([]map[string]any, 0, len(runs))
-	for _, entry := range runs {
+	summaries := make([]map[string]any, 0, len(result.Runs))
+	for _, entry := range result.Runs {
 		status := entry.status()
-		finished := entry.finished()
+		var finished *time.Time
+		if status == "succeeded" || status == "failed" || status == "cancelled" {
+			finished = entry.Updated
+		}
 		summaries = append(summaries, map[string]any{
 			"identifier": entry.ID, "status": status, "url": entry.URL, "startedAt": entry.Started, "finishedAt": finished,
 		})

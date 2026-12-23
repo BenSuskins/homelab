@@ -33,10 +33,10 @@ func Definition(history History) addon.Definition {
 			{Name: "discovery", Tab: "media", Options: addon.Options{"limit": addon.Limit}},
 			{Name: "requests", Tab: "media"},
 		},
+		Events: mediaEvents(),
 		Configure: func(node yaml.Node) (addon.Integration, error) {
 			integration, err := configure(node)
 			integration.Public = map[string]any{"discovery": discovery}
-			integration.Activity = &addon.ActivitySource{View: "my_requests", Read: activity}
 			return integration, err
 		},
 	}

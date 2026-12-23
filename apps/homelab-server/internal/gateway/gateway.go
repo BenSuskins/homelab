@@ -14,13 +14,19 @@ import (
 func (server *server) protectedRoutes() http.Handler {
 	mux := http.NewServeMux()
 	for _, instance := range server.config.Addons {
-		connection := instance.connection()
+		connection := addon.Connection{
+			Origin:    instance.URL,
+			Secret:    instance.Token,
+			Transport: observability.Default.Transport(instance.ID, upstream.Transport),
+		}
 		for _, operation := range instance.integration.Operations(connection) {
 			mux.HandleFunc(operation.Pattern, server.authorize(operation.Audience, operation.Handle))
 		}
 	}
 	mux.HandleFunc("GET /v1/manifest", server.authenticated(server.manifest))
-	mux.HandleFunc("GET /v1/activity", server.authorize(addon.Members, server.activity()))
+	if server.events != nil {
+		mux.HandleFunc("GET /v1/events", server.authorize(addon.Members, server.feed))
+	}
 	mux.HandleFunc("DELETE /v1/session", server.logout)
 	mux.HandleFunc(
 		"/v1/addons/",
@@ -30,14 +36,6 @@ func (server *server) protectedRoutes() http.Handler {
 		),
 	)
 	return mux
-}
-
-func (instance Instance) connection() addon.Connection {
-	return addon.Connection{
-		Origin:    instance.URL,
-		Secret:    instance.Token,
-		Transport: observability.Default.Transport(instance.ID, upstream.Transport),
-	}
 }
 
 func (instance Instance) withComponents(

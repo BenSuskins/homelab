@@ -6,7 +6,6 @@ import UIKit
 @Observable @MainActor
 final class MediaStore {
     private let client: HomelabMedia
-    let sessionTokens: any TokenStoring
     let isDemo: Bool
     private let plexTokens: any TokenStoring
     private let plexCredential: PlexCredential
@@ -69,9 +68,7 @@ final class MediaStore {
         let tokens = KeychainTokenStore(account: "seerr-session")
         #endif
         plexCredential = PlexCredential(store: plexTokens)
-        sessionTokens = isDemo ? InMemoryTokenStore(token: "demo") : tokens
-        client = isDemo ? HomelabMedia(transport: DemoMediaTransport(), tokens: sessionTokens)
-            : HomelabMedia(clientIdentifier: clientIdentifier, tokens: sessionTokens)
+        client = isDemo ? HomelabMedia(transport: DemoMediaTransport(), tokens: InMemoryTokenStore(token: "demo")) : HomelabMedia(clientIdentifier: clientIdentifier, tokens: tokens)
     }
 
     func restore() async {

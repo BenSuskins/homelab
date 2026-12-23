@@ -14,6 +14,7 @@ import (
 
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/access"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/authelia"
+	"github.com/BenSuskins/homelab/apps/homelab-server/internal/eventstore"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/observability"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/session"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/sessionfile"
@@ -66,6 +67,7 @@ type server struct {
 	config         Config
 	pending, codes tickets
 	sessions       *session.Service
+	events         *eventstore.Store
 	provider       loginProvider
 }
 
@@ -87,6 +89,15 @@ func New(ctx context.Context, config Config) (http.Handler, error) {
 	}
 	service := session.New(store, provider, config.Groups, store.Records)
 	gateway := server{config: config, provider: provider, sessions: service}
+	if config.DataDir != "" {
+		gateway.events, err = eventstore.Open(ctx, config.DataDir)
+		if err != nil {
+			return nil, err
+		}
+		if config.EventsToken == "" {
+			slog.Warn("no events will be accepted", "missing", "HOMELAB_EVENTS_TOKEN")
+		}
+	}
 	return gateway.routes(), nil
 }
 
@@ -105,6 +116,9 @@ func (gateway *server) routes() http.Handler {
 	mux.HandleFunc("GET /v1/login", gateway.login)
 	mux.HandleFunc("GET /v1/callback", gateway.callback)
 	mux.HandleFunc("POST /v1/session", gateway.exchange)
+	if gateway.events != nil {
+		mux.HandleFunc("POST /v1/events/{addon}", gateway.receive)
+	}
 	mux.Handle("/v1/", gateway.protectedRoutes())
 	return observability.Default.Middleware(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		response.Header().Set("Cache-Control", "no-store")

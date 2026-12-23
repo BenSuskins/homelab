@@ -1,9 +1,10 @@
 # Homelab (iOS)
 
 Home, Deployments, Health and Media share one app. Home shows the first
-actionable problem, then the summary tiles and one feed of recent workflow runs
-and your own media requests, newest first. Feed rows are read-only. If one
-source fails, its earlier rows stay and Home names what it could not load.
+actionable problem, then the summary tiles and a feed of deployments and the
+whole household's media requests, newest first. The feed loads older events as
+you scroll. Its rows are read-only, and the server supplies their wording, icon
+and colour.
 A failed refresh immediately marks the previous reading as old. Otherwise
 Home and the widgets mark readings stale after ten minutes.
 

@@ -7,7 +7,7 @@ struct HomeView: View {
     @Environment(Session.self) private var session
     @Environment(AppNavigation.self) private var navigation
     @Environment(MediaStore.self) private var media
-    @Environment(ActivityMonitor.self) private var activity
+    @Environment(HomeEventFeed.self) private var events
     @Environment(\.palette) private var palette
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.scenePhase) private var scenePhase
@@ -18,8 +18,9 @@ struct HomeView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
-                if session.displays("prometheus.summary") || displaysActivity {
+            // Feed rows are direct children, so that only the ones in view are built.
+            LazyVStack(alignment: .leading, spacing: 0) {
+                if displaysSummary {
                     TimelineView(.periodic(from: .now, by: 60)) { context in
                         let status = LabOverview(health: health.snapshot, workflows: state.snapshot,
                                                  healthFailed: health.failure != nil, now: context.date)
@@ -34,7 +35,7 @@ struct HomeView: View {
                         }
                     }
                 }
-                if displaysActivity { activitySection }
+                if displaysEvents { eventRows }
             }
             .padding(.horizontal, Metrics.gutter)
             .padding(.bottom, 28)
@@ -55,14 +56,12 @@ struct HomeView: View {
             async let status: Void = state.refresh()
             async let healthRefresh: Void = health.refresh()
             async let requests: Void = refreshRequests()
-            async let feed: Void = refreshActivity()
+            async let feed: Void = refreshEvents()
             _ = await (status, healthRefresh, requests, feed)
         }
-        .task(id: activityTrigger) {
-            guard scenePhase == .active, !media.isRestoring else { return }
-            // Runs and requests settle moments apart at launch. One read covers both.
-            do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
-            await refreshActivity()
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            await refreshEvents()
         }
         .task {
             guard session.displays("prometheus.summary") else { return }
@@ -77,9 +76,9 @@ struct HomeView: View {
         .sheet(isPresented: $isShowingProfile) { ProfileView() }
     }
 
-    private func refreshActivity() async {
-        guard displaysActivity else { return }
-        await activity.reload()
+    private func refreshEvents() async {
+        guard displaysEvents else { return }
+        await events.refresh()
     }
 
     private func refreshRequests() async {
@@ -216,53 +215,51 @@ struct HomeView: View {
         .buttonStyle(.plain)
     }
 
-    private var displaysActivity: Bool {
-        session.displays("github.activity") || session.displays("seerr.my_requests")
+    private var displaysSummary: Bool {
+        session.displays("prometheus.summary") || session.displays("github.activity")
+            || session.displays("seerr.my_requests")
     }
 
-    private var activitySection: some View {
-        TimelineView(.periodic(from: .now, by: 60)) { context in
-            VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
-                SectionHeader("Recent activity") {
-                    if activity.failureMessage != nil, let refreshed = activity.lastRefreshedAt {
-                        Text("Updated \(RelativeTime.ago(refreshed, now: context.date))")
-                            .font(Typeface.footnote)
-                            .foregroundStyle(palette.textSecondary)
-                    }
-                }
-                if let message = activity.failureMessage {
-                    RequestFailure(message: message) { await activity.refresh() }
-                }
-                if !activity.entries.isEmpty {
-                    ActivityFeedCard(entries: activity.entries, now: context.date)
-                } else if activity.failureMessage == nil {
-                    if activity.lastRefreshedAt == nil {
-                        ProgressView("Loading recent activity…")
-                    } else {
-                        EmptyState(title: "No recent activity", message: "Workflow runs and your media requests appear here.")
-                    }
-                }
+    private var displaysEvents: Bool { session.displays("homelab.events") }
+
+    @ViewBuilder private var eventRows: some View {
+        eventHeader
+            .padding(.top, displaysSummary ? Metrics.sectionSpacing : 0)
+            .padding(.bottom, Metrics.cardSpacing)
+        if events.refreshFailed {
+            RequestFailure(message: "Could not load recent activity.") { await events.refresh() }
+                .padding(.bottom, Metrics.cardSpacing)
+        }
+        ForEach(events.events) { event in
+            HomeEventRow(event: event, isFirst: event.id == events.events.first?.id,
+                         isLast: event.id == events.events.last?.id)
+        }
+        if events.events.isEmpty {
+            if events.lastRefreshedAt != nil {
+                EmptyState(title: "No activity yet", message: "Deployments and media requests appear here as they happen.")
+            } else if !events.refreshFailed {
+                ProgressView("Loading recent activity…").frame(maxWidth: .infinity)
             }
+        } else if events.olderFailed {
+            RequestFailure(message: "Could not load older activity.") { await events.loadOlder() }
+                .padding(.top, Metrics.cardSpacing)
+        } else if events.hasOlder {
+            ProgressView()
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .accessibilityLabel("Loading older activity")
+                // The count starts another load if this is still in view after one.
+                .task(id: events.events.count) { await events.loadOlder() }
         }
     }
 
-    /// Whatever could put a new row in the feed, or change one already there.
-    private struct ActivityTrigger: Equatable {
-        let isActive: Bool
-        let isRestoringMedia: Bool
-        let isSignedInToMedia: Bool
-        let runs: [String]
-        let requests: [String]
-    }
-
-    private var activityTrigger: ActivityTrigger {
-        ActivityTrigger(
-            isActive: scenePhase == .active,
-            isRestoringMedia: media.isRestoring,
-            isSignedInToMedia: media.isSignedIn,
-            runs: state.snapshot.runRows.map { "\($0.run?.identifier ?? 0) \($0.status.rawValue)" },
-            requests: media.requestSummaryRequests?.map { "\($0.id) \($0.badge?.label ?? "")" } ?? []
-        )
+    private var eventHeader: some View {
+        SectionHeader("Recent activity") {
+            if events.refreshFailed, let refreshed = events.lastRefreshedAt {
+                Text("Updated \(RelativeTime.ago(refreshed))")
+                    .font(Typeface.footnote)
+                    .foregroundStyle(palette.textSecondary)
+            }
+        }
     }
 
     private var showsMediaTile: Bool {
@@ -387,40 +384,26 @@ struct WorkflowCard: View {
     }
 }
 
-/// Everything recent from every source, newest first. Rows are read-only.
-private struct ActivityFeedCard: View {
-    let entries: [ActivityEntry]
-    let now: Date
+/// One read-only line of the feed. The first and last round off the shared card.
+private struct HomeEventRow: View {
+    let event: HomeEvent
+    let isFirst: Bool
+    let isLast: Bool
 
     @Environment(\.palette) private var palette
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        Card(padding: 0) {
-            VStack(spacing: 0) {
-                ForEach(entries) { entry in
-                    if entry.id != entries.first?.id {
-                        Rectangle()
-                            .fill(palette.border)
-                            .frame(height: Metrics.hairline)
-                    }
-                    row(entry)
-                }
-            }
-        }
-    }
-
-    private func row(_ entry: ActivityEntry) -> some View {
         let layout = textSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
             : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
-        return layout {
-            DashboardIcon(symbol: symbol(for: entry.source), tint: entry.status.tint(palette))
+        layout {
+            DashboardIcon(symbol: event.symbol, tint: event.status.tint(palette))
             VStack(alignment: .leading, spacing: 4) {
-                Text(entry.title)
+                Text(event.title)
                     .font(Typeface.body)
                     .foregroundStyle(palette.textPrimary)
-                if let detail = entry.detail {
+                if let detail = event.detail {
                     Text(detail)
                         .font(Typeface.caption)
                         .foregroundStyle(palette.textSecondary)
@@ -429,23 +412,34 @@ private struct ActivityFeedCard: View {
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             VStack(alignment: textSize.isAccessibilitySize ? .leading : .trailing, spacing: 4) {
-                ComponentPill(component: entry.status)
-                Text(RelativeTime.ago(entry.time, now: now))
-                    .font(Typeface.footnote.monospacedDigit())
-                    .foregroundStyle(palette.textSecondary)
+                ComponentPill(component: event.status)
+                TimelineView(.periodic(from: .now, by: 60)) { context in
+                    Text(RelativeTime.ago(event.time, now: context.date))
+                        .font(Typeface.footnote.monospacedDigit())
+                        .foregroundStyle(palette.textSecondary)
+                }
             }
         }
         .padding(12)
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .background(shape.fill(palette.surface))
+        .overlay(alignment: .top) {
+            if !isFirst {
+                Rectangle()
+                    .fill(palette.border)
+                    .frame(height: Metrics.hairline)
+            }
+        }
         .accessibilityElement(children: .combine)
     }
 
-    private func symbol(for source: String) -> String {
-        switch source {
-        case ActivitySourceID.workflows: "arrow.triangle.2.circlepath"
-        case ActivitySourceID.mediaRequests: "play.rectangle.on.rectangle"
-        default: "clock.arrow.circlepath"
-        }
+    private var shape: UnevenRoundedRectangle {
+        let top = isFirst ? Metrics.corner : 0
+        let bottom = isLast ? Metrics.corner : 0
+        return UnevenRoundedRectangle(
+            topLeadingRadius: top, bottomLeadingRadius: bottom,
+            bottomTrailingRadius: bottom, topTrailingRadius: top, style: .continuous
+        )
     }
 }
 

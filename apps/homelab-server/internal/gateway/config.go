@@ -19,6 +19,10 @@ type Config struct {
 	Groups                                 access.Groups
 	Addons                                 []Instance
 	Layout                                 Layout
+	// DataDir holds the event database. Without it the server has no Home feed.
+	DataDir string
+	// EventsToken is what services present to report events. Without it none are accepted.
+	EventsToken string
 }
 
 type fileConfig struct {
@@ -75,6 +79,8 @@ func Load(data []byte, registry addon.Registry) (Config, error) {
 	config.Issuer = file.Auth.Issuer
 	config.Groups = file.Auth.Groups
 	config.Secret = strings.TrimSpace(os.Getenv("AUTHELIA_CLIENT_SECRET"))
+	config.DataDir = strings.TrimSpace(os.Getenv("HOMELAB_DATA_DIR"))
+	config.EventsToken = strings.TrimSpace(os.Getenv("HOMELAB_EVENTS_TOKEN"))
 	if config.Secret == "" {
 		return config, fmt.Errorf("missing AUTHELIA_CLIENT_SECRET")
 	}
@@ -89,7 +95,7 @@ func Load(data []byte, registry addon.Registry) (Config, error) {
 		return Config{}, err
 	}
 	config.Addons = instances
-	layout, err := resolveLayout(config.Addons, file.Layout.Tabs, file.Layout.Widgets)
+	layout, err := resolveLayout(config, file.Layout.Tabs, file.Layout.Widgets)
 	if err != nil {
 		return Config{}, err
 	}
