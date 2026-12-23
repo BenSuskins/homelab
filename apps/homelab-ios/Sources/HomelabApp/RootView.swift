@@ -136,6 +136,7 @@ private struct SignedInView: View {
     let state: AppState
 
     @State private var media: MediaStore
+    @State private var activity: ActivityMonitor
     @State private var showingRecovery = false
 
     private var recoveryAvailable: Bool {
@@ -147,7 +148,10 @@ private struct SignedInView: View {
 
     init(state: AppState, isDemo: Bool, manifest: BackendManifest?) {
         self.state = state
-        _media = State(initialValue: MediaStore(isDemo: isDemo, manifest: manifest))
+        let media = MediaStore(isDemo: isDemo, manifest: manifest)
+        let feed: any ActivityProviding = isDemo ? DemoActivity() : HomelabActivity(mediaTokens: media.sessionTokens)
+        _media = State(initialValue: media)
+        _activity = State(initialValue: ActivityMonitor(provider: feed))
     }
     @Environment(Session.self) private var session
     @Environment(AppNavigation.self) private var navigation
@@ -259,6 +263,10 @@ private struct SignedInView: View {
         }
         .environment(state)
         .environment(media)
+        .environment(activity)
+        .onChange(of: media.isSignedIn) { _, signedIn in
+            if !signedIn { activity.forget(ActivitySourceID.mediaRequests) }
+        }
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
             if session.isDemo || session.backend?.manifest.github != nil { state.start() }

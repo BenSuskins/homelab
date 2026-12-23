@@ -189,7 +189,7 @@ date, even for Seerr admins. Removing a placement removes its entries.
 | Option | Effect |
 |---|---|
 | `limit` | Most entries taken from that view. The default is 10. The whole feed holds up to 20. |
-| `show_duration` | `false` leaves run durations out of the feed. |
+| `show_duration` | `false` leaves run durations out of the feed and the Deployments timeline. |
 | `hide_when_empty` | Hides the Media requests tile when there are no requests. |
 
 Each source is read separately and has 8 seconds to answer. The `failed` list

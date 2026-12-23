@@ -56,6 +56,22 @@ struct DemoMonitoring: HealthProviding, LogsProviding {
     }
 }
 
+public struct DemoActivity: ActivityProviding {
+    public init() {}
+
+    public func activity() async throws -> ActivityFeed {
+        let now = Date()
+        return ActivityFeed(entries: [
+            ActivityEntry(id: "github:1", time: now.addingTimeInterval(-1_800), title: "Update Homelab",
+                          detail: "Update service images · 4m 00s", source: ActivitySourceID.workflows,
+                          status: AddonComponent(symbol: "checkmark.circle.fill", label: "Passed", detail: nil, tone: "positive")),
+            ActivityEntry(id: "seerr:1", time: now.addingTimeInterval(-7_200), title: "Example film",
+                          detail: "Movie", source: ActivitySourceID.mediaRequests,
+                          status: AddonComponent(symbol: "arrow.down", label: "Downloading", detail: nil, tone: "accent")),
+        ], failed: [])
+    }
+}
+
 public struct DemoMediaTransport: ServerTransport {
     public static let discovery: [MediaRow] = [
         MediaRow(source: "popular", kind: .movie, title: "Popular movies"),
@@ -88,7 +104,7 @@ public struct DemoMediaTransport: ServerTransport {
             json = try await presentationJSON(path: path)
         } else if let discovery = discoveryJSON(for: request, path: path) {
             json = discovery
-        } else if path.hasSuffix("request") { json = "{\"viewer\":{\"canManageRequests\":false},\"summary\":\"1 processing\",\"homeSummary\":\"1 processing\",\"nextOffset\":1,\"hasMore\":false,\"results\":[{\"id\":1,\"status\":2,\"category\":\"processing\",\"media\":{\"tmdbId\":1,\"mediaType\":\"movie\",\"title\":\"Example film\",\"status\":3}}]}" }
+        } else if path.hasSuffix("request") { json = "{\"viewer\":{\"canManageRequests\":false},\"summary\":\"1 processing\",\"nextOffset\":1,\"hasMore\":false,\"results\":[{\"id\":1,\"status\":2,\"category\":\"processing\",\"media\":{\"tmdbId\":1,\"mediaType\":\"movie\",\"title\":\"Example film\",\"status\":3}}]}" }
         else if path.hasSuffix("discover/tv/upcoming") {
             json = #"{"totalPages":1,"results":[{"id":4,"name":"Field Notes","firstAirDate":"2026-12-20"}]}"#
         } else if path.hasSuffix("discover/genreslider/movie") || path.hasSuffix("discover/genreslider/tv") {

@@ -1,7 +1,9 @@
 # Homelab (iOS)
 
 Home, Deployments, Health and Media share one app. Home shows the first
-actionable problem, then workflow activity and personal media requests. Approvals come first, followed by active runs and then the most recent result.
+actionable problem, then the summary tiles and one feed of recent workflow runs
+and your own media requests, newest first. Feed rows are read-only. If one
+source fails, its earlier rows stay and Home names what it could not load.
 A failed refresh immediately marks the previous reading as old. Otherwise
 Home and the widgets mark readings stale after ten minutes.
 
@@ -9,7 +11,8 @@ Home and the widgets mark readings stale after ten minutes.
 - **Health** groups services, host charts and logs. Only readings at the end
   of a chart window count toward current host status.
 - **Media** supports discovery, search, requests and recent arrivals.
-  Home counts each loaded personal request once, using its requested quality.
+  Home's Media requests tile counts each loaded personal request once, using
+  its requested quality.
 - **Account** — behind the avatar in the top right, on every screen. Sign-out
   lives here rather than under the deploy buttons.
 

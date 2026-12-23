@@ -117,6 +117,8 @@ func (feed *activityFeed) add(source feedSource, entries []addon.Activity) {
 	slices.SortFunc(entries, func(left, right addon.Activity) int { return right.Time.Compare(left.Time) })
 	for _, entry := range entries[:min(len(entries), source.limit)] {
 		entry.ID = source.id + ":" + entry.ID
+		// Swift's ISO 8601 decoder rejects fractional seconds.
+		entry.Time = entry.Time.UTC().Truncate(time.Second)
 		feed.Entries = append(feed.Entries, feedEntry{entry, source.id})
 	}
 }

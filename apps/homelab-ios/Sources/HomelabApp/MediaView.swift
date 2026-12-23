@@ -6,6 +6,7 @@ import UIKit
 @Observable @MainActor
 final class MediaStore {
     private let client: HomelabMedia
+    let sessionTokens: any TokenStoring
     let isDemo: Bool
     private let plexTokens: any TokenStoring
     private let plexCredential: PlexCredential
@@ -32,9 +33,7 @@ final class MediaStore {
     private(set) var hasLoadedRequests = false
     private(set) var requestsFailure: String?
     private(set) var requests: [SeerrRequest] = []
-    private let summaryLimit: Int?
     private(set) var requestSummary: String?
-    private(set) var homeSummary: String?
     private(set) var requestSummaryRequests: [SeerrRequest]?
     private(set) var viewer: HomelabMedia.Viewer?
     private(set) var allRequests = false
@@ -55,7 +54,6 @@ final class MediaStore {
     init(isDemo: Bool = false, manifest: BackendManifest? = nil) {
         discovery = isDemo ? DemoMediaTransport.discovery :
             manifest?.addons.first { $0.id == "seerr" }?.settings?.discovery ?? []
-        summaryLimit = manifest?.placement("seerr.my_requests")?.options?.limit
         usesSeerr = isDemo || manifest?.layout.tabs.values.joined().contains { $0.view.hasPrefix("seerr.") } == true
         usesLibrary = manifest?.placement("plex.recently_added") != nil
         self.isDemo = isDemo
@@ -71,7 +69,9 @@ final class MediaStore {
         let tokens = KeychainTokenStore(account: "seerr-session")
         #endif
         plexCredential = PlexCredential(store: plexTokens)
-        client = isDemo ? HomelabMedia(transport: DemoMediaTransport(), tokens: InMemoryTokenStore(token: "demo")) : HomelabMedia(clientIdentifier: clientIdentifier, tokens: tokens)
+        sessionTokens = isDemo ? InMemoryTokenStore(token: "demo") : tokens
+        client = isDemo ? HomelabMedia(transport: DemoMediaTransport(), tokens: sessionTokens)
+            : HomelabMedia(clientIdentifier: clientIdentifier, tokens: sessionTokens)
     }
 
     func restore() async {
@@ -350,7 +350,7 @@ final class MediaStore {
         requestsFailure = nil
         do {
             let page = try await client.requestPage(
-                all: scope, offset: offset, status: status, mediaType: mediaType, summaryLimit: summaryLimit
+                all: scope, offset: offset, status: status, mediaType: mediaType
             )
             guard isSignedIn, session == sessionID, requestLoad == load, !Task.isCancelled else { return }
             updatedRequests.append(contentsOf: page.results.filter { knownIDs.insert($0.id).inserted })
@@ -360,10 +360,7 @@ final class MediaStore {
             requestOffset = page.nextOffset
             hasMoreRequests = page.hasMore
             if !scope && status == .all && mediaType == .all {
-                if offset == 0 {
-                    requestSummary = page.summary
-                    homeSummary = page.homeSummary
-                }
+                if offset == 0 { requestSummary = page.summary }
                 requestSummaryRequests = updatedRequests
                 picksRevision += 1
             }
@@ -411,7 +408,6 @@ final class MediaStore {
         requests = []
         personalShelves = []
         requestSummary = nil
-        homeSummary = nil
         requestSummaryRequests = nil
         viewer = nil
         allRequests = false

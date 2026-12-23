@@ -48,7 +48,7 @@ func (fake *activityProviders) ServeHTTP(response http.ResponseWriter, request *
 			fake.test.Error("requests were not limited to the viewer")
 		}
 		writeTestResponse(fake.test, response, `{"results":[
-			{"id":5,"status":2,"createdAt":"2026-01-02T12:00:00.000Z","requestedBy":{"id":7},"media":{"mediaType":"movie","tmdbId":42,"status":5}},
+			{"id":5,"status":2,"createdAt":"2026-01-02T12:00:00.250Z","requestedBy":{"id":7},"media":{"mediaType":"movie","tmdbId":42,"status":5}},
 			{"id":4,"status":1,"createdAt":"2026-01-01T09:00:00.000Z","requestedBy":{"id":7},"is4k":true,"media":{"mediaType":"tv","tmdbId":43}},
 			{"id":3,"status":1,"createdAt":"2026-01-01T08:00:00.000Z","requestedBy":{"id":8},"media":{"mediaType":"tv","tmdbId":43}}]}`)
 	case "/api/v1/movie/42":
@@ -130,6 +130,9 @@ func TestActivityMergesSourcesNewestFirst(test *testing.T) {
 	}
 	if len(feed.Failed) != 0 || feed.Entries[1].Source != "seerr" {
 		test.Errorf("failed = %v, source = %q", feed.Failed, feed.Entries[1].Source)
+	}
+	if !strings.Contains(response.Body.String(), `"time":"2026-01-02T12:00:00Z"`) {
+		test.Error("times must have whole seconds")
 	}
 	if response.Header().Get("X-Homelab-Media") != "renewed" {
 		test.Error("renewed media session was lost")
