@@ -492,7 +492,20 @@ public struct HomelabMedia: Sendable {
         public let summary: String?
         public let nextOffset: Int
         public let hasMore: Bool
+        /// Every matching request, on this page or not. Older servers leave it out.
+        public let total: Int?
 
+        /// How many requests there are, or at least how many when that is all that is known.
+        public func countLabel(loaded: Int) -> String {
+            if let total { return "\(total)" }
+            return hasMore ? "\(loaded)+" : "\(loaded)"
+        }
+
+        /// The first page's status counts, saying so when they leave out older requests.
+        public var breakdown: String? {
+            guard hasMore, let summary, !summary.isEmpty else { return summary }
+            return "Latest \(results.count): \(summary)"
+        }
     }
 
     public struct Viewer: Decodable, Sendable {

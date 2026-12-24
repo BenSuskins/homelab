@@ -91,16 +91,18 @@ func (provider client) page(response http.ResponseWriter, request *http.Request)
 		if limit, err := strconv.Atoi(input.Get("summaryLimit")); err == nil && limit > 0 && limit < len(rows) {
 			recent = rows[:limit]
 		}
-		send(
-			response,
-			map[string]any{
-				"summary": summarize(rows), "homeSummary": summarize(recent),
-				"viewer":     map[string]bool{"canManageRequests": user.managesRequests()},
-				"results":    rows,
-				"nextOffset": offset,
-				"hasMore":    more,
-			},
-		)
+		body := map[string]any{
+			"summary": summarize(rows), "homeSummary": summarize(recent),
+			"viewer":     map[string]bool{"canManageRequests": user.managesRequests()},
+			"results":    rows,
+			"nextOffset": offset,
+			"hasMore":    more,
+		}
+		// Seerr can't filter by issue, so its total would count every request.
+		if input.Get("status") != "issues" {
+			body["total"] = page.PageInfo.Results
+		}
+		send(response, body)
 		return
 	}
 }

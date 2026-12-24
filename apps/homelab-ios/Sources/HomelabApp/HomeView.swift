@@ -59,7 +59,8 @@ struct HomeView: View {
             async let feed: Void = refreshEvents()
             _ = await (status, healthRefresh, requests, feed)
         }
-        .task(id: scenePhase) {
+        // Also runs when a refreshed manifest first offers the feed to an installed app.
+        .task(id: scenePhase == .active && displaysEvents) {
             guard scenePhase == .active else { return }
             await refreshEvents()
         }
@@ -270,7 +271,7 @@ struct HomeView: View {
 
     private var mediaTile: some View {
         summaryTile(
-            "Media requests", value: media.requestSummaryRequests.map { "\($0.count)" } ?? "—",
+            "Media requests", value: media.requestCount ?? "—",
             detail: mediaDetail, symbol: "play.rectangle.on.rectangle", tint: .orange
         ) {
             if media.isSignedIn { navigation.openMediaRequests() }

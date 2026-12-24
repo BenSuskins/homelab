@@ -54,6 +54,35 @@ func TestRequestPageSkipsPagesWithoutIssues(test *testing.T) {
 	}
 }
 
+func TestRequestPageTotalCoversEveryPage(test *testing.T) {
+	upstream := http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		if request.URL.Path == "/api/v1/auth/me" {
+			writeTestResponse(test, response, `{"id":7}`)
+			return
+		}
+		writeTestResponse(test, response, `{"results":[{"id":1,"status":3}],"pageInfo":{"results":137}}`)
+	})
+	provider := client{addon.Connection{Origin: "https://media.test", Transport: addontest.InMemory{Service: upstream}}}
+	total := func(query string) any {
+		test.Helper()
+		response := httptest.NewRecorder()
+		provider.page(response, httptest.NewRequest(http.MethodGet, "/?scope=mine&kind=all&"+query, nil))
+		var page map[string]any
+		if err := json.Unmarshal(response.Body.Bytes(), &page); err != nil {
+			test.Fatal(err)
+		}
+		return page["total"]
+	}
+	for _, offset := range []string{"0", "100"} {
+		if got := total("status=all&offset=" + offset); got != 137.0 {
+			test.Errorf("offset %s has total %v", offset, got)
+		}
+	}
+	if got := total("status=issues&offset=136"); got != nil {
+		test.Error("issues reported Seerr's unfiltered total", got)
+	}
+}
+
 func TestRequestPageRejectsAllScopeForNonManager(test *testing.T) {
 	upstream := http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		if request.URL.Path != "/api/v1/auth/me" {
