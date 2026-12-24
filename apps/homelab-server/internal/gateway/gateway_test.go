@@ -28,6 +28,7 @@ func fixture(test *testing.T) (*server, []byte) {
 	for _, name := range []string{"AUTHELIA_CLIENT_SECRET", "GITHUB_TOKEN", "QBITTORRENT_API_KEY"} {
 		test.Setenv(name, "sensitive-"+name)
 	}
+	test.Setenv("HOMELAB_DATA_DIR", test.TempDir())
 	data, err := os.ReadFile("../../config.example.yml")
 	if err != nil {
 		test.Fatal(err)

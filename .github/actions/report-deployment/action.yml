@@ -1,0 +1,41 @@
+name: Report deployment
+description: >-
+  Tell the Homelab server that this run started or finished, so it shows in the
+  app's Home feed. A server that can't be reached never fails the workflow.
+
+inputs:
+  status:
+    description: running, success, failure or cancelled
+    required: true
+  token:
+    description: The server's HOMELAB_EVENTS_TOKEN. Nothing is sent without it.
+    required: false
+
+runs:
+  using: composite
+  steps:
+    - name: Send status
+      shell: bash
+      env:
+        URL: http://192.168.0.202:8793/v1/events/github
+        TOKEN: ${{ inputs.token }}
+        STATUS: ${{ inputs.status }}
+        COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+      run: |
+        if [ -z "$TOKEN" ]; then
+          echo "::notice::HOMELAB_EVENTS_TOKEN is not set, so this run won't show in the Home feed."
+          exit 0
+        fi
+        detail="${COMMIT_MESSAGE%%$'\n'*}"
+        # The retries cover the server restarting, which Update Homelab can cause.
+        # The header goes through stdin to keep the token out of the process list.
+        printf 'Authorization: Bearer %s' "$TOKEN" |
+          curl --silent --show-error --fail --output /dev/null \
+            --max-time 10 --retry 12 --retry-delay 5 --retry-max-time 60 --retry-all-errors \
+            --header @- \
+            --data-urlencode "run=$GITHUB_RUN_ID" \
+            --data-urlencode "workflow=$GITHUB_WORKFLOW" \
+            --data-urlencode "status=$STATUS" \
+            --data-urlencode "detail=${detail:-Started manually}" \
+            "$URL" ||
+          echo "::warning::The Homelab server did not accept this run's status."

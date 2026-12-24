@@ -317,16 +317,14 @@ public struct HomelabMedia: Sendable {
         all: Bool = false,
         offset: Int = 0,
         status: SeerrRequestStatusFilter = .all,
-        mediaType: SeerrMediaTypeFilter = .all,
-        summaryLimit: Int? = nil
+        mediaType: SeerrMediaTypeFilter = .all
     ) async throws(SeerrFailure) -> RequestPage {
-        var query = [
+        let query = [
             URLQueryItem(name: "scope", value: all ? "all" : "mine"),
             URLQueryItem(name: "offset", value: String(offset)),
             URLQueryItem(name: "status", value: status.rawValue),
             URLQueryItem(name: "kind", value: mediaType.rawValue)
         ]
-        if let summaryLimit { query.append(URLQueryItem(name: "summaryLimit", value: String(summaryLimit))) }
         return try await decode("request", query: query, as: RequestPage.self)
     }
 
@@ -491,10 +489,23 @@ public struct HomelabMedia: Sendable {
     public struct RequestPage: Decodable, Sendable {
         public let results: [SeerrRequest]
         public let viewer: Viewer
-        public let summary, homeSummary: String?
+        public let summary: String?
         public let nextOffset: Int
         public let hasMore: Bool
+        /// Every matching request, on this page or not. Older servers leave it out.
+        public let total: Int?
 
+        /// How many requests there are, or at least how many when that is all that is known.
+        public func countLabel(loaded: Int) -> String {
+            if let total { return "\(total)" }
+            return hasMore ? "\(loaded)+" : "\(loaded)"
+        }
+
+        /// The first page's status counts, saying so when they leave out older requests.
+        public var breakdown: String? {
+            guard hasMore, let summary, !summary.isEmpty else { return summary }
+            return "Latest \(results.count): \(summary)"
+        }
     }
 
     public struct Viewer: Decodable, Sendable {

@@ -150,6 +150,14 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v7
 
+      # All three directories send this. The server ignores the repeats.
+      - name: Report start
+        if: github.ref == 'refs/heads/main'
+        uses: ./.github/actions/report-deployment
+        with:
+          status: running
+          token: ${{ secrets.HOMELAB_EVENTS_TOKEN }}
+
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v4
 
@@ -227,3 +235,20 @@ jobs:
           echo '```' >> $GITHUB_STEP_SUMMARY
           terraform show -no-color >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
+
+  report:
+    if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: self-hosted
+    needs: [plan, apply]
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v7
+
+      - name: Report result
+        uses: ./.github/actions/report-deployment
+        with:
+          status: >-
+            ${{ contains(needs.*.result, 'failure') && 'failure'
+            || contains(needs.*.result, 'cancelled') && 'cancelled'
+            || 'success' }}
+          token: ${{ secrets.HOMELAB_EVENTS_TOKEN }}

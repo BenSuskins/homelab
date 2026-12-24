@@ -42,6 +42,7 @@ of proxy logs. Enter the HTTPS server URL on the phone.
 | AUTHELIA_CLIENT_SECRET | OIDC client secret in plaintext |
 | GITHUB_TOKEN | GitHub addon, restricted to the configured repository |
 | QBITTORRENT_API_KEY | qBittorrent WebUI API key |
+| HOMELAB_EVENTS_TOKEN | Accepting events for the Home feed |
 
 GitHub requires Actions read/write, pull request read/write and contents
 write for the supported operations. Use protected branches and environments.
@@ -118,6 +119,9 @@ The server encrypts session records using a key derived from the client
 secret and deployment identity. Use a strong, unique random client secret.
 Without a state directory the server keeps sessions in memory only.
 
+A second private directory at `HOMELAB_DATA_DIR` holds the Home feed's
+database. Without it the server has no feed and no `homelab.events` view.
+
 ### Homelab deployment
 
 Publish Homelab server tests and publishes the backend to GHCR on changes
@@ -147,6 +151,9 @@ deployment. The service and Authelia client are always registered.
 - `HOMELAB_GITHUB_TOKEN` grants repository-scoped access as described above.
 - `QBITTORRENT_API_KEY` grants access to the shared queue.
 
+`HOMELAB_EVENTS_TOKEN` is optional. Until it is in the vault, the server runs
+and accepts no events. See [Home feed](#home-feed).
+
 Do not remove Vault keys as a way of stopping a running container. Remove
 the service registration through a reviewed change and revoke credentials.
 
@@ -167,6 +174,7 @@ layout:
         options: {refresh_interval: 30s}
       - view: seerr.my_requests
         options: {limit: 4, hide_when_empty: true}
+      - view: homelab.events
     deployments: [github.workflows, github.run_history, github.pull_requests]
     health: [prometheus.services, prometheus.hosts, loki.logs]
     media: [seerr.discovery, seerr.requests, plex.recently_added, qbittorrent.downloads]
@@ -179,6 +187,41 @@ its supported options in the corresponding package under `addons/`. Limits range
 Without it, Home features one workflow and Deployments retains its existing
 cards. The optional refresh interval applies while Home is open, from 10s to
 1h. Invalid options, unavailable views and duplicate placements fail startup.
+
+## Home feed
+
+`homelab.events` is the server's own view. It lists what happened, newest
+first, from a SQLite file that keeps every event. Services on the home network
+report events as they happen; the server never polls for them. Everyone who can
+sign in sees every event.
+
+| Event | Reported by | Row |
+|---|---|---|
+| Media requested | Seerr | One per request |
+| Media available | Seerr | One per request |
+| Deployment | GitHub Actions | One per run, updated when it finishes |
+
+A row that changes moves to the top. A repeated message changes nothing.
+
+Messages go to `POST /v1/events/{addon}` with
+`Authorization: Bearer <HOMELAB_EVENTS_TOKEN>`. Use a long random token, such as
+the output of `openssl rand -hex 32`. The route needs no public address.
+
+**Seerr.** In Settings, Notifications, Webhook, enter
+`http://<server>:<port>/v1/events/seerr` as the webhook URL and
+`Bearer <token>` as the authorization header. Keep the default JSON payload.
+Select Request Pending Approval, Request Automatically Approved and Request
+Available. The Test button checks the address and token without adding a row.
+Seerr sends each message once, so an event is lost if the server is down.
+
+**GitHub Actions.** Update Homelab, Terraform and Clean Homelab use the
+[report-deployment action](../../.github/actions/report-deployment/action.yml)
+from the self-hosted runner. Add the token as the repository secret
+`HOMELAB_EVENTS_TOKEN`. The action retries for about a minute, which covers the
+server restarting. A workflow never fails because the server is unreachable.
+
+`GET /v1/events` returns 30 events and a `next` cursor. Pass the cursor as
+`before` to get the following page. New arrivals don't shift later pages.
 
 ## Adding an addon
 
@@ -194,6 +237,11 @@ Use `addon.Options{"limit": addon.Limit, "hide_when_empty": addon.Boolean}`
 on a view to opt into the shared parsers. A custom parser can validate a
 value and return its normalized public representation. Layout handles
 placement and delegates option validation to the view.
+
+To add rows to the Home feed, set `Definition.Events`. Register each event type
+with its SF Symbol, and supply a function that reads an incoming message and
+returns the events in it. Give an event the same key each time to update its
+row. The app draws whatever the server sends, so a new type needs no app update.
 
 Each operation declares a Go HTTP method and route, its audience and a
 handler. The handler receives a connection with its own origin, secret and

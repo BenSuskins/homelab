@@ -88,15 +88,3 @@ extension HostHealth {
         }.joined(separator: " · ")
     }
 }
-
-extension StatusSnapshot {
-    /// Prefer work awaiting a decision, then live work, then the most recent result.
-    public var featuredWorkflow: RunRow? {
-        func activity(_ row: RunRow) -> Date {
-            row.run?.finishedAt ?? row.run?.startedAt ?? .distantPast
-        }
-        let recent = runRows.filter { $0.status != .never }.sorted { activity($0) > activity($1) }
-        return recent.first { $0.status == .awaitingApproval }
-            ?? recent.first { $0.status.isActive } ?? recent.first
-    }
-}

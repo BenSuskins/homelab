@@ -34,7 +34,7 @@ type Layout struct {
 	Widgets    []Placement            `json:"widgets"`
 }
 
-func resolveLayout(instances []Instance, tabs map[string][]Placement, widgets []Placement) (Layout, error) {
+func resolveLayout(config Config, tabs map[string][]Placement, widgets []Placement) (Layout, error) {
 	layout := Layout{Tabs: tabs, Widgets: widgets}
 	if tabs == nil {
 		layout.Tabs = map[string][]Placement{}
@@ -43,23 +43,32 @@ func resolveLayout(instances []Instance, tabs map[string][]Placement, widgets []
 		layout.Widgets = []Placement{}
 	}
 	views := map[string]addon.View{}
-	for _, instance := range instances {
+	for _, instance := range config.Addons {
 		for _, view := range instance.definition.Views {
 			identifier := instance.ID + "." + view.Name
 			views[identifier] = view
-			if tabs == nil && view.Tab != "" {
-				layout.Tabs[view.Tab] = append(layout.Tabs[view.Tab], Placement{View: identifier})
-			}
-			if widgets == nil && view.Widget {
-				layout.Widgets = append(layout.Widgets, Placement{View: identifier})
-			}
+			layout.placeByDefault(identifier, view, tabs == nil, widgets == nil)
 		}
+	}
+	if config.DataDir != "" {
+		// The feed mixes events from every addon, so the server owns its view.
+		views[eventsView] = addon.View{Tab: "home"}
+		layout.placeByDefault(eventsView, views[eventsView], tabs == nil, false)
 	}
 	if err := validateTabs(views, layout.Tabs); err != nil {
 		return layout, err
 	}
 	layout.Navigation = navigation(layout.Tabs)
 	return layout, validate(views, "", layout.Widgets)
+}
+
+func (layout *Layout) placeByDefault(identifier string, view addon.View, onTab, asWidget bool) {
+	if onTab && view.Tab != "" {
+		layout.Tabs[view.Tab] = append(layout.Tabs[view.Tab], Placement{View: identifier})
+	}
+	if asWidget && view.Widget {
+		layout.Widgets = append(layout.Widgets, Placement{View: identifier})
+	}
 }
 
 func validateTabs(views map[string]addon.View, tabs map[string][]Placement) error {

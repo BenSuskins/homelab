@@ -7,8 +7,10 @@ struct HomeView: View {
     @Environment(Session.self) private var session
     @Environment(AppNavigation.self) private var navigation
     @Environment(MediaStore.self) private var media
+    @Environment(HomeEventFeed.self) private var events
     @Environment(\.palette) private var palette
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var isShowingProfile = false
 
@@ -16,8 +18,9 @@ struct HomeView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
-                if session.displays("prometheus.summary") || session.displays("github.activity") {
+            // Feed rows are direct children, so that only the ones in view are built.
+            LazyVStack(alignment: .leading, spacing: 0) {
+                if displaysSummary {
                     TimelineView(.periodic(from: .now, by: 60)) { context in
                         let status = LabOverview(health: health.snapshot, workflows: state.snapshot,
                                                  healthFailed: health.failure != nil, now: context.date)
@@ -32,38 +35,7 @@ struct HomeView: View {
                         }
                     }
                 }
-                if session.displays("github.activity") {
-                    VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
-                        SectionHeader("Workflow activity") {
-                            Button {
-                                navigation.openDeployments()
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Text("All workflows")
-                                    Image(systemName: "chevron.right")
-                                        .font(Typeface.footnote.weight(.semibold))
-                                }
-                                .font(Typeface.footnote.weight(.medium))
-                                .foregroundStyle(palette.accent)
-                                .frame(minHeight: 44)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                        if let limit = session.options("github.activity")?.limit, !state.history.timeline.isEmpty {
-                            ActivityTimeline(entries: Array(state.history.timeline.prefix(limit)))
-                        } else if let row = state.snapshot.featuredWorkflow {
-                            latestWorkflow(row)
-                        } else if state.snapshot.lastRefreshedAt != nil && state.snapshot.errorMessage == nil {
-                            Text("No workflow runs yet")
-                                .font(Typeface.caption)
-                                .foregroundStyle(palette.textSecondary)
-                        }
-                    }
-                }
-                if session.displays("seerr.my_requests"),
-                   session.options("seerr.my_requests")?.hide_when_empty != true || media.requestSummaryRequests?.isEmpty != true {
-                    mediaPreview
-                }
+                if displaysEvents { eventRows }
             }
             .padding(.horizontal, Metrics.gutter)
             .padding(.bottom, 28)
@@ -83,7 +55,14 @@ struct HomeView: View {
             state.invalidateHistory()
             async let status: Void = state.refresh()
             async let healthRefresh: Void = health.refresh()
-            _ = await (status, healthRefresh)
+            async let requests: Void = refreshRequests()
+            async let feed: Void = refreshEvents()
+            _ = await (status, healthRefresh, requests, feed)
+        }
+        // Also runs when a refreshed manifest first offers the feed to an installed app.
+        .task(id: scenePhase == .active && displaysEvents) {
+            guard scenePhase == .active else { return }
+            await refreshEvents()
         }
         .task {
             guard session.displays("prometheus.summary") else { return }
@@ -96,6 +75,16 @@ struct HomeView: View {
             }
         }
         .sheet(isPresented: $isShowingProfile) { ProfileView() }
+    }
+
+    private func refreshEvents() async {
+        guard displaysEvents else { return }
+        await events.refresh()
+    }
+
+    private func refreshRequests() async {
+        guard session.displays("seerr.my_requests") else { return }
+        await media.refreshRequests(all: false)
     }
 
     private func summaryGrid(stale: Bool, runs: ReadingFreshness) -> some View {
@@ -116,16 +105,12 @@ struct HomeView: View {
             }
             if session.displays("github.activity") {
                 summaryTile(
-                    "Workflows", value: runs == .unknown ? "—" : "\(state.snapshot.runRows.count)",
-                    detail: runs == .current ? "\(state.snapshot.runRows.filter { $0.status.isActive }.count) active" : fallback,
-                    symbol: "arrow.triangle.2.circlepath", tint: .orange
-                ) { navigation.openDeployments() }
-                summaryTile(
                     "Pull requests", value: runs == .unknown ? "—" : "\(state.snapshot.pullRequests.count)",
                     detail: runs == .current ? "\(state.mergeablePullRequests.count) ready" : fallback,
                     symbol: "arrow.trianglehead.pull", tint: .pink
                 ) { navigation.openDeployments() }
             }
+            if showsMediaTile { mediaTile }
         }
     }
 
@@ -231,64 +216,77 @@ struct HomeView: View {
         .buttonStyle(.plain)
     }
 
-    private func latestWorkflow(_ row: RunRow) -> some View {
-        let tint = palette.color(for: row.status)
-        return Card(padding: 16) {
-            HStack(spacing: 12) {
-                DashboardIcon(symbol: row.presentation.symbolName, tint: tint)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(row.workflow.displayName)
-                        .font(Typeface.headline)
-                        .foregroundStyle(palette.textPrimary)
-                    Text(compactSubtitle(for: row))
-                        .font(Typeface.caption)
-                        .foregroundStyle(palette.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 6)
-                Pill(text: row.presentation.label.capitalized, tint: tint)
+    private var displaysSummary: Bool {
+        session.displays("prometheus.summary") || session.displays("github.activity")
+            || session.displays("seerr.my_requests")
+    }
+
+    private var displaysEvents: Bool { session.displays("homelab.events") }
+
+    @ViewBuilder private var eventRows: some View {
+        eventHeader
+            .padding(.top, displaysSummary ? Metrics.sectionSpacing : 0)
+            .padding(.bottom, Metrics.cardSpacing)
+        if events.refreshFailed {
+            RequestFailure(message: "Could not load recent activity.") { await events.refresh() }
+                .padding(.bottom, Metrics.cardSpacing)
+        }
+        ForEach(events.events) { event in
+            HomeEventRow(event: event, isFirst: event.id == events.events.first?.id,
+                         isLast: event.id == events.events.last?.id)
+        }
+        if events.events.isEmpty {
+            if events.lastRefreshedAt != nil {
+                EmptyState(title: "No activity yet", message: "Deployments and media requests appear here as they happen.")
+            } else if !events.refreshFailed {
+                ProgressView("Loading recent activity…").frame(maxWidth: .infinity)
             }
-            .frame(minHeight: 44)
+        } else if events.olderFailed {
+            RequestFailure(message: "Could not load older activity.") { await events.loadOlder() }
+                .padding(.top, Metrics.cardSpacing)
+        } else if events.hasOlder {
+            ProgressView()
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .accessibilityLabel("Loading older activity")
+                // The count starts another load if this is still in view after one.
+                .task(id: events.events.count) { await events.loadOlder() }
         }
     }
 
-    private func compactSubtitle(for row: RunRow) -> String {
-        if row.status.isOpen { return row.subtitle() }
-        guard let date = row.run?.finishedAt ?? row.run?.startedAt else {
-            return row.presentation.label.capitalized
-        }
-        return "\(row.presentation.label.capitalized) · \(RelativeTime.ago(date))"
-    }
-
-    private var mediaPreview: some View {
-        section("Media requests") {
-            Button {
-                if media.isSignedIn { navigation.openMediaRequests() }
-                else { navigation.selectedTab = .media }
-            } label: {
-                DashboardLinkLabel(title: mediaSummary, detail: mediaDetail, symbol: "play.rectangle.on.rectangle")
+    private var eventHeader: some View {
+        SectionHeader("Recent activity") {
+            if events.refreshFailed, let refreshed = events.lastRefreshedAt {
+                Text("Updated \(RelativeTime.ago(refreshed))")
+                    .font(Typeface.footnote)
+                    .foregroundStyle(palette.textSecondary)
             }
-            .buttonStyle(.plain)
         }
     }
 
-    private var mediaSummary: String {
-        if media.isRestoring { return "Restoring media session…" }
-        guard media.isSignedIn else { return "Seerr is not connected" }
-        guard let requests = media.requestSummaryRequests else {
-            return media.isLoadingRequests ? "Loading requests…" : "Requests unavailable"
+    private var showsMediaTile: Bool {
+        guard session.displays("seerr.my_requests") else { return false }
+        let hidesWhenEmpty = session.options("seerr.my_requests")?.hide_when_empty == true
+        return !hidesWhenEmpty || media.requestSummaryRequests?.isEmpty != true
+    }
+
+    private var mediaTile: some View {
+        summaryTile(
+            "Media requests", value: media.requestCount ?? "—",
+            detail: mediaDetail, symbol: "play.rectangle.on.rectangle", tint: .orange
+        ) {
+            if media.isSignedIn { navigation.openMediaRequests() }
+            else { navigation.selectedTab = .media }
         }
-        if requests.isEmpty { return "No requests yet" }
-        let count = min(requests.count, session.options("seerr.my_requests")?.limit ?? requests.count)
-        return count == 1 ? "1 recent request" : "\(count) recent requests"
     }
 
     private var mediaDetail: String {
-        if media.isRestoring { return "Checking saved sign-in" }
-        guard media.isSignedIn else { return "Sign in to search and request media" }
-        guard let requests = media.requestSummaryRequests else { return "Open Media to view requests" }
-        guard !requests.isEmpty else { return "Search Seerr to find something to watch" }
-        return media.homeSummary ?? ""
+        if media.isRestoring { return "Checking sign-in" }
+        guard media.isSignedIn else { return "Not connected" }
+        guard let requests = media.requestSummaryRequests else {
+            return media.requestsFailure == nil ? "Loading…" : "Unavailable"
+        }
+        if media.requestsFailure != nil { return "Last known" }
+        return requests.isEmpty ? "None yet" : media.requestSummary ?? ""
     }
 
     @ViewBuilder private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
@@ -384,6 +382,65 @@ struct WorkflowCard: View {
             .opacity(state.canTrigger(row.workflow) ? 1 : 0.55)
             .accessibilityLabel("Run \(row.workflow.displayName). \(row.workflow.summary). Face ID required.")
         }
+    }
+}
+
+/// One read-only line of the feed. The first and last round off the shared card.
+private struct HomeEventRow: View {
+    let event: HomeEvent
+    let isFirst: Bool
+    let isLast: Bool
+
+    @Environment(\.palette) private var palette
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    var body: some View {
+        let layout = textSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+        layout {
+            DashboardIcon(symbol: event.symbol, tint: event.status.tint(palette))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(event.title)
+                    .font(Typeface.body)
+                    .foregroundStyle(palette.textPrimary)
+                if let detail = event.detail {
+                    Text(detail)
+                        .font(Typeface.caption)
+                        .foregroundStyle(palette.textSecondary)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: textSize.isAccessibilitySize ? .leading : .trailing, spacing: 4) {
+                ComponentPill(component: event.status)
+                TimelineView(.periodic(from: .now, by: 60)) { context in
+                    Text(RelativeTime.ago(event.time, now: context.date))
+                        .font(Typeface.footnote.monospacedDigit())
+                        .foregroundStyle(palette.textSecondary)
+                }
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .background(shape.fill(palette.surface))
+        .overlay(alignment: .top) {
+            if !isFirst {
+                Rectangle()
+                    .fill(palette.border)
+                    .frame(height: Metrics.hairline)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var shape: UnevenRoundedRectangle {
+        let top = isFirst ? Metrics.corner : 0
+        let bottom = isLast ? Metrics.corner : 0
+        return UnevenRoundedRectangle(
+            topLeadingRadius: top, bottomLeadingRadius: bottom,
+            bottomTrailingRadius: bottom, topTrailingRadius: top, style: .continuous
+        )
     }
 }
 

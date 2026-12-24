@@ -24,6 +24,9 @@ func (server *server) protectedRoutes() http.Handler {
 		}
 	}
 	mux.HandleFunc("GET /v1/manifest", server.authenticated(server.manifest))
+	if server.events != nil {
+		mux.HandleFunc("GET /v1/events", server.authorize(addon.Members, server.feed))
+	}
 	mux.HandleFunc("DELETE /v1/session", server.logout)
 	mux.HandleFunc(
 		"/v1/addons/",

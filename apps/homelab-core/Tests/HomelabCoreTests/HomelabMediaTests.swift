@@ -331,6 +331,23 @@ struct SeerrManagementTests {
         }
     }
 
+    @Test("the request count stays the same however many pages are loaded")
+    func requestCount() throws {
+        func page(_ fields: String) throws -> HomelabMedia.RequestPage {
+            let json = #"{"viewer":{"canManageRequests":false},"summary":"2 ready","nextOffset":2,"#
+                + #""results":[{"id":1,"status":2},{"id":2,"status":2}],"# + fields + "}"
+            return try JSONDecoder().decode(HomelabMedia.RequestPage.self, from: Data(json.utf8))
+        }
+        let first = try page(#""hasMore":true,"total":137"#)
+        let last = try page(#""hasMore":false,"total":137"#)
+        #expect(first.countLabel(loaded: 100) == "137")
+        #expect(last.countLabel(loaded: 137) == "137")
+        #expect(first.breakdown == "Latest 2: 2 ready")
+        #expect(last.breakdown == "2 ready")
+        #expect(try page(#""hasMore":true"#).countLabel(loaded: 100) == "100+")
+        #expect(try page(#""hasMore":false"#).countLabel(loaded: 37) == "37")
+    }
+
     @Test("edits a pending TV request while retaining its service settings")
     func updateRequest() async throws {
         let fixture = Data(#"{"id":7,"status":1,"type":"tv","serverId":0,"profileId":3,"rootFolder":"/tv","languageProfileId":2,"tags":[4],"seasons":[{"seasonNumber":1}]}"#.utf8)

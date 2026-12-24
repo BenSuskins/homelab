@@ -5,8 +5,11 @@ services:
     volumes:
       - ./config.yml:/config.yml:ro
       - sessions:/sessions
+      - data:/data
     environment:
       - HOMELAB_STATE_DIR=/sessions
+      - HOMELAB_DATA_DIR=/data
+      - HOMELAB_EVENTS_TOKEN
       - AUTHELIA_CLIENT_SECRET
       - GITHUB_TOKEN
       - QBITTORRENT_API_KEY
@@ -14,3 +17,4 @@ services:
     restart: unless-stopped
 volumes:
   sessions:
+  data:

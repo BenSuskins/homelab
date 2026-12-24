@@ -32,7 +32,7 @@ addons:
 # Optional. Omit layout to use all enabled addons' defaults.
 layout:
   tabs:
-    home: [github.activity, prometheus.summary, seerr.my_requests]
+    home: [github.activity, prometheus.summary, seerr.my_requests, homelab.events]
     deployments: [github.workflows, github.run_history, github.pull_requests]
     health: [prometheus.services, prometheus.hosts, loki.logs]
     media: [qbittorrent.downloads, plex.recently_added, seerr.discovery, seerr.requests]

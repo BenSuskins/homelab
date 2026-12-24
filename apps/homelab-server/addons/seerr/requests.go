@@ -87,20 +87,18 @@ func (provider client) page(response http.ResponseWriter, request *http.Request)
 		if len(rows) == 0 && more {
 			continue
 		}
-		recent := rows
-		if limit, err := strconv.Atoi(input.Get("summaryLimit")); err == nil && limit > 0 && limit < len(rows) {
-			recent = rows[:limit]
+		body := map[string]any{
+			"summary": summarize(rows), "homeSummary": summarize(newestRows(rows, input.Get("summaryLimit"))),
+			"viewer":     map[string]bool{"canManageRequests": user.managesRequests()},
+			"results":    rows,
+			"nextOffset": offset,
+			"hasMore":    more,
 		}
-		send(
-			response,
-			map[string]any{
-				"summary": summarize(rows), "homeSummary": summarize(recent),
-				"viewer":     map[string]bool{"canManageRequests": user.managesRequests()},
-				"results":    rows,
-				"nextOffset": offset,
-				"hasMore":    more,
-			},
-		)
+		// Seerr can't filter by issue, so its total would count every request.
+		if input.Get("status") != "issues" {
+			body["total"] = page.PageInfo.Results
+		}
+		send(response, body)
 		return
 	}
 }
@@ -133,6 +131,13 @@ func requestRows(items []mediaRequest, status string) []mediaRequest {
 		if status != "issues" || category == "issue" {
 			rows = append(rows, item)
 		}
+	}
+	return rows
+}
+
+func newestRows(rows []mediaRequest, limit string) []mediaRequest {
+	if count, err := strconv.Atoi(limit); err == nil && count > 0 && count < len(rows) {
+		return rows[:count]
 	}
 	return rows
 }

@@ -33,6 +33,7 @@ func Definition() addon.Definition {
 				Options: addon.Options{"limit": addon.Limit},
 			},
 		},
+		Events:    deploymentEvents(),
 		SecretEnv: "GITHUB_TOKEN",
 		Configure: configure,
 	}

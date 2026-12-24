@@ -57,8 +57,10 @@ type Integration struct {
 }
 
 type Definition struct {
-	ID        string
-	Views     []View
+	ID    string
+	Views []View
+	// Events is optional. It adds rows to the Home feed.
+	Events    *Events
 	SecretEnv string
 	Configure func(yaml.Node) (Integration, error)
 }
@@ -79,6 +81,11 @@ func (registry Registry) Definitions() ([]Definition, error) {
 		}
 		if err := validateViews(definition); err != nil {
 			return nil, err
+		}
+		if definition.Events != nil {
+			if err := definition.Events.validate(); err != nil {
+				return nil, fmt.Errorf("%s: %w", definition.ID, err)
+			}
 		}
 		definition.Views = cloneViews(definition.Views)
 		definitions[index] = definition

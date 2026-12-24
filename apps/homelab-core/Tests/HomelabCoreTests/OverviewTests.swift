@@ -100,20 +100,4 @@ extension OverviewTests {
         #expect(HostHealth(host: "Media", load1: 3.9, cpuUsedFraction: 0.74).pressureDetail.isEmpty)
         #expect(HostHealth(host: "Media").pressureDetail.isEmpty)
     }
-
-    @Test func featuredWorkflowPriority() {
-        var snapshot = workflows
-        #expect(snapshot.featuredWorkflow == nil)
-        func row(_ workflow: DispatchableWorkflow, _ offset: TimeInterval) -> RunRow {
-            RunRow(workflow: workflow, run: WorkflowRunSummary(
-                identifier: 1, status: .succeeded, url: URL(fileURLWithPath: "/"),
-                startedAt: now.addingTimeInterval(offset), finishedAt: nil))
-        }
-        snapshot.runRows = [row(.update, -30), row(.clean, -10)]
-        #expect(snapshot.featuredWorkflow?.workflow == .clean)
-        snapshot.runRows.append(RunRow(workflow: .update, status: .queued, run: nil))
-        #expect(snapshot.featuredWorkflow?.status == .queued)
-        snapshot.runRows.append(RunRow(workflow: .terraform, status: .awaitingApproval, run: nil))
-        #expect(snapshot.featuredWorkflow?.workflow == .terraform)
-    }
 }

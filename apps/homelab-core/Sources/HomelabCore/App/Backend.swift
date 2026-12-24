@@ -218,16 +218,21 @@ public struct Backend: HealthProviding, LogsProviding, Codable, Equatable, Senda
         ))
     }
 
+    private func prefix(for service: HomelabTransport.Service, path: String) throws -> String {
+        guard service != .homelab else { return "/v1" }
+        let addon = service.rawValue
+        let enabled = manifest.addons.map(\.id)
+        let route = addon == "plex" && !enabled.contains("plex") && path.hasPrefix("/login") ? "seerr" : addon
+        guard enabled.contains(route) else { throw URLError(.resourceUnavailable) }
+        return "/v1/addons/" + route
+    }
+
     func routed(_ input: URLRequest, service: HomelabTransport.Service) throws -> URLRequest {
         guard let source = input.url, source.scheme == nil, source.host == nil,
               source.path.hasPrefix("/"), !source.pathComponents.contains(".."),
               var components = URLComponents(url: origin, resolvingAgainstBaseURL: false)
         else { throw URLError(.badURL) }
-        let addon = service.rawValue
-        let enabled = manifest.addons.map(\.id)
-        let route = addon == "plex" && !enabled.contains("plex") && source.path.hasPrefix("/login") ? "seerr" : addon
-        guard enabled.contains(route) else { throw URLError(.resourceUnavailable) }
-        components.path = "/v1/addons/" + route + source.path
+        components.path = try prefix(for: service, path: source.path) + source.path
         components.percentEncodedQuery = URLComponents(url: source, resolvingAgainstBaseURL: false)?.percentEncodedQuery
         guard let url = components.url else { throw URLError(.badURL) }
         var request = URLRequest(url: url)

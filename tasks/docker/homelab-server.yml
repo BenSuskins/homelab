@@ -6,7 +6,7 @@
     owner: "65532"
     group: "65532"
     mode: "0700"
-  loop: ["config", "sessions"]
+  loop: ["config", "sessions", "data"]
 
 - name: HOMELAB - Render server configuration
   ansible.builtin.template:
@@ -41,12 +41,16 @@
     volumes:
       - "{{ base_dir }}/homelab-server/config:/config:ro"
       - "{{ base_dir }}/homelab-server/sessions:/sessions"
+      - "{{ base_dir }}/homelab-server/data:/data"
     command: ["-config", "/config/config.yml"]
     env:
       HOMELAB_STATE_DIR: /sessions
+      HOMELAB_DATA_DIR: /data
       AUTHELIA_CLIENT_SECRET: "{{ AUTHELIA_HOMELAB_OIDC_SECRET }}"
       GITHUB_TOKEN: "{{ HOMELAB_GITHUB_TOKEN }}"
       QBITTORRENT_API_KEY: "{{ QBITTORRENT_API_KEY }}"
+      # Until this is in the vault, the server runs but accepts no events.
+      HOMELAB_EVENTS_TOKEN: "{{ HOMELAB_EVENTS_TOKEN | default('') }}"
   no_log: true
 
 - name: HOMELAB - Define private service entry
