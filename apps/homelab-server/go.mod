@@ -3,7 +3,7 @@ module github.com/BenSuskins/homelab/apps/homelab-server
 go 1.27.5
 
 require (
-	github.com/coder/websocket v1.8.14
+	github.com/coder/websocket v1.8.17
 	github.com/coreos/go-oidc/v3 v3.22.0
 	github.com/felixge/httpsnoop v1.0.4
 	github.com/go-jose/go-jose/v4 v4.1.8
