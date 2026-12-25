@@ -9,7 +9,8 @@ on:
     - cron: '11 6 * * 4'
   workflow_dispatch:
 
-# A new push cancels the scan it replaces. The weekly scan covers everything.
+# A new push cancels the scan it replaces. The weekly scan covers everything,
+# and is the only automatic one for Swift.
 concurrency:
   group: codeql-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
@@ -24,7 +25,6 @@ jobs:
       areas: |
         actions: .github/workflows
         go: apps/homelab-server .github/workflows/codeql.yml .github/workflows/security-scan.yml
-        swift: apps/homelab-core apps/homelab-ios .github/workflows/codeql.yml .github/workflows/security-scan.yml
 
   actions:
     needs: changes
@@ -54,10 +54,10 @@ jobs:
       manual-build-working-directory: apps/homelab-server
       manual-build-command: go build ./...
 
-  # Runs on a Mac, so it is skipped unless the iOS app or its shared code changed.
+  # Weekly or by hand only. Mac runners are scarce, and scanning every change
+  # took them from the iOS tests.
   swift:
-    needs: changes
-    if: contains(fromJSON(needs.changes.outputs.changed), 'swift')
+    if: contains(fromJSON('["schedule", "workflow_dispatch"]'), github.event_name)
     permissions:
       security-events: write
       packages: read
