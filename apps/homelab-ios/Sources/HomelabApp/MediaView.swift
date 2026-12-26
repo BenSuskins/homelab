@@ -33,6 +33,7 @@ final class MediaStore {
     private(set) var requestsFailure: String?
     private(set) var requests: [SeerrRequest] = []
     private(set) var requestSummary: String?
+    private(set) var requestHeadline: String?
     private(set) var requestCount: String?
     private(set) var requestSummaryRequests: [SeerrRequest]?
     private(set) var viewer: HomelabMedia.Viewer?
@@ -358,7 +359,10 @@ final class MediaStore {
             requestOffset = page.nextOffset
             hasMoreRequests = page.hasMore
             if !scope && status == .all && mediaType == .all {
-                if offset == 0 { requestSummary = page.breakdown }
+                if offset == 0 {
+                    requestSummary = page.breakdown
+                    requestHeadline = page.headline
+                }
                 requestCount = page.countLabel(loaded: updatedRequests.count)
                 requestSummaryRequests = updatedRequests
                 picksRevision += 1
@@ -407,6 +411,7 @@ final class MediaStore {
         requests = []
         personalShelves = []
         requestSummary = nil
+        requestHeadline = nil
         requestCount = nil
         requestSummaryRequests = nil
         viewer = nil

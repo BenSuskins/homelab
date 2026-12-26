@@ -286,7 +286,7 @@ struct HomeView: View {
             return media.requestsFailure == nil ? "Loading…" : "Unavailable"
         }
         if media.requestsFailure != nil { return "Last known" }
-        return requests.isEmpty ? "None yet" : media.requestSummary ?? ""
+        return requests.isEmpty ? "None yet" : media.requestHeadline ?? ""
     }
 
     @ViewBuilder private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {

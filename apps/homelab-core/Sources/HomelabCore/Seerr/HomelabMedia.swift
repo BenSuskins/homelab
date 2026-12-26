@@ -506,6 +506,12 @@ public struct HomelabMedia: Sendable {
             guard hasMore, let summary, !summary.isEmpty else { return summary }
             return "Latest \(results.count): \(summary)"
         }
+
+        /// The status that matters most, short enough for one line on a Home tile.
+        /// The server lists unfinished work before what is ready.
+        public var headline: String? {
+            summary?.components(separatedBy: " · ").first
+        }
     }
 
     public struct Viewer: Decodable, Sendable {
