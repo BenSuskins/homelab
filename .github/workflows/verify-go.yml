@@ -129,7 +129,7 @@ jobs:
 
       - name: Lint
         if: inputs.lint
-        uses: golangci/golangci-lint-action@v9
+        uses: golangci/golangci-lint-action@v10.0.0
         with:
           version: v2.16.0
           working-directory: ${{ inputs.working-directory }}
