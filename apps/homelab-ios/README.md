@@ -12,8 +12,8 @@ Home and the widgets mark readings stale after ten minutes.
 - **Health** groups services, host charts and logs. Only readings at the end
   of a chart window count toward current host status.
 - **Media** supports discovery, search, requests and recent arrivals.
-  Home's Media requests tile shows how many requests you have made. Its status
-  counts cover the latest page.
+  Home's Media requests tile shows how many requests you have made, and the
+  most pressing status among the latest 100.
 - **Account** — behind the avatar in the top right, on every screen. Sign-out
   lives here rather than under the deploy buttons.
 

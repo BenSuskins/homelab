@@ -333,8 +333,8 @@ struct SeerrManagementTests {
 
     @Test("the request count stays the same however many pages are loaded")
     func requestCount() throws {
-        func page(_ fields: String) throws -> HomelabMedia.RequestPage {
-            let json = #"{"viewer":{"canManageRequests":false},"summary":"2 ready","nextOffset":2,"#
+        func page(_ fields: String, summary: String = "2 ready") throws -> HomelabMedia.RequestPage {
+            let json = #"{"viewer":{"canManageRequests":false},"summary":""# + summary + #"","nextOffset":2,"#
                 + #""results":[{"id":1,"status":2},{"id":2,"status":2}],"# + fields + "}"
             return try JSONDecoder().decode(HomelabMedia.RequestPage.self, from: Data(json.utf8))
         }
@@ -344,6 +344,8 @@ struct SeerrManagementTests {
         #expect(last.countLabel(loaded: 137) == "137")
         #expect(first.breakdown == "Latest 2: 2 ready")
         #expect(last.breakdown == "2 ready")
+        #expect(first.headline == "2 ready")
+        #expect(try page(#""hasMore":true"#, summary: "22 processing · 78 ready").headline == "22 processing")
         #expect(try page(#""hasMore":true"#).countLabel(loaded: 100) == "100+")
         #expect(try page(#""hasMore":false"#).countLabel(loaded: 37) == "37")
     }
