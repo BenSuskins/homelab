@@ -16,12 +16,12 @@
     source: pull
     force_source: true
   vars:
-    image: ghcr.io/linuxserver/radarr:7.0.3
+    image: ghcr.io/linuxserver/radarr:7.1.2
 
 - name: RADARR - Create container
   community.docker.docker_container:
     name: radarr
-    image: ghcr.io/linuxserver/radarr:7.0.3
+    image: ghcr.io/linuxserver/radarr:7.1.2
     restart_policy: always
     state: started
     pull: false

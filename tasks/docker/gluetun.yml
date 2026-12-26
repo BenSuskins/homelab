@@ -16,12 +16,12 @@
     source: pull
     force_source: true
   vars:
-    image: qmcgaw/gluetun:v3.41.3
+    image: qmcgaw/gluetun:v3.41.4
 
 - name: GLUETUN - Create container
   community.docker.docker_container:
     name: gluetun
-    image: qmcgaw/gluetun:v3.41.3
+    image: qmcgaw/gluetun:v3.41.4
     restart_policy: always
     state: started
     pull: false
