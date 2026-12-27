@@ -147,14 +147,25 @@ public struct SeerrMediaDetails: Decodable, Sendable, Equatable {
     public let backdropPath: String?
     public let genres: [String]
     public let cast: [SeerrCastMember]
+    public let trailerURL: URL?
 
     enum CodingKeys: String, CodingKey {
         case id, title, name, overview, posterPath, releaseDate, firstAirDate
-        case backdropPath, genres, credits
+        case backdropPath, genres, credits, relatedVideos
     }
 
     private struct Genre: Decodable { let name: String }
     private struct Credits: Decodable { let cast: [SeerrCastMember]? }
+    private struct Video: Decodable {
+        let site, type, key: String?
+
+        var trailerURL: URL? {
+            guard site == "YouTube", type == "Trailer", let key, !key.isEmpty else { return nil }
+            var url = URLComponents(string: "https://www.youtube.com/watch")
+            url?.queryItems = [URLQueryItem(name: "v", value: key)]
+            return url?.url
+        }
+    }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -168,6 +179,8 @@ public struct SeerrMediaDetails: Decodable, Sendable, Equatable {
         backdropPath = try container.decodeIfPresent(String.self, forKey: .backdropPath)
         genres = try container.decodeIfPresent([Genre].self, forKey: .genres)?.map(\.name) ?? []
         cast = try container.decodeIfPresent(Credits.self, forKey: .credits)?.cast ?? []
+        trailerURL = try container.decodeIfPresent([Video].self, forKey: .relatedVideos)?
+            .lazy.compactMap(\.trailerURL).first
     }
 }
 

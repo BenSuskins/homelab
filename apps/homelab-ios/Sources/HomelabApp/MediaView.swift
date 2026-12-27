@@ -1445,6 +1445,14 @@ private struct MediaDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
                 hero
+                if let trailer = details?.trailerURL {
+                    Link(destination: trailer) {
+                        Label("Watch trailer", systemImage: "play.fill")
+                            .frame(minHeight: 44)
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityHint("Opens YouTube")
+                }
                 if let arrival { arrivalInformation(arrival) }
                 if let displayedRequest {
                     RequestStatusRow(request: displayedRequest)
