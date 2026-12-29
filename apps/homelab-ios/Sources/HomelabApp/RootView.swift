@@ -209,6 +209,8 @@ private struct SignedInView: View {
                             AddonComponents(backend: backend, view: placement.view)
                         }
                     }
+                    .scrollContentBackground(.hidden)
+                    .screenBackground()
                     .navigationTitle(tab.title)
                 }
             }
@@ -251,7 +253,8 @@ private struct SignedInView: View {
         .safeAreaInset(edge: .top) {
             if let backend = session.backend, backend.manifest.isAdmin, backend.manifest.github != nil, recoveryAvailable {
                 Button("Server unavailable · Open GitHub Actions") { showingRecovery = true }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.homelabProminent)
+                    .padding(.horizontal, Metrics.gutter)
             }
         }
         .sheet(isPresented: $showingRecovery) {

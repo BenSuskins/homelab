@@ -13,6 +13,7 @@ colors:
   text-tertiary: '#A0A0AF'
   accent: '#78B9FF'
   accent-muted: '#20344F'
+  on-accent: '#101014'
   positive: '#78D99A'
   warning: '#FFC17B'
   negative: '#FF9BA4'
@@ -39,12 +40,16 @@ rounded:
   inner-corner: 12px
 spacing:
   gutter: 20px
-  card-padding: 14px
-  card-spacing: 10px
+  card-padding: 16px
+  card-spacing: 12px
   section-spacing: 24px
   row-spacing: 12px
   row-padding: 12px
   hairline: 1px
+  screen-bottom: 32px
+  icon-badge: 32px
+  touch-target: 44px
+  control-height: 48px
 ---
 
 ## Overview
@@ -55,7 +60,7 @@ Homelab shows what needs attention, what changed, and which action is available.
 
 Use the canvas, surface, and raised surface in that order. Use the text ramp for the title, its supporting detail, and quiet metadata. Keep essential text legible on the surface it sits on.
 
-Use the accent for actions and selection. Use the status color with a symbol or a word. Show successes and healthy readings in green, failures in pink, warnings in amber, and queued or running work in violet. Use neutral text with an explicit label for unknown or missing readings.
+Use the accent for actions and selection. Use on-accent for text on a solid accent fill, because white is hard to read on the pale dark-mode accent. Use the status color with a symbol or a word. Show successes and healthy readings in green, failures in pink, warnings in amber, and queued or running work in violet. Use neutral text with an explicit label for unknown or missing readings.
 
 ## Themes
 
@@ -73,6 +78,7 @@ Respect the profile’s System, Light, and Dark setting. Resolve the palette onc
 | Text tertiary | `#626270` |
 | Accent | `#005DBF` |
 | Accent muted | `#E4EFFF` |
+| On accent | `#FFFFFF` |
 | Positive | `#21663D` |
 | Warning | `#854900` |
 | Negative | `#A12F45` |
@@ -86,7 +92,14 @@ Preserve Dynamic Type. Wrap supporting labels and stack metric tiles at accessib
 
 ## Layout
 
-Keep the screen header above the scroll. Align it and the body to the shared gutter. Use the section gap between groups and the smaller card gap within each group.
+People should not have to work out what lines up, what belongs together or what they can press. Give the same answer on every screen.
+
+Use 2, 4, 8, 12, 16, 20, 24 or 32 for spacing. Use the names in [`Metrics`](../homelab-core/Sources/HomelabCore/Design/Typography.swift) where one fits. Use smaller steps inside a group than between groups.
+
+- Use `pinnedHeader` for the title and `screenMargins()` for the page below it, so titles, section titles and cards share one left edge.
+- Put a section title on the page above its card, with the card gap between them. Do not put it inside the card.
+- Give cards 16 of padding. Leave 12 between a leading icon and its text.
+- Use `fullWidthStrip()` for anything that scrolls sideways. Items run to the edge of the screen, which shows that there are more.
 
 Keep Home, Deployments, Health, and Media in the native tab bar. Open Profile from the screen header. Keep pull requests inside Deployments and logs within Health. Keep Media discovery, arrivals, and requests in the Media navigation stack.
 
@@ -96,13 +109,33 @@ Keep content on solid palette surfaces. Reserve system material for floating nav
 
 ## Shapes
 
-Use the shared continuous corner on cards and the inner corner on inset surfaces. Use circles around dashboard symbols and capsules for pills and selected ranges.
+Use shape to say what a thing is.
+
+| Shape | Use |
+| --- | --- |
+| Card corner, 22 | Cards on the page |
+| Inner corner, 12 | Artwork, notices, code and panels inside a card |
+| Capsule | Anything to press or fill in, and status pills |
+| Circle | Icon badges, avatars and icon-only buttons |
+
+## Borders
+
+- Use `RowDivider` between rows, never after the last one. It starts where the text starts and ends at the card's padding.
+- Give fields and menus the strong border with `controlField()`, so people can see where to type and choose.
+- Do not outline cards. Their colour separates them from the page. `Card` and dashboard tiles add an outline when Increase Contrast is on.
 
 ## Components
 
+- **Buttons.** Use `.homelabProminent` for the main action in a group and `.homelabCompact` for an action beside the thing it changes. Both dim when they cannot run and react to a press. Keep targets at least 44 points.
+- **Row accessory.** Use a chevron for a row that opens a screen and an arrow for one that leaves the app.
+- **Loading and failure.** Use `LoadingRow` for content that has not arrived and `RequestFailure` for a failed read. Do not put a card inside a card.
 - **Dashboard tile.** Place the tinted symbol on the left and the tabular value on the right. Put the label and its detail below. Use a quiet wash of the symbol tint over the card surface.
 - **Dashboard link.** Align a tinted symbol badge, a title and supporting line, and a quiet trailing chevron. Keep the row as one accessible target.
 - **Activity feed.** Lead with the event's symbol tinted by status, then the title and detail. Put the status pill above the relative time. Rows have no tap action. Stack each row at accessibility text sizes.
-- **Workflow action.** Put the work trigger in an accent capsule beside the current run status. Keep the external run link separate.
+- **Workflow action.** Put the work trigger in a compact button beside the current run status. Keep the external run link separate.
 - **Status and feedback.** Pair the status pill with the item it describes. Keep the last good reading visible during refresh. Place Retry beside failures, and show the last successful read time for stale data.
 - **Charts.** Keep metric sparklines next to their values. Use a stepped line for failed-service counts. Keep the full chart's metric name and units visible.
+
+## Checks
+
+`check-design.sh` runs in CI and fails when a size, corner, divider or colour bypasses these rules. Change the rule here before you change the script.

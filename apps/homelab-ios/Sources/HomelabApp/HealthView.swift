@@ -28,7 +28,7 @@ struct HealthView: View {
                             .foregroundStyle(palette.textSecondary)
                     }
                     if monitor.snapshot.isEmpty {
-                        if monitor.isRefreshing { ProgressView("Loading health…") }
+                        if monitor.isRefreshing { LoadingRow("Loading health…") }
                         else if monitor.failure == nil && monitor.snapshot.serviceReadIssue == nil {
                             EmptyState(title: "No health data", message: "Prometheus reports no hosts or services.")
                         }
@@ -49,19 +49,12 @@ struct HealthView: View {
                     }
                 }
             }
-            .padding(.horizontal, Metrics.gutter)
-            .padding(.bottom, 28)
+            .screenMargins()
         }
         .scrollBounceBehavior(.always, axes: .vertical)
         .scrollIndicators(.hidden)
-        .toolbar(.hidden, for: .navigationBar)
-        .screenBackground()
-        .safeAreaInset(edge: .top, spacing: 0) {
+        .pinnedHeader {
             ScreenHeader(title: "Health", profileAction: { isShowingProfile = true })
-                .padding(.horizontal, Metrics.gutter)
-                .padding(.top, 2)
-                .padding(.bottom, 8)
-                .background(palette.canvas)
         }
         .refreshable {
             await monitor.refresh()
@@ -81,7 +74,7 @@ struct HealthView: View {
                 Spacer(minLength: 0)
                 readAge
             }
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 8) {
                 rangePicker
                 readAge
             }
@@ -89,26 +82,14 @@ struct HealthView: View {
     }
 
     private var rangePicker: some View {
-        HStack(spacing: 2) {
-            ForEach(MetricWindow.allCases) { window in
-                let selected = monitor.window == window
-                Button {
-                    Task { await monitor.select(window) }
-                } label: {
-                    Text(window.label)
-                        .font(Typeface.caption.weight(.semibold))
-                        .foregroundStyle(selected ? palette.accent : palette.textSecondary)
-                        .padding(.horizontal, 3)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .background(selected ? palette.accentMuted : .clear, in: Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(window.longLabel)
-                .accessibilityAddTraits(selected ? .isSelected : [])
-            }
+        RangePicker(
+            values: MetricWindow.allCases,
+            selection: monitor.window,
+            label: \.label,
+            accessibilityLabel: \.longLabel
+        ) { window in
+            Task { await monitor.select(window) }
         }
-        .padding(4)
-        .background(palette.surface, in: Capsule())
     }
 
     @ViewBuilder
@@ -125,19 +106,22 @@ struct HealthView: View {
     @ViewBuilder
     private var statusStrip: some View {
         if textSize.isAccessibilitySize {
-            VStack(spacing: 10) {
+            VStack(spacing: Metrics.cardSpacing) {
                 serviceTile
                 reportingTile
                 peakTile
             }
         } else {
             ViewThatFits(in: .horizontal) {
-                HStack(alignment: .top, spacing: 10) {
+                HStack(alignment: .top, spacing: Metrics.cardSpacing) {
                     serviceTile.frame(minWidth: 100)
                     reportingTile.frame(minWidth: 100)
                     peakTile.frame(minWidth: 100)
                 }
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                LazyVGrid(
+                    columns: Array(repeating: GridItem(.flexible(), spacing: Metrics.cardSpacing), count: 2),
+                    spacing: Metrics.cardSpacing
+                ) {
                     serviceTile
                     reportingTile
                     peakTile
@@ -181,7 +165,7 @@ struct HealthView: View {
         Card(padding: 0) {
             VStack(spacing: 0) {
                 ForEach(Array(monitor.snapshot.hosts.prefix(session.options("prometheus.hosts")?.limit ?? Int.max).enumerated()), id: \.element.id) { index, host in
-                    if index > 0 { Divider().overlay(palette.border).padding(.leading, 60).padding(.trailing, 16) }
+                    if index > 0 { RowDivider(leading: Metrics.textInset(after: Metrics.iconBadge)) }
                     NavigationLink(value: HealthDestination.host(host.host)) {
                         HostCard(host: host, history: monitor.history)
                     }
@@ -212,7 +196,7 @@ private struct HostCard: View {
         let tint = host.isReporting ? palette.color(for: host.severity) : palette.textTertiary
         return HStack(alignment: .center, spacing: 12) {
             DashboardIcon(symbol: "server.rack", tint: tint)
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 4) {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) {
                         name
@@ -225,24 +209,21 @@ private struct HostCard: View {
                     }
                 }
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 10) {
+                    HStack(spacing: Metrics.rowSpacing) {
                         readings
                         Spacer(minLength: 0)
                         trend
                     }
-                    VStack(alignment: .leading, spacing: 5) {
+                    VStack(alignment: .leading, spacing: 4) {
                         readings
                         trend
                     }
                 }
             }
-            Image(systemName: "chevron.right")
-                .font(Typeface.footnote.weight(.semibold))
-                .foregroundStyle(palette.textTertiary)
-                .accessibilityHidden(true)
+            RowAccessory()
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.horizontal, Metrics.cardPadding)
+        .padding(.vertical, Metrics.rowPadding)
         .frame(minHeight: 76)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
@@ -299,8 +280,8 @@ struct HostDetailView: View {
                                 .foregroundStyle(palette.textTertiary)
                         }
                         LazyVGrid(
-                            columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: textSize.isAccessibilitySize ? 1 : 2),
-                            spacing: 12
+                            columns: Array(repeating: GridItem(.flexible(), spacing: Metrics.cardSpacing), count: textSize.isAccessibilitySize ? 1 : 2),
+                            spacing: Metrics.cardSpacing
                         ) {
                             ForEach(MetricKind.allCases) { kind in
                                 ResourceMetricTile(
@@ -330,23 +311,16 @@ struct HostDetailView: View {
                     )
                 }.buttonStyle(.plain)
             }
-            .padding(.horizontal, Metrics.gutter)
-            .padding(.bottom, 28)
+            .screenMargins()
         }
         .scrollIndicators(.hidden)
-        .toolbar(.hidden, for: .navigationBar)
-        .screenBackground()
-        .safeAreaInset(edge: .top, spacing: 0) {
+        .pinnedHeader {
             ScreenHeader(
                 title: hostName,
                 backTitle: "Health",
                 onBack: { dismiss() },
                 profileAction: { isShowingProfile = true }
             )
-                .padding(.horizontal, Metrics.gutter)
-                .padding(.top, 2)
-                .padding(.bottom, 8)
-                .background(palette.canvas)
         }
         .task { await monitor.refresh() }
         .refreshable { await monitor.refresh() }
@@ -364,7 +338,7 @@ struct HostDetailView: View {
         } else {
             "No readings available"
         }
-        return Card(padding: 16) {
+        return Card {
             HStack(spacing: 12) {
                 DashboardIcon(symbol: "server.rack", tint: tint)
                 VStack(alignment: .leading, spacing: 4) {
@@ -436,7 +410,7 @@ private struct ServiceGroupCard: View {
 
     var body: some View {
         Card {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: Metrics.rowSpacing) {
                 HStack {
                     Text(host)
                         .font(Typeface.headline)
@@ -448,9 +422,9 @@ private struct ServiceGroupCard: View {
                     )
                 }
 
-                LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
+                LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
                     ForEach(services) { service in
-                        HStack(spacing: 6) {
+                        HStack(spacing: 8) {
                             StatusDot(colour: palette.color(isUp: service.isUp), size: 8)
                             Text(service.name)
                                 .font(Typeface.caption)

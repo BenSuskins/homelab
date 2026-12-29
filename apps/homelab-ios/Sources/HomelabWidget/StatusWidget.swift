@@ -121,7 +121,7 @@ struct StatusWidgetView: View {
     // MARK: Home screen
 
     private var small: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             WidgetHeader(title: "Homelab", tint: tint, isStale: entry.isStale, refreshedAt: entry.snapshot.lastRefreshedAt)
 
             if entry.snapshot.lastRefreshedAt == nil {
@@ -148,7 +148,7 @@ struct StatusWidgetView: View {
                 ForEach(entry.snapshot.runRows) { row in
                     Capsule()
                         .fill(entry.isStale ? palette.textSecondary : palette.color(for: row.status))
-                        .frame(height: 3)
+                        .frame(height: 4)
                 }
             }
         }
@@ -169,12 +169,12 @@ struct StatusWidgetView: View {
                     .foregroundStyle(palette.textSecondary)
                 Spacer(minLength: 0)
             } else {
-            VStack(spacing: family == .systemLarge ? 10 : 6) {
+            VStack(spacing: family == .systemLarge ? 12 : 4) {
                 ForEach(entry.snapshot.runRows) { row in
                     HStack(spacing: 8) {
                         Circle()
                             .fill(entry.isStale ? palette.textSecondary : palette.color(for: row.status))
-                            .frame(width: 7, height: 7)
+                            .frame(width: 8, height: 8)
                         Text(row.workflow.displayName)
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(palette.textPrimary)
@@ -219,7 +219,7 @@ struct StatusWidgetView: View {
     private var circular: some View {
         ZStack {
             AccessoryWidgetBackground()
-            VStack(spacing: 1) {
+            VStack(spacing: 2) {
                 Image(systemName: entry.isStale || entry.snapshot.lastRefreshedAt == nil ? "questionmark.circle" : glyph.symbolName)
                     .font(.system(size: 14, weight: .medium))
                 Text(shortStatus)
@@ -229,7 +229,7 @@ struct StatusWidgetView: View {
     }
 
     private var rectangular: some View {
-        VStack(alignment: .leading, spacing: 1) {
+        VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 4) {
                 Image(systemName: entry.isStale ? "questionmark.circle" : glyph.symbolName)
                     .font(.system(size: 11, weight: .medium))

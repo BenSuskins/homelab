@@ -50,6 +50,8 @@ struct RecoveryView: View {
             if busy { ProgressView() }
             if !status.isEmpty { Text(status) }
         }
+        .scrollContentBackground(.hidden)
+        .screenBackground()
         .navigationTitle("Actions recovery")
         .task {
             connected = await store.token() != nil

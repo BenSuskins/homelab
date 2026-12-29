@@ -130,10 +130,10 @@ struct WidgetHeader: View {
     var refreshedAt: Date? = nil
 
     var body: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 4) {
             Circle()
                 .fill(tint)
-                .frame(width: 7, height: 7)
+                .frame(width: 8, height: 8)
             Text(title)
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(palette.textSecondary)

@@ -123,7 +123,7 @@ struct HealthWidgetView: View {
     }
 
     private var small: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             WidgetHeader(title: "Services", tint: tint, isStale: entry.isStale, refreshedAt: entry.snapshot.lastRefreshedAt)
 
             if entry.snapshot.services.isEmpty {
@@ -161,14 +161,14 @@ struct HealthWidgetView: View {
         VStack(alignment: .leading, spacing: 8) {
             WidgetHeader(title: "Service health", tint: tint, isStale: entry.isStale, refreshedAt: entry.snapshot.lastRefreshedAt)
 
-            HStack(alignment: .top, spacing: 14) {
+            HStack(alignment: .top, spacing: 16) {
                 VStack(alignment: .leading, spacing: 2) {
                     if hasReading {
                         Text(entry.snapshot.serviceCountLabel)
                             .font(.system(size: 26, weight: .semibold).monospacedDigit())
                             .foregroundStyle(palette.textPrimary)
                     } else {
-                        VStack(alignment: .leading, spacing: 3) {
+                        VStack(alignment: .leading, spacing: 4) {
                             Text("No reading").font(.headline).foregroundStyle(palette.textSecondary)
                             Text(entry.snapshot.serviceReadIssue?.message ?? "Open the app on the tailnet").font(.caption2).foregroundStyle(palette.textSecondary)
                         }
@@ -178,13 +178,13 @@ struct HealthWidgetView: View {
                         .foregroundStyle(isHealthy ? palette.textSecondary : tint)
                 }
 
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 4) {
                     if entry.snapshot.downServices.isEmpty {
                         ForEach(entry.snapshot.servicesByHost.prefix(4), id: \.host) { group in
-                            HStack(spacing: 5) {
+                            HStack(spacing: 4) {
                                 Circle()
                                     .fill(tint)
-                                    .frame(width: 5, height: 5)
+                                    .frame(width: 8, height: 8)
                                 Text(group.host)
                                     .font(.system(size: 11))
                                     .foregroundStyle(palette.textSecondary)
@@ -196,10 +196,10 @@ struct HealthWidgetView: View {
                         }
                     } else {
                         ForEach(entry.snapshot.downServices.prefix(4)) { service in
-                            HStack(spacing: 5) {
+                            HStack(spacing: 4) {
                                 Circle()
                                     .fill(palette.negative)
-                                    .frame(width: 5, height: 5)
+                                    .frame(width: 8, height: 8)
                                 Text(service.name)
                                     .font(.system(size: 11, weight: .medium))
                                     .foregroundStyle(palette.textPrimary)
@@ -225,7 +225,7 @@ struct HealthWidgetView: View {
     }
 
     private var rectangular: some View {
-        VStack(alignment: .leading, spacing: 1) {
+        VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 4) {
                 Image(systemName: statusSymbol)
                     .font(.system(size: 11, weight: .medium))

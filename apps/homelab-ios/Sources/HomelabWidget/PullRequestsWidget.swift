@@ -51,7 +51,7 @@ struct PullRequestWidgetView: View {
     }
 
     private var small: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             WidgetHeader(title: "Pull requests", tint: tint, isStale: entry.isStale, refreshedAt: entry.refreshedAt)
 
             if entry.refreshedAt == nil {
@@ -83,7 +83,7 @@ struct PullRequestWidgetView: View {
     }
 
     private var medium: some View {
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: 8) {
             WidgetHeader(
                 title: entry.refreshedAt == nil ? "Pull requests unavailable" : (entry.pullRequests.isEmpty
                     ? "No open pull requests"
@@ -106,12 +106,12 @@ struct PullRequestWidgetView: View {
                     .foregroundStyle(palette.textSecondary)
                 Spacer(minLength: 0)
             } else {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 8) {
                     ForEach(sorted.prefix(3)) { pullRequest in
-                        HStack(spacing: 7) {
+                        HStack(spacing: 8) {
                             Circle()
                                 .fill(pullRequest.canMerge ? palette.positive : palette.textTertiary)
-                                .frame(width: 5, height: 5)
+                                .frame(width: 8, height: 8)
                             Text("#\(pullRequest.number)")
                                 .font(.system(size: 11, weight: .semibold).monospacedDigit())
                                 .foregroundStyle(palette.textSecondary)
@@ -138,7 +138,7 @@ struct PullRequestWidgetView: View {
     }
 
     private var rectangular: some View {
-        VStack(alignment: .leading, spacing: 1) {
+        VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 4) {
                 Image(systemName: "arrow.trianglehead.pull")
                     .font(.system(size: 11, weight: .medium))

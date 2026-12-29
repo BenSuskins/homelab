@@ -15,14 +15,33 @@ public enum Typeface {
     public static let monoSmall = Font.footnote.monospaced()
 }
 
+/// The spacing steps are 2, 4, 8, 12, 16, 20, 24 and 32. Use a name below where
+/// one fits. `apps/homelab-ios/check-design.sh` rejects other steps in the iOS app.
 public enum Metrics {
+    /// The margin at each side of a screen.
     public static let gutter: CGFloat = 20
-    public static let cardPadding: CGFloat = 14
-    public static let cardSpacing: CGFloat = 10
+    /// The room below the last item on a screen.
+    public static let screenBottom: CGFloat = 32
     public static let sectionSpacing: CGFloat = 24
+    /// Between cards, and between a section title and its content.
+    public static let cardSpacing: CGFloat = 12
+    public static let cardPadding: CGFloat = 16
+    /// Between the parts of a row, such as an icon and its text.
     public static let rowSpacing: CGFloat = 12
+    /// Above and below the content of a row.
+    public static let rowPadding: CGFloat = 12
+
     public static let corner: CGFloat = 22
     public static let innerCorner: CGFloat = 12
-    public static let rowPadding: CGFloat = 12
     public static let hairline: CGFloat = 1
+
+    public static let iconBadge: CGFloat = 32
+    public static let touchTarget: CGFloat = 44
+    /// Fields, menus and the main action on a screen.
+    public static let controlHeight: CGFloat = 48
+
+    /// Where the text starts in a card row that leads with something this wide.
+    public static func textInset(after leading: CGFloat) -> CGFloat {
+        cardPadding + leading + rowSpacing
+    }
 }

@@ -460,7 +460,7 @@ struct MediaView: View {
                     .buttonStyle(.plain)
                 }
                 if media.isRestoring {
-                    ProgressView("Restoring media session…")
+                    LoadingRow("Restoring media session…")
                 } else if media.isSignedIn {
                     if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         if session.displays("plex.recently_added"), media.hasPlexAccess { arrivalsSection }
@@ -489,22 +489,15 @@ struct MediaView: View {
                     signInCard
                 }
             }
-            .padding(.horizontal, Metrics.gutter)
-            .padding(.bottom, 28)
+            .screenMargins()
         }
         .scrollBounceBehavior(.always, axes: .vertical)
         .scrollIndicators(.hidden)
-        .toolbar(.hidden, for: .navigationBar)
-        .screenBackground()
-        .safeAreaInset(edge: .top, spacing: 0) {
+        .pinnedHeader {
             ScreenHeader(
                 title: "Media",
                 profileAction: { isShowingProfile = true }
             )
-            .padding(.horizontal, Metrics.gutter)
-            .padding(.top, 2)
-            .padding(.bottom, 8)
-            .background(palette.canvas)
         }
         .task(id: SearchTask(query: query, isSignedIn: media.isSignedIn)) {
             guard media.isSignedIn else { return }
@@ -560,7 +553,7 @@ struct MediaView: View {
 
     private var signInCard: some View {
         Card {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 12) {
                 Label("Seerr", systemImage: "play.rectangle.on.rectangle")
                     .font(Typeface.headline)
                     .foregroundStyle(palette.textPrimary)
@@ -573,9 +566,8 @@ struct MediaView: View {
                         .foregroundStyle(palette.textPrimary)
                     Link(destination: grant.authorizationURL) {
                         Label("Open Plex", systemImage: "arrow.up.right")
-                            .frame(maxWidth: .infinity, minHeight: 44)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.homelabProminent)
                 } else {
                     Button {
                         Task {
@@ -583,16 +575,14 @@ struct MediaView: View {
                         }
                     } label: {
                         Label("Continue with Plex", systemImage: "person.badge.key")
-                            .frame(maxWidth: .infinity, minHeight: 44)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.homelabProminent)
                 }
                 if let failure = media.failure {
                     Text(failure).font(Typeface.footnote).foregroundStyle(palette.negative)
                 }
             }
         }
-        .padding(.top, 16)
     }
 
     private var searchSection: some View {
@@ -604,8 +594,7 @@ struct MediaView: View {
             }
             .pickerStyle(.segmented)
             if media.isLoading {
-                ProgressView("Searching Seerr…")
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                LoadingRow("Searching Seerr…")
             } else {
                 let results = media.results.filter { result in
                     searchMediaType == .all || result.mediaType.rawValue == searchMediaType.rawValue
@@ -628,7 +617,7 @@ struct MediaView: View {
     }
 
     private var searchField: some View {
-        HStack(spacing: 9) {
+        HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(palette.textTertiary)
             TextField("Search movies and TV", text: $query)
@@ -650,39 +639,17 @@ struct MediaView: View {
             }
         }
         .font(Typeface.body)
-        .padding(.horizontal, 13)
-        .frame(minHeight: 48)
-        .background(palette.surfaceRaised, in: Capsule())
+        .controlField()
         .accessibilityElement(children: .contain)
     }
 
     private var requestsLink: some View {
         NavigationLink(value: MediaDestination.requests) {
-            Card {
-                HStack(spacing: 12) {
-                    Image(systemName: "list.bullet")
-                        .font(Typeface.headline)
-                        .foregroundStyle(palette.accent)
-                        .frame(width: 36, height: 36)
-                        .background(palette.accentMuted, in: Circle())
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Your requests")
-                            .font(Typeface.headline)
-                            .foregroundStyle(palette.textPrimary)
-                        if let summary = media.requestSummary, !summary.isEmpty {
-                            Text(summary)
-                                .font(Typeface.caption)
-                                .foregroundStyle(palette.textSecondary)
-                        }
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right")
-                        .font(Typeface.footnote.weight(.semibold))
-                        .foregroundStyle(palette.textTertiary)
-                }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-            }
+            DashboardLinkLabel(
+                title: "Your requests",
+                detail: media.requestSummary.flatMap { $0.isEmpty ? nil : $0 },
+                symbol: "list.bullet"
+            )
         }
         .buttonStyle(.plain)
     }
@@ -692,7 +659,7 @@ struct MediaView: View {
             SectionHeader("What’s New") {
                 if media.arrivals?.isEmpty == false {
                     NavigationLink(value: MediaDestination.arrivals) {
-                        Text("See All")
+                        Text("See all")
                             .font(Typeface.caption.weight(.semibold))
                             .frame(minWidth: 44, minHeight: 44)
                     }
@@ -724,10 +691,10 @@ struct MediaView: View {
                             }
                         }
                     }
-                    .scrollIndicators(.hidden)
+                    .fullWidthStrip()
                 }
             } else if !media.arrivalsFailed {
-                ProgressView("Loading recent additions…")
+                LoadingRow("Loading recent additions…")
             }
         }
     }
@@ -738,7 +705,7 @@ struct MediaView: View {
                 let titles = discoveryTitles(for: feed)
                 if titles?.isEmpty == false {
                     NavigationLink(value: MediaDestination.discovery(feed)) {
-                        Text("See All")
+                        Text("See all")
                             .font(Typeface.caption.weight(.semibold))
                             .frame(minWidth: 44, minHeight: 44)
                     }
@@ -760,7 +727,7 @@ struct MediaView: View {
                     posterStrip(titles)
                 }
             } else if failure == nil {
-                ProgressView("Loading suggestions…")
+                LoadingRow("Loading suggestions…")
             }
         }
     }
@@ -777,7 +744,7 @@ struct MediaView: View {
                 }
             }
         }
-        .scrollIndicators(.hidden)
+        .fullWidthStrip()
     }
 
     private func discoveryTitles(for feed: MediaDiscoveryFeed) -> [SeerrSearchResult]? {
@@ -793,7 +760,7 @@ struct MediaView: View {
             SectionHeader(title) {
                 if media.genreOptions[type]?.isEmpty == false {
                     NavigationLink(value: MediaDestination.genres(type)) {
-                        Text("See All")
+                        Text("See all")
                             .font(Typeface.caption.weight(.semibold))
                             .frame(minWidth: 44, minHeight: 44)
                     }
@@ -815,9 +782,9 @@ struct MediaView: View {
                         }
                     }
                 }
-                .scrollIndicators(.hidden)
+                .fullWidthStrip()
             } else if media.genreFailures[type] == nil {
-                ProgressView("Loading genres…")
+                LoadingRow("Loading genres…")
             }
         }
     }
@@ -858,22 +825,17 @@ struct MediaGenresView: View {
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(.horizontal, Metrics.gutter)
-                .padding(.bottom, 28)
+                .screenMargins()
             } else if let failure = media.genreFailures[type] {
                 RequestFailure(message: failure) { await media.refreshGenres(type) }
                     .padding(.horizontal, Metrics.gutter)
             } else {
-                ProgressView("Loading genres…")
+                LoadingRow("Loading genres…")
                     .task { await media.refreshGenres(type) }
             }
         }
-        .screenBackground()
-        .toolbar(.hidden, for: .navigationBar)
-        .safeAreaInset(edge: .top, spacing: 0) {
+        .pinnedHeader {
             ScreenHeader(title: type == .movie ? "Movie genres" : "TV genres", backTitle: "Media", onBack: { dismiss() })
-                .padding(.horizontal, Metrics.gutter)
-                .padding(.bottom, 8)
         }
     }
 }
@@ -900,24 +862,19 @@ struct MediaArrivalsView: View {
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(.horizontal, Metrics.gutter)
-                .padding(.bottom, 28)
+                .screenMargins()
             } else if media.arrivalsFailed {
                 RequestFailure(message: "Could not load recent additions from Plex.") {
                     await media.refreshArrivals()
                 }
                 .padding(.horizontal, Metrics.gutter)
             } else {
-                ProgressView("Loading recent additions…")
+                LoadingRow("Loading recent additions…")
                     .task { await media.refreshArrivals() }
             }
         }
-        .screenBackground()
-        .toolbar(.hidden, for: .navigationBar)
-        .safeAreaInset(edge: .top, spacing: 0) {
+        .pinnedHeader {
             ScreenHeader(title: "What’s New", backTitle: "Media", onBack: { dismiss() })
-                .padding(.horizontal, Metrics.gutter)
-                .padding(.bottom, 8)
         }
         .sheet(item: $selection) { arrival in
             NavigationStack { MediaArrivalDetailView(arrival: arrival, media: media) }
@@ -949,7 +906,7 @@ struct MediaDiscoveryView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
                 if media.isRestoring {
-                    ProgressView("Restoring media session…")
+                    LoadingRow("Restoring media session…")
                 } else if !media.isSignedIn {
                     EmptyState(title: "Seerr is disconnected", message: "Return to Media to sign in with Plex.")
                 } else {
@@ -970,23 +927,17 @@ struct MediaDiscoveryView: View {
                     if let failure, let failedPage {
                         RequestFailure(message: failure) { await load(page: failedPage) }
                     } else if isLoading {
-                        ProgressView("Loading titles…")
+                        LoadingRow("Loading titles…")
                     } else if let lastPage, nextPage <= lastPage {
                         Button("Load more") { Task { await load(page: nextPage) } }
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
                 }
             }
-            .padding(.horizontal, Metrics.gutter)
-            .padding(.bottom, 28)
+            .screenMargins()
         }
-        .screenBackground()
-        .toolbar(.hidden, for: .navigationBar)
-        .safeAreaInset(edge: .top, spacing: 0) {
+        .pinnedHeader {
             ScreenHeader(title: feed.title, backTitle: "Media", onBack: { dismiss() })
-                .padding(.horizontal, Metrics.gutter)
-                .padding(.bottom, 8)
-                .background(palette.canvas)
         }
         .task(id: media.isSignedIn) { if results == nil { await load(page: 1) } }
         .refreshable { await load(page: 1) }
@@ -1056,19 +1007,19 @@ private struct MediaCoverBadgeView: View {
                 Image(systemName: badge.symbol)
                     .font(.caption.bold())
                     .foregroundStyle(palette.canvas)
-                    .frame(width: 30, height: 30)
+                    .frame(width: 32, height: 32)
                     .background(badge.tint(palette), in: Circle())
-                    .padding(6)
+                    .padding(8)
             }
             .overlay(alignment: .bottomLeading) {
                 Text(badge.label)
                     .font(.caption2.bold())
                     .foregroundStyle(palette.canvas)
                     .lineLimit(1)
-                    .padding(.horizontal, 7)
+                    .padding(.horizontal, 8)
                     .padding(.vertical, 4)
                     .background(badge.tint(palette), in: Capsule())
-                    .padding(6)
+                    .padding(8)
             }
             .accessibilityHidden(true)
     }
@@ -1173,7 +1124,7 @@ struct MediaRequestsView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Metrics.cardSpacing) {
                 if media.isRestoring {
-                    ProgressView("Restoring media session…")
+                    LoadingRow("Restoring media session…")
                 } else if !media.isSignedIn {
                     EmptyState(title: "Seerr is disconnected", message: "Return to Media to sign in with Plex.")
                 } else {
@@ -1225,7 +1176,7 @@ struct MediaRequestsView: View {
                         RequestFailure(message: failure) { await reloadRequests() }
                     }
                     if media.isLoadingRequests && media.requests.isEmpty {
-                        ProgressView("Loading requests…")
+                        LoadingRow("Loading requests…")
                     } else if media.requests.isEmpty {
                         if media.requestsFailure == nil {
                             if media.hasLoadedRequests {
@@ -1235,11 +1186,11 @@ struct MediaRequestsView: View {
                                     message: isFiltered ? "Try a different status or media type." : "Titles you request will appear here."
                                 )
                             } else {
-                                ProgressView("Loading requests…")
+                                LoadingRow("Loading requests…")
                             }
                         }
                     } else {
-                        LazyVGrid(columns: posterColumns(for: textSize), alignment: .leading, spacing: 16) {
+                        LazyVGrid(columns: posterColumns(for: textSize), alignment: .leading, spacing: 20) {
                             ForEach(media.requests) { request in
                                 Button { selection = request } label: {
                                     RequestPosterTile(request: request, details: media.cachedDetails(for: request))
@@ -1262,12 +1213,9 @@ struct MediaRequestsView: View {
                     }
                 }
             }
-            .padding(.horizontal, Metrics.gutter)
-            .padding(.bottom, 28)
+            .screenMargins()
         }
-        .screenBackground()
-        .toolbar(.hidden, for: .navigationBar)
-        .safeAreaInset(edge: .top, spacing: 0) {
+        .pinnedHeader {
             HStack(spacing: 12) {
                 ScreenHeader(title: media.allRequests ? "All requests" : "Your requests", backTitle: "Media", onBack: { dismiss() })
                 if media.isSignedIn {
@@ -1281,9 +1229,6 @@ struct MediaRequestsView: View {
                     .disabled(media.isLoadingRequests)
                 }
             }
-            .padding(.horizontal, Metrics.gutter)
-            .padding(.bottom, 8)
-            .background(palette.canvas)
         }
         .sheet(item: $selection) { request in
             NavigationStack { RequestDetailDestination(request: request) }
@@ -1397,8 +1342,8 @@ private struct RequestStatusRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 6) { badges }
-                VStack(alignment: .leading, spacing: 6) { badges }
+                HStack(spacing: 8) { badges }
+                VStack(alignment: .leading, spacing: 8) { badges }
             }
             if let transfer = request.transfer {
                 Text(transfer.label)
@@ -1466,13 +1411,13 @@ private struct MediaDetailView: View {
                     requestedSeasonSummary(presentation)
                 }
                 if let presentation, presentation.current != nil {
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
                         SectionHeader("Quality")
                         Text(presentation.quality).font(Typeface.body).foregroundStyle(palette.textSecondary)
                     }
                 }
                 if let overview = details?.overview ?? result.overview, !overview.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
                         SectionHeader("Overview")
                         Text(overview).font(Typeface.body).foregroundStyle(palette.textSecondary)
                     }
@@ -1500,8 +1445,10 @@ private struct MediaDetailView: View {
                     }
                 }
             }
-            .padding(Metrics.gutter)
+            .screenMargins()
+            .padding(.top, 8)
         }
+        .scrollIndicators(.hidden)
         .navigationTitle(result.title)
         .navigationBarTitleDisplayMode(.inline)
         .interactiveDismissDisabled(isManaging)
@@ -1538,7 +1485,7 @@ private struct MediaDetailView: View {
 
     @ViewBuilder
     private func arrivalInformation(_ arrival: PlexArrival) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
             SectionHeader("In your library")
             if let series = arrival.item.grandparentTitle {
                 Text([series, arrival.episodeNumber].compactMap { $0 }.joined(separator: " · "))
@@ -1551,15 +1498,14 @@ private struct MediaDetailView: View {
             if let url = arrival.webURL {
                 Link(destination: url) {
                     Label("Open in Plex", systemImage: "arrow.up.right")
-                        .frame(minHeight: 44)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.homelabProminent)
             }
         }
     }
 
     private func requestedSeasonSummary(_ presentation: TitlePresentation) -> some View {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
                 SectionHeader(presentation.seasonHeading)
                 ForEach(presentation.requested) { season in
                     let number = season.seasonNumber
@@ -1573,13 +1519,13 @@ private struct MediaDetailView: View {
                     }
                     .font(Typeface.body)
                     .foregroundStyle(palette.textPrimary)
-                    .padding(.vertical, 3)
+                    .padding(.vertical, 4)
                 }
             }
     }
 
     private var qualityProfilePicker: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
             SectionHeader("Quality")
             Picker("Quality profile", selection: $selectedProfileID) {
                 Text(defaultProfileLabel).tag(Int?.none)
@@ -1594,7 +1540,7 @@ private struct MediaDetailView: View {
     private var defaultProfileLabel: String { presentation?.defaultLabel ?? "" }
 
     private var hero: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 16) {
             if let backdrop = details?.backdropPath {
                 MediaArtwork(path: backdrop, aspectRatio: 16.0 / 9, size: "w780")
                 titleBlock
@@ -1609,7 +1555,7 @@ private struct MediaDetailView: View {
                         MediaPoster(path: poster, width: 96, height: 144)
                         titleBlock
                     }
-                    VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 16) {
                         MediaPoster(path: poster, width: 96, height: 144)
                         titleBlock
                     }
@@ -1621,7 +1567,7 @@ private struct MediaDetailView: View {
     }
 
     private var titleBlock: some View {
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: 8) {
             Text(details?.title ?? result.title)
                 .font(.largeTitle.bold())
                 .foregroundStyle(palette.textPrimary)
@@ -1644,9 +1590,9 @@ private struct MediaDetailView: View {
         VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
             SectionHeader("Cast")
             ScrollView(.horizontal) {
-                LazyHStack(alignment: .top, spacing: 14) {
+                LazyHStack(alignment: .top, spacing: 12) {
                     ForEach(Array(cast.enumerated()), id: \.offset) { _, member in
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: 8) {
                             MediaArtwork(path: member.profilePath, aspectRatio: 1, size: "w185", placeholderSymbol: "person")
                                 .frame(width: 64, height: 64)
                             Text(member.name)
@@ -1663,11 +1609,12 @@ private struct MediaDetailView: View {
                     }
                 }
             }
+            .fullWidthStrip()
         }
     }
 
     private func seasonPicker(_ seasons: [SeerrSeason], title: String = "Seasons", allowsAll: Bool = true) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
             SectionHeader(title)
             if allowsAll {
                 Toggle("All seasons", isOn: $allSeasons)
@@ -1707,15 +1654,10 @@ private struct MediaDetailView: View {
                 isRequesting = false
             }
         } label: {
-            Group {
-                if isRequesting { ProgressView().frame(maxWidth: .infinity, minHeight: 50) }
-                else {
-                    Text(media.isDemo ? "Requests unavailable in demo" : label)
-                        .frame(maxWidth: .infinity, minHeight: 50)
-                }
-            }
+            if isRequesting { ProgressView() }
+            else { Text(media.isDemo ? "Requests unavailable in demo" : label) }
         }
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(.homelabProminent)
         .disabled(media.isDemo || isRequesting || (isRequestingMore
             ? selectedSeasons.isEmpty
             : (result.mediaType == .tv && !allSeasons && selectedSeasons.isEmpty)))
@@ -1740,8 +1682,8 @@ private struct MediaManagementSection: View {
 
         var label: String {
             switch self {
-            case .request: "Delete Request"
-            case .title: "Delete Title and Files"
+            case .request: "Delete request"
+            case .title: "Delete title and files"
             }
         }
 
@@ -1759,25 +1701,25 @@ private struct MediaManagementSection: View {
             SectionHeader("Manage title")
             if let current = presentation.current {
                 if presentation.edit {
-                    NavigationLink("Edit Request") {
+                    NavigationLink("Edit request") {
                         MediaEditView(result: result, requestID: current.id, media: media, onSave: reload)
                     }
                     .frame(minHeight: 44)
                 }
                 if presentation.deleteRequest {
-                    Button("Delete Request", role: .destructive) { operation = .request(current.id) }
+                    Button("Delete request", role: .destructive) { operation = .request(current.id) }
                         .tint(palette.negative)
                         .frame(minHeight: 44)
                 }
             }
             if let id = presentation.deleteTitle {
-                Button("Delete Title and Files", role: .destructive) { operation = .title(id) }
+                Button("Delete title and files", role: .destructive) { operation = .title(id) }
                     .tint(palette.negative)
                     .frame(minHeight: 44)
             }
             if let message {
                 Text(message).font(Typeface.caption).foregroundStyle(palette.negative)
-                Button("Reload Management") { Task { await reload() } }
+                Button("Reload management") { Task { await reload() } }
             }
             if busy { ProgressView().accessibilityLabel("Loading title management") }
         }
@@ -1812,6 +1754,7 @@ private struct MediaManagementSection: View {
 
 private struct MediaEditView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.palette) private var palette
     let result: SeerrSearchResult
     let requestID: Int
     let media: MediaStore
@@ -1833,7 +1776,7 @@ private struct MediaEditView: View {
 
     var body: some View {
         Form {
-            if let message { Text(message).foregroundStyle(.secondary) }
+            if let message { Text(message).foregroundStyle(palette.textSecondary) }
             if editor != nil {
                 if !profiles.isEmpty {
                     Picker("Quality profile", selection: $profileID) {
@@ -1865,7 +1808,9 @@ private struct MediaEditView: View {
             if busy { ProgressView() }
         }
         .disabled(busy)
-        .navigationTitle(editor?.is4k == true ? "Edit 4K Copy" : "Edit Title")
+        .scrollContentBackground(.hidden)
+        .screenBackground()
+        .navigationTitle(editor?.is4k == true ? "Edit 4K copy" : "Edit title")
         .navigationBarBackButtonHidden(busy)
         .interactiveDismissDisabled(busy)
         .task { await load() }

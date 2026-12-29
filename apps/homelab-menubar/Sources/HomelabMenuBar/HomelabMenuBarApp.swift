@@ -32,6 +32,7 @@ struct HomelabMenuBarApp: App {
             if let pullRequest, let state = session.appState {
                 PullRequestDescriptionView(pullRequest: pullRequest)
                     .environment(state)
+                    .homelabPalette()
                     .frame(minWidth: 420, minHeight: 400)
             } else {
                 ContentUnavailableView("Sign in to read pull requests", systemImage: "person.crop.circle")

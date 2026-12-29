@@ -37,19 +37,12 @@ struct HomeView: View {
                 }
                 if displaysEvents { eventRows }
             }
-            .padding(.horizontal, Metrics.gutter)
-            .padding(.bottom, 28)
+            .screenMargins()
         }
         .scrollBounceBehavior(.always, axes: .vertical)
         .scrollIndicators(.hidden)
-        .toolbar(.hidden, for: .navigationBar)
-        .screenBackground()
-        .safeAreaInset(edge: .top, spacing: 0) {
+        .pinnedHeader {
             ScreenHeader(title: "Home", profileAction: { isShowingProfile = true })
-                .padding(.horizontal, Metrics.gutter)
-                .padding(.top, 2)
-                .padding(.bottom, 8)
-                .background(palette.canvas)
         }
         .refreshable {
             state.invalidateHistory()
@@ -88,9 +81,9 @@ struct HomeView: View {
     }
 
     private func summaryGrid(stale: Bool, runs: ReadingFreshness) -> some View {
-        let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: textSize.isAccessibilitySize ? 1 : 2)
+        let columns = Array(repeating: GridItem(.flexible(), spacing: Metrics.cardSpacing), count: textSize.isAccessibilitySize ? 1 : 2)
         let fallback = runs == .unknown ? "Unavailable" : "Last known"
-        return LazyVGrid(columns: columns, spacing: 12) {
+        return LazyVGrid(columns: columns, spacing: Metrics.cardSpacing) {
             if session.displays("prometheus.summary") {
                 summaryTile(
                     "Hosts", value: "\(health.snapshot.reportingCount)/\(health.snapshot.hosts.count)",
@@ -123,8 +116,8 @@ struct HomeView: View {
 
     private func overview(_ status: LabOverview, freshness: ReadingFreshness) -> some View {
         Card {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: Metrics.rowSpacing) {
+                HStack(spacing: Metrics.rowSpacing) {
                     DashboardIcon(symbol: "waveform.path.ecg", tint: palette.color(for: status))
                     VStack(alignment: .leading, spacing: 4) {
                         Text(status == .unknown && health.isRefreshing ? "Loading homelab…" : status.title)
@@ -141,10 +134,10 @@ struct HomeView: View {
                 }
                 .frame(minHeight: 44)
                 if let failure = health.failure {
-                    RequestFailure(message: failure.displayMessage) { await health.refresh() }
+                    RequestFailure(message: failure.displayMessage, isInsideCard: true) { await health.refresh() }
                 }
                 if let error = state.snapshot.errorMessage, state.actionFailure == nil {
-                    RequestFailure(message: error) { await state.refresh() }
+                    RequestFailure(message: error, isInsideCard: true) { await state.refresh() }
                 }
                 if let error = state.actionFailure?.displayMessage {
                     HStack(alignment: .top, spacing: 8) {
@@ -191,8 +184,8 @@ struct HomeView: View {
     private func attentionCard(_ title: String, detail: String, button: String, tint: Color? = nil, action: @escaping () -> Void) -> some View {
         Card {
             HStack(alignment: .center, spacing: 12) {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(tint ?? palette.warning)
-                VStack(alignment: .leading, spacing: 3) {
+                DashboardIcon(symbol: "exclamationmark.triangle.fill", tint: tint ?? palette.warning)
+                VStack(alignment: .leading, spacing: 4) {
                     Text(title).font(Typeface.body).foregroundStyle(palette.textPrimary)
                     Text(detail)
                         .font(Typeface.caption)
@@ -200,7 +193,7 @@ struct HomeView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 4)
-                Button(button, action: action).font(Typeface.caption.weight(.semibold))
+                Button(button, action: action).buttonStyle(.homelabCompact)
             }
             .frame(minHeight: 44)
         }
@@ -239,7 +232,7 @@ struct HomeView: View {
             if events.lastRefreshedAt != nil {
                 EmptyState(title: "No activity yet", message: "Deployments and media requests appear here as they happen.")
             } else if !events.refreshFailed {
-                ProgressView("Loading recent activity…").frame(maxWidth: .infinity)
+                LoadingRow("Loading recent activity…")
             }
         } else if events.olderFailed {
             RequestFailure(message: "Could not load older activity.") { await events.loadOlder() }
@@ -303,10 +296,10 @@ struct WorkflowCard: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        Card(padding: 16) {
+        Card {
             VStack(alignment: .leading, spacing: 8) {
                 Link(destination: row.run?.url ?? state.repository.actionsURL) {
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    HStack(alignment: .firstTextBaseline, spacing: Metrics.rowSpacing) {
                         StatusDot(
                             colour: palette.color(for: row.status),
                             size: 8,
@@ -322,10 +315,7 @@ struct WorkflowCard: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        Image(systemName: "arrow.up.right")
-                            .font(Typeface.footnote.weight(.semibold))
-                            .foregroundStyle(palette.textTertiary)
-                            .accessibilityHidden(true)
+                        RowAccessory(destination: .external)
                     }
                     .frame(minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
@@ -359,7 +349,7 @@ struct WorkflowCard: View {
         if state.busyWorkflows.contains(row.workflow) {
             ProgressView()
                 .controlSize(.small)
-                .frame(width: 30, height: 30)
+                .frame(width: Metrics.touchTarget, height: Metrics.touchTarget)
                 .tint(palette.textSecondary)
         } else if state.canCancel(row.workflow) {
             IconButton(symbol: "stop.fill", label: "Cancel \(row.workflow.displayName) run", tint: palette.negative) {
@@ -370,16 +360,10 @@ struct WorkflowCard: View {
                 Task { await state.trigger(row.workflow) }
             } label: {
                 Label("Run", systemImage: "play.fill")
-                    .font(Typeface.footnote.weight(.semibold))
                     .labelStyle(.titleAndIcon)
-                    .foregroundStyle(palette.accent)
-                    .padding(.horizontal, 10)
-                    .frame(minHeight: 44)
-                    .background(Capsule().fill(palette.accentMuted))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.homelabCompact)
             .disabled(!state.canTrigger(row.workflow))
-            .opacity(state.canTrigger(row.workflow) ? 1 : 0.55)
             .accessibilityLabel("Run \(row.workflow.displayName). \(row.workflow.summary). Face ID required.")
         }
     }
@@ -421,14 +405,14 @@ private struct HomeEventRow: View {
                 }
             }
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .padding(.horizontal, Metrics.cardPadding)
+        .padding(.vertical, Metrics.rowPadding)
+        .frame(maxWidth: .infinity, minHeight: Metrics.touchTarget, alignment: .leading)
         .background(shape.fill(palette.surface))
         .overlay(alignment: .top) {
             if !isFirst {
-                Rectangle()
-                    .fill(palette.border)
-                    .frame(height: Metrics.hairline)
+                RowDivider(leading: textSize.isAccessibilitySize
+                    ? Metrics.cardPadding : Metrics.textInset(after: Metrics.iconBadge))
             }
         }
         .accessibilityElement(children: .combine)
@@ -460,9 +444,7 @@ struct ActivityTimeline: View {
                 // is not a thing Swift has, and the divider needs the position.
                 ForEach(entries.indices, id: \.self) { index in
                     if index > 0 {
-                        Rectangle()
-                            .fill(palette.border)
-                            .frame(height: Metrics.hairline)
+                        RowDivider(leading: Metrics.textInset(after: 8))
                     }
                     row(entries[index])
                 }
@@ -472,8 +454,8 @@ struct ActivityTimeline: View {
 
     private func row(_ entry: ActivityHistory.TimelineEntry) -> some View {
         Link(destination: entry.run.url) {
-            HStack(spacing: 10) {
-            StatusDot(colour: palette.color(for: entry.run.status), size: 6)
+            HStack(spacing: Metrics.rowSpacing) {
+            StatusDot(colour: palette.color(for: entry.run.status))
 
             Text(entry.workflow.displayName)
                 .font(Typeface.caption)
@@ -497,8 +479,8 @@ struct ActivityTimeline: View {
                     .foregroundStyle(palette.textTertiary)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
+        .padding(.horizontal, Metrics.cardPadding)
+        .padding(.vertical, Metrics.rowPadding)
         .frame(minHeight: 44)
         }
     }

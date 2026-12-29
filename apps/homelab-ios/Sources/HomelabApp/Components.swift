@@ -13,13 +13,15 @@ struct ScreenHeader: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 0) {
                 if let backTitle, let onBack {
                     Button(action: onBack) {
                         Label(backTitle, systemImage: "chevron.left")
                             .font(Typeface.footnote.weight(.medium))
                             .foregroundStyle(palette.textSecondary)
-                            .frame(minHeight: 28, alignment: .leading)
+                            .frame(minWidth: Metrics.touchTarget, minHeight: Metrics.touchTarget, alignment: .leading)
+                            // A full touch target without a taller header.
+                            .padding(.vertical, -6)
                     }
                     .buttonStyle(.plain)
                 }
@@ -43,8 +45,6 @@ struct ScreenHeader: View {
 }
 
 struct Card<Content: View>: View {
-    @Environment(\.palette) private var palette
-
     private let padding: CGFloat
     private let content: Content
 
@@ -57,10 +57,80 @@ struct Card<Content: View>: View {
         content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: Metrics.corner, style: .continuous)
-                    .fill(palette.surface)
-            )
+            .modifier(CardSurface(wash: nil))
+    }
+}
+
+/// The surface behind every card. Its colour separates it from the page, so it
+/// takes an outline only when Increase Contrast asks for one.
+private struct CardSurface: ViewModifier {
+    let wash: Color?
+
+    @Environment(\.palette) private var palette
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                shape.fill(palette.surface)
+                    .overlay { if let wash { shape.fill(wash.opacity(0.10)) } }
+                    .overlay {
+                        if contrast == .increased {
+                            shape.strokeBorder(palette.borderStrong, lineWidth: Metrics.hairline)
+                        }
+                    }
+            }
+    }
+
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: Metrics.corner, style: .continuous)
+    }
+}
+
+/// The line between two rows of a card. It starts where the row's text starts
+/// and ends at the card's padding.
+struct RowDivider: View {
+    @Environment(\.palette) private var palette
+
+    var leading = Metrics.cardPadding
+    var trailing = Metrics.cardPadding
+
+    var body: some View {
+        Rectangle()
+            .fill(palette.border)
+            .frame(height: Metrics.hairline)
+            .padding(.leading, leading)
+            .padding(.trailing, trailing)
+            .accessibilityHidden(true)
+    }
+}
+
+/// What a row does when tapped: a chevron stays in the app, an arrow leaves it.
+struct RowAccessory: View {
+    enum Destination: String {
+        case screen = "chevron.right"
+        case external = "arrow.up.right"
+    }
+
+    @Environment(\.palette) private var palette
+    var destination = Destination.screen
+
+    var body: some View {
+        Image(systemName: destination.rawValue)
+            .font(Typeface.footnote.weight(.semibold))
+            .foregroundStyle(palette.textTertiary)
+            .accessibilityHidden(true)
+    }
+}
+
+struct LoadingRow: View {
+    private let title: String
+
+    init(_ title: String) { self.title = title }
+
+    var body: some View {
+        ProgressView(title)
+            .frame(maxWidth: .infinity, minHeight: Metrics.touchTarget)
     }
 }
 
@@ -75,8 +145,8 @@ struct DashboardTile: View {
     var trend: [MetricPoint]? = nil
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(alignment: .center, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .center, spacing: 8) {
                 DashboardIcon(symbol: symbol, tint: tint)
                 Spacer(minLength: 0)
                 Text(value)
@@ -107,16 +177,9 @@ struct DashboardTile: View {
                 }
             }
         }
-        .padding(14)
+        .padding(Metrics.cardPadding)
         .frame(maxWidth: .infinity, minHeight: detail == nil ? 112 : 124, alignment: .topLeading)
-        .background {
-            RoundedRectangle(cornerRadius: Metrics.corner)
-                .fill(palette.surface)
-                .overlay {
-                    RoundedRectangle(cornerRadius: Metrics.corner)
-                        .fill(tint.opacity(0.10))
-                }
-        }
+        .modifier(CardSurface(wash: tint))
         .accessibilityElement(children: .combine)
     }
 }
@@ -129,7 +192,7 @@ struct DashboardIcon: View {
         Image(systemName: symbol)
             .font(.system(size: 15, weight: .semibold))
             .foregroundStyle(tint)
-            .frame(width: 32, height: 32)
+            .frame(width: Metrics.iconBadge, height: Metrics.iconBadge)
             .background(tint.opacity(0.14), in: Circle())
             .accessibilityHidden(true)
     }
@@ -139,27 +202,26 @@ struct DashboardLinkLabel: View {
     @Environment(\.palette) private var palette
 
     let title: String
-    let detail: String
+    var detail: String? = nil
     let symbol: String
 
     var body: some View {
-        Card(padding: 16) {
-            HStack(spacing: 12) {
+        Card {
+            HStack(spacing: Metrics.rowSpacing) {
                 DashboardIcon(symbol: symbol, tint: palette.accent)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title)
                         .font(Typeface.headline)
                         .foregroundStyle(palette.textPrimary)
-                    Text(detail)
-                        .font(Typeface.caption)
-                        .foregroundStyle(palette.textSecondary)
+                    if let detail {
+                        Text(detail)
+                            .font(Typeface.caption)
+                            .foregroundStyle(palette.textSecondary)
+                    }
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .font(Typeface.footnote.weight(.semibold))
-                    .foregroundStyle(palette.textTertiary)
-                    .accessibilityHidden(true)
+                RowAccessory()
             }
             .frame(minHeight: 44)
         }
@@ -186,7 +248,6 @@ struct SectionHeader<Trailing: View>: View {
             Spacer(minLength: 8)
             trailing
         }
-        .padding(.horizontal, 2)
     }
 }
 
@@ -207,6 +268,60 @@ struct ScreenBackground: ViewModifier {
 
 extension View {
     func screenBackground() -> some View { modifier(ScreenBackground()) }
+
+    /// Lines a scrolling page up with its title.
+    func screenMargins() -> some View {
+        padding(.horizontal, Metrics.gutter)
+            .padding(.bottom, Metrics.screenBottom)
+    }
+
+    /// Lets a horizontal strip scroll to the edges of the screen. Its first item
+    /// still starts at the margin. Use it on a strip inside `screenMargins()`.
+    func fullWidthStrip() -> some View {
+        scrollIndicators(.hidden)
+            .contentMargins(.horizontal, Metrics.gutter, for: .scrollContent)
+            .padding(.horizontal, -Metrics.gutter)
+    }
+
+    /// Keeps the title above a scrolling page, in place of the navigation bar.
+    func pinnedHeader<Header: View>(@ViewBuilder _ header: () -> Header) -> some View {
+        modifier(PinnedHeader(header: header()))
+    }
+
+    /// The edge that says "type here" or "choose here".
+    func controlField() -> some View { modifier(ControlField()) }
+}
+
+private struct PinnedHeader<Header: View>: ViewModifier {
+    let header: Header
+
+    @Environment(\.palette) private var palette
+
+    func body(content: Content) -> some View {
+        content
+            .toolbar(.hidden, for: .navigationBar)
+            .screenBackground()
+            .safeAreaInset(edge: .top, spacing: 0) {
+                header
+                    .padding(.horizontal, Metrics.gutter)
+                    .padding(.top, 2)
+                    .padding(.bottom, 8)
+                    .background(palette.canvas)
+            }
+    }
+}
+
+private struct ControlField: ViewModifier {
+    @Environment(\.palette) private var palette
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, minHeight: Metrics.controlHeight)
+            .background(palette.surface, in: Capsule())
+            .overlay(Capsule().strokeBorder(palette.borderStrong, lineWidth: Metrics.hairline))
+            .contentShape(Capsule())
+    }
 }
 
 // MARK: Indicators
@@ -256,101 +371,45 @@ struct Pill: View {
                 .font(Typeface.footnote)
         }
         .foregroundStyle(tint ?? palette.textSecondary)
-        .padding(.horizontal, 7)
-        .padding(.vertical, 3)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
         .background(
             Capsule().fill((tint ?? palette.textSecondary).opacity(0.12))
         )
     }
 }
 
-struct TrendBadge: View {
-    @Environment(\.palette) private var palette
-
-    let change: Double?
-    var risingIsBad: Bool = true
-    var threshold: Double = 0.1
-
-    var body: some View {
-        if let change, abs(change) >= threshold, abs(change) <= 2 {
-            let rising = change > 0
-            let bad = rising == risingIsBad
-            HStack(spacing: 2) {
-                Image(systemName: rising ? "arrow.up.right" : "arrow.down.right")
-                    .font(Typeface.footnote.weight(.bold))
-                Text("\(Int((abs(change) * 100).rounded()))%")
-                    .font(Typeface.footnote)
-            }
-            .foregroundStyle(bad ? palette.warning : palette.textTertiary)
-        }
-    }
-}
-
-// MARK: Tiles
-
-struct StatTile: View {
-    @Environment(\.palette) private var palette
-
-    let label: String
-    let value: String
-    var tint: Color?
-    var detail: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(value)
-                .font(Typeface.metric(20))
-                .foregroundStyle(tint ?? palette.textPrimary)
-            Text(label)
-                .font(Typeface.sectionLabel)
-                .foregroundStyle(palette.textTertiary)
-                .lineLimit(1)
-            if let detail {
-                Text(detail)
-                    .font(Typeface.footnote)
-                    .foregroundStyle(palette.textSecondary)
-                    .lineLimit(1)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-struct StatStrip<Content: View>: View {
-    @Environment(\.dynamicTypeSize) private var textSize
-    private let content: Content
-
-    init(@ViewBuilder content: () -> Content) {
-        self.content = content()
-    }
-
-    var body: some View {
-        let layout = textSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
-            : AnyLayout(HStackLayout(spacing: 12))
-        layout { content }
-            .padding(.vertical, 12)
-    }
-}
-
 // MARK: Controls
 
-struct SegmentedControl<Value: Hashable & Identifiable>: View {
+/// A short row of time ranges, one of which is always chosen.
+struct RangePicker<Value: Hashable & Identifiable>: View {
     @Environment(\.palette) private var palette
 
     let values: [Value]
-    let title: (Value) -> String
     let selection: Value
+    let label: (Value) -> String
+    let accessibilityLabel: (Value) -> String
     let onSelect: (Value) -> Void
 
     var body: some View {
-        Picker("Time range", selection: Binding(get: { selection }, set: onSelect)) {
+        HStack(spacing: 2) {
             ForEach(values) { value in
-                Text(title(value)).tag(value)
+                let isSelected = value == selection
+                Button { onSelect(value) } label: {
+                    Text(label(value))
+                        .font(Typeface.caption.weight(.semibold))
+                        .foregroundStyle(isSelected ? palette.accent : palette.textSecondary)
+                        .padding(.horizontal, 4)
+                        .frame(minWidth: Metrics.touchTarget, minHeight: Metrics.touchTarget)
+                        .background(isSelected ? palette.accentMuted : .clear, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(accessibilityLabel(value))
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
-        .pickerStyle(.segmented)
-        .frame(minHeight: 44)
+        .padding(4)
+        .background(palette.surface, in: Capsule())
     }
 }
 
@@ -368,15 +427,8 @@ struct IconButton: View {
             Image(systemName: symbol)
                 .font(.system(size: 12, weight: .bold))
                 .foregroundStyle(isEnabled ? (tint ?? palette.textPrimary) : palette.textTertiary)
-                .frame(width: 44, height: 44)
-                .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(palette.surfaceRaised)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(palette.border, lineWidth: Metrics.hairline)
-                )
+                .frame(width: Metrics.touchTarget, height: Metrics.touchTarget)
+                .background(palette.surfaceRaised, in: Circle())
         }
         .buttonStyle(.plain)
         .disabled(!isEnabled)
@@ -406,7 +458,7 @@ struct EmptyState: View {
                 .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 28)
+        .padding(.vertical, 32)
         .padding(.horizontal, 16)
     }
 }
@@ -425,8 +477,8 @@ struct OffTailnetNotice: View {
             Spacer(minLength: 0)
         }
         .foregroundStyle(palette.textSecondary)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
+        .padding(.horizontal, Metrics.cardPadding)
+        .padding(.vertical, Metrics.rowPadding)
         .background(
             RoundedRectangle(cornerRadius: Metrics.innerCorner, style: .continuous)
                 .fill(palette.surfaceRaised)
@@ -442,7 +494,7 @@ struct Reading: View {
     var tint: Color?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 1) {
+        VStack(alignment: .leading, spacing: 2) {
             Text(label)
                 .font(Typeface.footnote)
                 .tracking(0.5)
@@ -458,31 +510,31 @@ struct Reading: View {
 
 struct RequestFailure: View {
     let message: String
+    /// A failure shown inside a card, which already has a surface and padding.
+    var isInsideCard = false
     let retry: () async -> Void
 
     @Environment(\.palette) private var palette
 
     var body: some View {
-        Card {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "wifi.slash")
-                    .font(Typeface.body.weight(.semibold))
-                    .foregroundStyle(palette.warning)
-                    .frame(width: 24, height: 28)
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(message)
-                        .font(Typeface.caption.weight(.semibold))
-                        .foregroundStyle(palette.textPrimary)
-                    Text("Check your connection and try again.")
-                        .font(Typeface.footnote)
-                        .foregroundStyle(palette.textSecondary)
-                    Button("Retry") { Task { await retry() } }
-                        .font(Typeface.caption.weight(.semibold))
-                        .foregroundStyle(palette.accent)
-                        .frame(minHeight: 40, alignment: .leading)
-                }
-                Spacer(minLength: 0)
+        if isInsideCard { content } else { Card { content } }
+    }
+
+    private var content: some View {
+        HStack(alignment: .top, spacing: Metrics.rowSpacing) {
+            DashboardIcon(symbol: "wifi.slash", tint: palette.warning)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(message)
+                    .font(Typeface.caption.weight(.semibold))
+                    .foregroundStyle(palette.textPrimary)
+                Text("Check your connection and try again.")
+                    .font(Typeface.footnote)
+                    .foregroundStyle(palette.textSecondary)
+                Button("Retry") { Task { await retry() } }
+                    .buttonStyle(.homelabCompact)
+                    .padding(.top, 8)
             }
+            Spacer(minLength: 0)
         }
     }
 }

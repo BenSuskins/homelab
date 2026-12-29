@@ -27,19 +27,12 @@ struct ProfileView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
                     account
-                    if session.isDemo || session.backend?.manifest.github != nil { repository }
-                    if let backend = session.backend {
-                        Text(backend.origin.absoluteString).font(Typeface.caption)
-                    }
-                    if let backend = session.backend, backend.manifest.isAdmin, backend.manifest.github != nil {
-                        NavigationLink("GitHub Actions recovery") { RecoveryView(backend: backend) }
-                    }
+                    if session.backend != nil || session.isDemo { connection }
                     appSettings
                     signOut
                 }
-                .padding(.horizontal, Metrics.gutter)
+                .screenMargins()
                 .padding(.top, 8)
-                .padding(.bottom, 28)
             }
             .scrollIndicators(.hidden)
             .screenBackground()
@@ -58,11 +51,11 @@ struct ProfileView: View {
     // MARK: Sections
 
     private var account: some View {
-        Card(padding: 16) {
-            HStack(spacing: 14) {
+        Card {
+            HStack(spacing: Metrics.rowSpacing) {
                 avatar
 
-                VStack(alignment: .leading, spacing: 5) {
+                VStack(alignment: .leading, spacing: 4) {
                     Text(session.isDemo ? "Demo mode" : (session.viewer?.displayName ?? "Signed in"))
                         .font(.title2.weight(.bold))
                         .foregroundStyle(palette.textPrimary)
@@ -102,37 +95,53 @@ struct ProfileView: View {
                     .foregroundStyle(palette.textSecondary)
             }
         }
-        .frame(width: 58, height: 58)
+        .frame(width: 56, height: 56)
         .accessibilityHidden(true)
     }
 
-    private var repository: some View {
+    private var showsRepository: Bool {
+        session.isDemo || session.backend?.manifest.github != nil
+    }
+
+    private var connection: some View {
         VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
-            SectionHeader("Repository")
-            Card(padding: 16) {
-                VStack(spacing: 12) {
-                    DetailRow(
-                        label: "Name",
-                        value: state?.repository.slug ?? RepositoryReference.homelab.slug
-                    )
-                    Divider().overlay(palette.border)
-                    DetailRow(
-                        label: "Branch",
-                        value: state?.repository.defaultBranch ?? "main"
-                    )
-                    Divider().overlay(palette.border)
-                    DetailRow(
-                        label: "Last refresh",
-                        value: state?.snapshot.lastRefreshedAt.map { RelativeTime.ago($0) } ?? "—"
+            SectionHeader("Connection")
+            Card {
+                VStack(spacing: Metrics.rowPadding) {
+                    if let backend = session.backend {
+                        DetailRow(label: "Server", value: backend.origin.absoluteString)
+                        if showsRepository { RowDivider(leading: 0, trailing: 0) }
+                    }
+                    if showsRepository { repositoryRows }
+                }
+            }
+            if let backend = session.backend, backend.manifest.isAdmin, backend.manifest.github != nil {
+                NavigationLink { RecoveryView(backend: backend) } label: {
+                    DashboardLinkLabel(
+                        title: "GitHub Actions recovery",
+                        detail: "Run a workflow when the server is down",
+                        symbol: "arrow.triangle.2.circlepath"
                     )
                 }
+                .buttonStyle(.plain)
             }
         }
     }
 
+    @ViewBuilder private var repositoryRows: some View {
+        DetailRow(label: "Repository", value: state?.repository.slug ?? RepositoryReference.homelab.slug)
+        RowDivider(leading: 0, trailing: 0)
+        DetailRow(label: "Branch", value: state?.repository.defaultBranch ?? "main")
+        RowDivider(leading: 0, trailing: 0)
+        DetailRow(
+            label: "Last refresh",
+            value: state?.snapshot.lastRefreshedAt.map { RelativeTime.ago($0) } ?? "—"
+        )
+    }
+
     private var appearance: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: Metrics.rowSpacing) {
+            HStack(spacing: Metrics.rowSpacing) {
                 DashboardIcon(symbol: "circle.lefthalf.filled", tint: palette.accent)
                 Text("Appearance")
                     .font(Typeface.headline)
@@ -155,23 +164,23 @@ struct ProfileView: View {
     private var appSettings: some View {
         VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
             SectionHeader("App settings")
-            Card(padding: 16) {
-                VStack(alignment: .leading, spacing: 14) {
+            Card {
+                VStack(alignment: .leading, spacing: Metrics.rowPadding) {
                     appearance
-                    Divider().overlay(palette.border)
+                    RowDivider(leading: 0, trailing: 0)
                     Note(
                         symbol: "faceid",
                         title: "Writes are behind Face ID",
                         detail: "Run and Merge can deploy. Cancel stops a workflow. Reads are not gated."
                     )
-                    Divider().overlay(palette.border).padding(.leading, 42)
+                    RowDivider(leading: Metrics.iconBadge + Metrics.rowSpacing, trailing: 0)
                     Note(
                         symbol: "network",
                         title: "Health and logs need the tailnet",
                         detail: "Prometheus and Loki are reachable over Tailscale only. "
                             + "Runs and pull requests work from anywhere."
                     )
-                    Divider().overlay(palette.border).padding(.leading, 42)
+                    RowDivider(leading: Metrics.iconBadge + Metrics.rowSpacing, trailing: 0)
                     Note(
                         symbol: "clock.arrow.circlepath",
                         title: "Widgets refresh when iOS allows",
@@ -193,6 +202,7 @@ struct ProfileView: View {
                 Button("Retry removing Plex credential") {
                     Task { await media.retryPlexTokenRemoval() }
                 }
+                .buttonStyle(.homelabCompact)
             }
             if media.isSignedIn && !session.isDemo {
                 Button(role: .destructive) {
@@ -239,7 +249,7 @@ struct ProfileView: View {
     }
 
     private func signOutLabel(_ title: String, busy: Bool = false) -> some View {
-        Card(padding: 16) {
+        Card {
             HStack(spacing: 12) {
                 DashboardIcon(symbol: "rectangle.portrait.and.arrow.right", tint: palette.negative)
                 Text(title)
@@ -285,7 +295,7 @@ private struct Note: View {
     let detail: String
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .top, spacing: Metrics.rowSpacing) {
             DashboardIcon(symbol: symbol, tint: palette.accent)
 
             VStack(alignment: .leading, spacing: 4) {
