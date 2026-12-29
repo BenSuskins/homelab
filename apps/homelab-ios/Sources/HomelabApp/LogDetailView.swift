@@ -109,7 +109,7 @@ struct LogDetailView: View {
                                 .font(Typeface.headline)
                                 .foregroundStyle(palette.textPrimary)
                             Image(systemName: "line.3.horizontal.decrease.circle")
-                                .font(.system(size: 11))
+                                .font(Typeface.footnote)
                                 .foregroundStyle(palette.accent)
                             Spacer(minLength: 0)
                         }

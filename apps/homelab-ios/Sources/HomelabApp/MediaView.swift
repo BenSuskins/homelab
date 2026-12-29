@@ -1005,7 +1005,7 @@ private struct MediaCoverBadgeView: View {
         Color.clear
             .overlay(alignment: .topTrailing) {
                 Image(systemName: badge.symbol)
-                    .font(.caption.bold())
+                    .font(Typeface.badgeSymbol)
                     .foregroundStyle(palette.canvas)
                     .frame(width: 32, height: 32)
                     .background(badge.tint(palette), in: Circle())
@@ -1013,7 +1013,7 @@ private struct MediaCoverBadgeView: View {
             }
             .overlay(alignment: .bottomLeading) {
                 Text(badge.label)
-                    .font(.caption2.bold())
+                    .font(Typeface.badge)
                     .foregroundStyle(palette.canvas)
                     .lineLimit(1)
                     .padding(.horizontal, 8)
@@ -1569,7 +1569,7 @@ private struct MediaDetailView: View {
     private var titleBlock: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(details?.title ?? result.title)
-                .font(.largeTitle.bold())
+                .font(Typeface.screenTitle)
                 .foregroundStyle(palette.textPrimary)
                 .accessibilityAddTraits(.isHeader)
             Text(summaryLine)

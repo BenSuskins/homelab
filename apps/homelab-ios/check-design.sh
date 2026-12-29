@@ -25,6 +25,8 @@ check 'Use RowDivider, so the line starts where the text starts.' \
   'Divider\(\)\.|Rectangle\(\)\.fill\(palette\.border' 'PullRequestDescriptionView\.swift'
 check 'Use .homelabProminent. White text on the dark accent is hard to read.' \
   'borderedProminent|foregroundStyle\(\.white\)' 'PullRequestDescriptionView\.swift'
+check 'Use a Typeface or WidgetTypeface style, so text follows the text size setting.' \
+  '\.font\(\.system\(' 'Sources/HomelabApp/(Components|HomeView|ProfileView)\.swift'
 check 'Use a palette colour, so light and dark stay in step.' \
   'foregroundStyle\(\.(secondary|primary|red|green)\)|Color\.accentColor' 'Sources/HomelabWidget/'
 

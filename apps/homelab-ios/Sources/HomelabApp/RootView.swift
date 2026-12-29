@@ -162,7 +162,7 @@ private struct SignedInView: View {
         // Demo mode and previously cached manifests predate server navigation.
         let defaults: [BackendManifest.Layout.Tab] = [
             .init(id: "home", title: "Home", symbol: "square.grid.2x2"),
-            .init(id: "deployments", title: "Deployments", symbol: "arrow.triangle.2.circlepath"),
+            .init(id: "deployments", title: "Deployments", symbol: "shippingbox"),
             .init(id: "health", title: "Health", symbol: "waveform.path.ecg"),
             .init(id: "media", title: "Media", symbol: "play.rectangle.on.rectangle")
         ]

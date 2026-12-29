@@ -2,17 +2,27 @@ import SwiftUI
 
 /// Semantic styles preserve the system text size on every surface.
 public enum Typeface {
+    public static let screenTitle = Font.largeTitle.weight(.bold)
     public static let title = Font.title2.weight(.semibold)
     public static let headline = Font.headline
-    public static func metric(_ size: CGFloat = 24) -> Font {
-        (size >= 24 ? Font.title2 : Font.title3).weight(.semibold).monospacedDigit()
-    }
+    public static let metric = Font.title2.weight(.bold).monospacedDigit()
     public static let body = Font.body
     public static let caption = Font.subheadline
     public static let footnote = Font.footnote
+    /// A label laid over artwork.
+    public static let badge = Font.caption2.bold()
+    public static let badgeSymbol = Font.caption.bold()
     public static let sectionLabel = Font.title3.weight(.semibold)
     public static let mono = Font.callout.monospaced()
     public static let monoSmall = Font.footnote.monospaced()
+}
+
+/// The four sizes a widget uses. The smallest is 11 points at the default size.
+public enum WidgetTypeface {
+    public static let metric = Font.title.weight(.semibold).monospacedDigit()
+    public static let title = Font.headline
+    public static let body = Font.footnote
+    public static let detail = Font.caption2
 }
 
 /// The spacing steps are 2, 4, 8, 12, 16, 20, 24 and 32. Use a name below where

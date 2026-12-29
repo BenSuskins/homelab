@@ -27,7 +27,7 @@ struct ScreenHeader: View {
                 }
 
                 Text(title)
-                    .font(.largeTitle.weight(.bold))
+                    .font(Typeface.screenTitle)
                     .foregroundStyle(palette.textPrimary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
@@ -150,7 +150,7 @@ struct DashboardTile: View {
                 DashboardIcon(symbol: symbol, tint: tint)
                 Spacer(minLength: 0)
                 Text(value)
-                    .font(.title2.weight(.bold).monospacedDigit())
+                    .font(Typeface.metric)
                     .foregroundStyle(palette.textPrimary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.65)
@@ -425,7 +425,7 @@ struct IconButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 12, weight: .bold))
+                .font(Typeface.footnote.weight(.bold))
                 .foregroundStyle(isEnabled ? (tint ?? palette.textPrimary) : palette.textTertiary)
                 .frame(width: Metrics.touchTarget, height: Metrics.touchTarget)
                 .background(palette.surfaceRaised, in: Circle())
@@ -447,10 +447,10 @@ struct EmptyState: View {
     var body: some View {
         VStack(spacing: 8) {
             Image(systemName: symbol)
-                .font(.system(size: 22, weight: .light))
+                .font(.title2.weight(.light))
                 .foregroundStyle(tint ?? palette.textTertiary)
             Text(title)
-                .font(Typeface.body)
+                .font(Typeface.headline)
                 .foregroundStyle(palette.textPrimary)
             Text(message)
                 .font(Typeface.caption)
@@ -522,12 +522,12 @@ struct RequestFailure: View {
 
     private var content: some View {
         HStack(alignment: .top, spacing: Metrics.rowSpacing) {
-            DashboardIcon(symbol: "wifi.slash", tint: palette.warning)
+            DashboardIcon(symbol: "exclamationmark.triangle.fill", tint: palette.warning)
             VStack(alignment: .leading, spacing: 4) {
                 Text(message)
                     .font(Typeface.caption.weight(.semibold))
                     .foregroundStyle(palette.textPrimary)
-                Text("Check your connection and try again.")
+                Text("Try again, or check your connection.")
                     .font(Typeface.footnote)
                     .foregroundStyle(palette.textSecondary)
                 Button("Retry") { Task { await retry() } }

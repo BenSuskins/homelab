@@ -23,7 +23,7 @@ struct SignInView: View {
             VStack(spacing: Metrics.sectionSpacing) {
                 VStack(spacing: 12) {
                     Image(systemName: "square.stack.3d.up")
-                        .font(.system(size: 34, weight: .light))
+                        .font(.largeTitle.weight(.light))
                         .foregroundStyle(palette.accent)
 
                     Text("Homelab")
@@ -41,7 +41,7 @@ struct SignInView: View {
                     if let message = failure ?? message {
                         HStack(spacing: 8) {
                             Image(systemName: "exclamationmark.triangle.fill")
-                                .font(.system(size: 10))
+                                .font(Typeface.caption)
                             Text(message)
                                 .font(Typeface.caption)
                                 .multilineTextAlignment(.leading)

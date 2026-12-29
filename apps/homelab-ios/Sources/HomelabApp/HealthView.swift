@@ -144,7 +144,7 @@ struct HealthView: View {
             title: "Hosts reporting",
             value: "\(monitor.snapshot.reportingCount)/\(monitor.snapshot.hosts.count)",
             symbol: "server.rack",
-            tint: monitor.snapshot.strainedHosts.isEmpty ? palette.inProgress : palette.warning
+            tint: monitor.snapshot.strainedHosts.isEmpty ? palette.accent : palette.warning
         )
     }
 
@@ -371,7 +371,7 @@ private struct ResourceMetricTile: View {
 
     var body: some View {
         let severity = value.map(kind.severity(for:)) ?? .nominal
-        let tint = severity == .nominal ? metricTint : palette.color(for: severity)
+        let tint = severity == .nominal ? palette.accent : palette.color(for: severity)
         return DashboardTile(
             title: kind.title,
             value: value.map(kind.format) ?? "—",
@@ -386,14 +386,7 @@ private struct ResourceMetricTile: View {
         case .cpu: "cpu"
         case .memory: "memorychip"
         case .disk: "internaldrive"
-        case .load: "waveform.path.ecg"
-        }
-    }
-
-    private var metricTint: Color {
-        switch kind {
-        case .cpu, .disk: palette.accent
-        case .memory, .load: palette.inProgress
+        case .load: "gauge.with.dots.needle.50percent"
         }
     }
 }

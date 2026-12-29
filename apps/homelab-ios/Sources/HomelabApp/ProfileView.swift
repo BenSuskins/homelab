@@ -57,7 +57,7 @@ struct ProfileView: View {
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text(session.isDemo ? "Demo mode" : (session.viewer?.displayName ?? "Signed in"))
-                        .font(.title2.weight(.bold))
+                        .font(Typeface.title)
                         .foregroundStyle(palette.textPrimary)
                     Text(session.isDemo ? "Sample data" : (session.viewer.map { "@\($0.login)" } ?? "Authelia"))
                         .font(Typeface.caption)
@@ -120,7 +120,7 @@ struct ProfileView: View {
                     DashboardLinkLabel(
                         title: "GitHub Actions recovery",
                         detail: "Run a workflow when the server is down",
-                        symbol: "arrow.triangle.2.circlepath"
+                        symbol: "shippingbox"
                     )
                 }
                 .buttonStyle(.plain)

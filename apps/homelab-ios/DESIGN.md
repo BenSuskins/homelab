@@ -62,6 +62,8 @@ Use the canvas, surface, and raised surface in that order. Use the text ramp for
 
 Use the accent for actions and selection. Use on-accent for text on a solid accent fill, because white is hard to read on the pale dark-mode accent. Use the status color with a symbol or a word. Show successes and healthy readings in green, failures in pink, warnings in amber, and queued or running work in violet. Use neutral text with an explicit label for unknown or missing readings.
 
+Tint dashboard tiles with the accent while all is well, and with a status color only when something needs attention.
+
 ## Themes
 
 Respect the profile’s System, Light, and Dark setting. Resolve the palette once at the root and read it from the environment. Use the corresponding live colors inside presented sheets.
@@ -86,7 +88,11 @@ Respect the profile’s System, Light, and Dark setting. Resolve the palette onc
 
 ## Typography
 
-Use the system large title in bold for screen headings. Use the shared semibold section label and the headline style for row titles. Use subheadline for supporting text and footnote for compact metadata and pills. Keep metrics in tabular digits. Use the shared monospaced style for raw logs and code.
+Use the styles in `Typeface`, not ad hoc sizes. Use `screenTitle` for screen headings, `sectionLabel` above a group, and `headline` for the title of every row, card and empty state. Use subheadline for supporting text and footnote for compact metadata and pills. Keep metrics in tabular digits. Use the shared monospaced style for raw logs and code.
+
+In widgets, use the four sizes in `WidgetTypeface`: metric, title, body and detail. The smallest is 11 points. Widgets follow the text size setting up to xxLarge, because they cannot scroll.
+
+Fix a size only for a symbol or initials inside a circle that does not grow.
 
 Preserve Dynamic Type. Wrap supporting labels and stack metric tiles at accessibility text sizes.
 
@@ -124,6 +130,26 @@ Use shape to say what a thing is.
 - Give fields and menus the strong border with `controlField()`, so people can see where to type and choose.
 - Do not outline cards. Their colour separates them from the page. `Card` and dashboard tiles add an outline when Increase Contrast is on.
 
+## Icons
+
+Give each meaning one icon, and do not reuse it for something else.
+
+| Meaning | SF Symbol |
+| --- | --- |
+| Deployments | `shippingbox` |
+| Health, and the overall status | `waveform.path.ecg` |
+| Media | `play.rectangle.on.rectangle` |
+| Media requests | `list.bullet` |
+| Hosts | `server.rack` |
+| Services | `square.stack.3d.up` |
+| Load | `gauge.with.dots.needle.50percent` |
+| Log stream | `doc.text` |
+| Search logs | `doc.text.magnifyingglass` |
+| Pull requests | `arrow.trianglehead.pull` |
+| A failure, or something that needs attention | `exclamationmark.triangle.fill` |
+
+The server names the tab icons, in [`layout.go`](../homelab-server/internal/gateway/layout.go). Change them there and in `RootView` together.
+
 ## Components
 
 - **Buttons.** Use `.homelabProminent` for the main action in a group and `.homelabCompact` for an action beside the thing it changes. Both dim when they cannot run and react to a press. Keep targets at least 44 points.
@@ -138,4 +164,4 @@ Use shape to say what a thing is.
 
 ## Checks
 
-`check-design.sh` runs in CI and fails when a size, corner, divider or colour bypasses these rules. Change the rule here before you change the script.
+`check-design.sh` runs in CI and fails when a size, text style, corner, divider or colour bypasses these rules. Change the rule here before you change the script.

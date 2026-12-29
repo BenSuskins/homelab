@@ -122,7 +122,7 @@ struct LogsView: View {
 
     private var streamLabel: some View {
         HStack(spacing: 12) {
-            DashboardIcon(symbol: "waveform", tint: monitor.isTailing ? palette.positive : palette.textSecondary)
+            DashboardIcon(symbol: "doc.text", tint: monitor.isTailing ? palette.positive : palette.textSecondary)
             VStack(alignment: .leading, spacing: 4) {
                 Text(monitor.isTailing ? "Live log stream" : "Log stream paused")
                     .font(Typeface.headline)
@@ -335,7 +335,7 @@ private struct LogRow: View {
                     }
                 }
                 Text(record.message)
-                    .font(.system(.subheadline, design: record.isStructured ? .default : .monospaced))
+                    .font(record.isStructured ? Typeface.caption : Typeface.caption.monospaced())
                     .foregroundStyle(palette.textPrimary)
                     .lineLimit(3)
                     .multilineTextAlignment(.leading)
@@ -384,7 +384,7 @@ private struct LevelChip: View {
                 Text(title)
                     .font(Typeface.footnote)
                 Text("\(count)")
-                    .font(.system(size: 10, weight: .medium).monospacedDigit())
+                    .font(Typeface.footnote.monospacedDigit())
                     .foregroundStyle(isSelected ? tint.opacity(0.8) : palette.textTertiary)
             }
             .foregroundStyle(isSelected ? tint : palette.textSecondary)
@@ -437,7 +437,7 @@ private struct FilterMenu: View {
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 8, weight: .bold))
+                    .font(Typeface.footnote.weight(.semibold))
                     .foregroundStyle(palette.textTertiary)
             }
             .controlField()

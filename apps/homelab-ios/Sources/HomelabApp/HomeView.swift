@@ -88,23 +88,31 @@ struct HomeView: View {
                 summaryTile(
                     "Hosts", value: "\(health.snapshot.reportingCount)/\(health.snapshot.hosts.count)",
                     detail: stale ? "Last known" : health.snapshot.hostDetail,
-                    symbol: "server.rack", tint: palette.accent
+                    symbol: "server.rack", tint: hostsTint
                 ) { navigation.openHealth() }
                 summaryTile(
                     "Services", value: health.snapshot.serviceCountLabel,
                     detail: serviceDetail(stale: stale),
-                    symbol: "square.stack.3d.up", tint: palette.inProgress
+                    symbol: "square.stack.3d.up",
+                    tint: health.snapshot.downCount > 0 ? palette.negative : palette.accent
                 ) { navigation.openHealth() }
             }
             if session.displays("github.activity") {
                 summaryTile(
                     "Pull requests", value: runs == .unknown ? "—" : "\(state.snapshot.pullRequests.count)",
                     detail: runs == .current ? "\(state.mergeablePullRequests.count) ready" : fallback,
-                    symbol: "arrow.trianglehead.pull", tint: .pink
+                    symbol: "arrow.trianglehead.pull", tint: palette.accent
                 ) { navigation.openDeployments() }
             }
             if showsMediaTile { mediaTile }
         }
+    }
+
+    private var hostsTint: Color {
+        let snapshot = health.snapshot
+        if snapshot.strainedHosts.contains(where: { $0.severity == .critical }) { return palette.negative }
+        let needsAttention = !snapshot.strainedHosts.isEmpty || snapshot.reportingCount < snapshot.hosts.count
+        return needsAttention ? palette.warning : palette.accent
     }
 
     private func serviceDetail(stale: Bool) -> String {
@@ -186,7 +194,7 @@ struct HomeView: View {
             HStack(alignment: .center, spacing: 12) {
                 DashboardIcon(symbol: "exclamationmark.triangle.fill", tint: tint ?? palette.warning)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(title).font(Typeface.body).foregroundStyle(palette.textPrimary)
+                    Text(title).font(Typeface.headline).foregroundStyle(palette.textPrimary)
                     Text(detail)
                         .font(Typeface.caption)
                         .foregroundStyle(palette.textSecondary)
@@ -265,7 +273,7 @@ struct HomeView: View {
     private var mediaTile: some View {
         summaryTile(
             "Media requests", value: media.requestCount ?? "—",
-            detail: mediaDetail, symbol: "play.rectangle.on.rectangle", tint: .orange
+            detail: mediaDetail, symbol: "list.bullet", tint: palette.accent
         ) {
             if media.isSignedIn { navigation.openMediaRequests() }
             else { navigation.selectedTab = .media }
@@ -386,7 +394,7 @@ private struct HomeEventRow: View {
             DashboardIcon(symbol: event.symbol, tint: event.status.tint(palette))
             VStack(alignment: .leading, spacing: 4) {
                 Text(event.title)
-                    .font(Typeface.body)
+                    .font(Typeface.headline)
                     .foregroundStyle(palette.textPrimary)
                 if let detail = event.detail {
                     Text(detail)
@@ -454,35 +462,34 @@ struct ActivityTimeline: View {
 
     private func row(_ entry: ActivityHistory.TimelineEntry) -> some View {
         Link(destination: entry.run.url) {
-            HStack(spacing: Metrics.rowSpacing) {
-            StatusDot(colour: palette.color(for: entry.run.status))
-
-            Text(entry.workflow.displayName)
-                .font(Typeface.caption)
-                .foregroundStyle(palette.textPrimary)
-
-            Text(RunStatusPresentation(entry.run.status).label)
-                .font(Typeface.footnote)
-                .foregroundStyle(palette.textSecondary)
-
-            Spacer(minLength: 8)
-
-            if session.options("github.activity")?.show_duration != false, let duration = entry.run.duration(now: Date()), !entry.run.status.isOpen {
-                Text(RelativeTime.duration(duration))
-                    .font(Typeface.footnote.monospacedDigit())
-                    .foregroundStyle(palette.textTertiary)
+            HStack(alignment: .firstTextBaseline, spacing: Metrics.rowSpacing) {
+                StatusDot(colour: palette.color(for: entry.run.status))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(entry.workflow.displayName)
+                        .font(Typeface.headline)
+                        .foregroundStyle(palette.textPrimary)
+                    Text(outcome(of: entry.run))
+                        .font(Typeface.footnote.monospacedDigit())
+                        .foregroundStyle(palette.textSecondary)
+                }
+                Spacer(minLength: 8)
+                if let started = entry.run.startedAt {
+                    Text(RelativeTime.ago(started))
+                        .font(Typeface.footnote.monospacedDigit())
+                        .foregroundStyle(palette.textSecondary)
+                }
             }
+            .padding(.horizontal, Metrics.cardPadding)
+            .padding(.vertical, Metrics.rowPadding)
+            .frame(minHeight: Metrics.touchTarget)
+        }
+    }
 
-            if let started = entry.run.startedAt {
-                Text(RelativeTime.ago(started))
-                    .font(Typeface.footnote.monospacedDigit())
-                    .foregroundStyle(palette.textTertiary)
-            }
-        }
-        .padding(.horizontal, Metrics.cardPadding)
-        .padding(.vertical, Metrics.rowPadding)
-        .frame(minHeight: 44)
-        }
+    private func outcome(of run: WorkflowRunSummary) -> String {
+        let label = RunStatusPresentation(run.status).label
+        guard session.options("github.activity")?.show_duration != false, !run.status.isOpen,
+              let duration = run.duration(now: Date()) else { return label }
+        return "\(label) · \(RelativeTime.duration(duration))"
     }
 }
 
