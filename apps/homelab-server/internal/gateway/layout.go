@@ -95,7 +95,7 @@ func navigation(tabs map[string][]Placement) []Tab {
 	custom := maps.Clone(tabs)
 	delete(custom, "home")
 	for _, tab := range []Tab{
-		{"deployments", "Deployments", "arrow.triangle.2.circlepath"},
+		{"deployments", "Deployments", "shippingbox"},
 		{"health", "Health", "waveform.path.ecg"},
 		{"media", "Media", "play.rectangle.on.rectangle"},
 	} {

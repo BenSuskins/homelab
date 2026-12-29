@@ -32,6 +32,9 @@ public struct Palette: Sendable, Equatable {
     /// own three colours and must never borrow this one.
     public let accent: Color
     public let accentMuted: Color
+    /// Text and symbols on a solid accent fill. The dark accent is pale, so
+    /// white on it is close to unreadable.
+    public let onAccent: Color
 
     public let positive: Color
     public let warning: Color
@@ -50,6 +53,7 @@ public struct Palette: Sendable, Equatable {
         textTertiary: Color,
         accent: Color,
         accentMuted: Color,
+        onAccent: Color,
         positive: Color,
         warning: Color,
         negative: Color,
@@ -65,6 +69,7 @@ public struct Palette: Sendable, Equatable {
         self.textTertiary = textTertiary
         self.accent = accent
         self.accentMuted = accentMuted
+        self.onAccent = onAccent
         self.positive = positive
         self.warning = warning
         self.negative = negative
@@ -82,6 +87,7 @@ public struct Palette: Sendable, Equatable {
         textTertiary: Color(hex: 0xA0A0AF),
         accent: Color(hex: 0x78B9FF),
         accentMuted: Color(hex: 0x20344F),
+        onAccent: Color(hex: 0x101014),
         positive: Color(hex: 0x78D99A),
         warning: Color(hex: 0xFFC17B),
         negative: Color(hex: 0xFF9BA4),
@@ -99,6 +105,7 @@ public struct Palette: Sendable, Equatable {
         textTertiary: Color(hex: 0x626270),
         accent: Color(hex: 0x005DBF),
         accentMuted: Color(hex: 0xE4EFFF),
+        onAccent: Color(hex: 0xFFFFFF),
         positive: Color(hex: 0x21663D),
         warning: Color(hex: 0x854900),
         negative: Color(hex: 0xA12F45),
@@ -194,9 +201,19 @@ extension EnvironmentValues {
 }
 
 extension View {
+    /// Applies the palette matching the surrounding appearance, for a window that
+    /// has no view of its own to read the colour scheme.
+    public func homelabPalette() -> some View { modifier(SystemPalette()) }
+
     /// Applies the palette matching a colour scheme. One call at the root of
     /// each surface is the whole wiring.
     public func homelabPalette(_ scheme: ColorScheme) -> some View {
         environment(\.palette, .forScheme(scheme))
     }
+}
+
+private struct SystemPalette: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View { content.homelabPalette(scheme) }
 }

@@ -5,6 +5,7 @@ struct DownloadsView: View {
     @Environment(MediaStore.self) private var media
     @Environment(\.palette) private var palette
     @Environment(\.scenePhase) private var phase
+    @Environment(\.dismiss) private var dismiss
     @State private var client: HomelabDownloads?
     @State private var items: [Torrent] = []
     @State private var busy = false
@@ -37,24 +38,22 @@ struct DownloadsView: View {
                     Text(message).font(Typeface.caption).foregroundStyle(palette.warning)
                 }
                 if client != nil {
-                    HStack {
-                        Text("qBittorrent").font(Typeface.headline)
-                        Spacer()
-
-                    }
+                    SectionHeader("qBittorrent")
                     controls
-                    if items.isEmpty && !busy && message == nil { Text("No downloads") }
+                    if items.isEmpty && !busy && message == nil { EmptyState(title: "No downloads", message: "Titles appear here while they download.", symbol: "arrow.down.circle") }
                     ForEach(items) { item in row(item) }
                 } else if restored {
-                    Text("Downloads are unavailable on this server.")
+                    EmptyState(title: "Downloads unavailable", message: "This server does not offer qBittorrent.")
                 }
                 if busy { ProgressView() }
             }
             .disabled(busy)
-            .padding(Metrics.gutter)
+            .screenMargins()
         }
-        .navigationTitle("Downloads")
-        .screenBackground()
+        .scrollIndicators(.hidden)
+        .pinnedHeader {
+            ScreenHeader(title: "Downloads", backTitle: "Media", onBack: { dismiss() })
+        }
         .confirmationDialog("Remove download?", isPresented: presented($removal), presenting: removal) { item in
             Button("Remove and keep files", role: .destructive) { perform(.remove, item) }
             Button("Remove and delete files…", role: .destructive) { deletion = item }
@@ -114,7 +113,7 @@ struct DownloadsView: View {
                          ? "Pause every torrent on this server, including uploads and seeds."
                          : "Resume every torrent on this server, including manually paused torrents.")
                 }
-                Divider()
+                RowDivider(leading: 0, trailing: 0)
                 if let limits {
                     Toggle(isOn: Binding(get: { limits.turtle }, set: { enabled in
                         Task { await refresh(action: .turtle(enabled)) }
@@ -143,7 +142,7 @@ struct DownloadsView: View {
                     .foregroundStyle(palette.textPrimary)
                 Spacer()
                 Text(limits.label(direction)).monospacedDigit()
-                Image(systemName: "chevron.right").font(Typeface.footnote)
+                RowAccessory()
             }
             .frame(minHeight: 44)
         }
@@ -168,7 +167,7 @@ struct DownloadsView: View {
                     HStack {
                         TextField("New limit", text: $input)
                             .keyboardType(.numberPad)
-                            .textFieldStyle(.roundedBorder)
+                            .controlField()
                         Text("KiB/s")
                     }
                     Text("Applies to the entire server. Enter 0 for unlimited.").font(Typeface.caption)

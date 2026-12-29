@@ -121,24 +121,24 @@ struct StatusWidgetView: View {
     // MARK: Home screen
 
     private var small: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             WidgetHeader(title: "Homelab", tint: tint, isStale: entry.isStale, refreshedAt: entry.snapshot.lastRefreshedAt)
 
             if entry.snapshot.lastRefreshedAt == nil {
                 Text("Status unknown")
-                    .font(.body.weight(.medium))
+                    .font(WidgetTypeface.body)
                     .foregroundStyle(palette.textSecondary)
             } else if let headline {
                 Text(entry.isStale ? "Last known · \(headline.workflow.displayName)" : headline.workflow.displayName)
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(WidgetTypeface.title)
                     .foregroundStyle(palette.textPrimary)
                 Text(headline.subtitle(now: entry.date))
-                    .font(.system(size: 11))
+                    .font(WidgetTypeface.detail)
                     .foregroundStyle(palette.textSecondary)
                     .lineLimit(2)
             } else {
                 Text("No data yet")
-                    .font(.system(size: 13))
+                    .font(WidgetTypeface.body)
                     .foregroundStyle(palette.textSecondary)
             }
 
@@ -148,7 +148,7 @@ struct StatusWidgetView: View {
                 ForEach(entry.snapshot.runRows) { row in
                     Capsule()
                         .fill(entry.isStale ? palette.textSecondary : palette.color(for: row.status))
-                        .frame(height: 3)
+                        .frame(height: 4)
                 }
             }
         }
@@ -165,22 +165,22 @@ struct StatusWidgetView: View {
 
             if entry.snapshot.lastRefreshedAt == nil {
                 Text("Waiting for GitHub")
-                    .font(.body)
+                    .font(WidgetTypeface.body)
                     .foregroundStyle(palette.textSecondary)
                 Spacer(minLength: 0)
             } else {
-            VStack(spacing: family == .systemLarge ? 10 : 6) {
+            VStack(spacing: family == .systemLarge ? 12 : 4) {
                 ForEach(entry.snapshot.runRows) { row in
                     HStack(spacing: 8) {
                         Circle()
                             .fill(entry.isStale ? palette.textSecondary : palette.color(for: row.status))
-                            .frame(width: 7, height: 7)
+                            .frame(width: 8, height: 8)
                         Text(row.workflow.displayName)
-                            .font(.system(size: 13, weight: .medium))
+                            .font(WidgetTypeface.body.weight(.medium))
                             .foregroundStyle(palette.textPrimary)
                         Spacer(minLength: 4)
                         Text(row.subtitle(now: entry.date))
-                            .font(.system(size: 11))
+                            .font(WidgetTypeface.detail)
                             .foregroundStyle(palette.textSecondary)
                             .lineLimit(1)
                     }
@@ -192,11 +192,11 @@ struct StatusWidgetView: View {
 
                 if entry.snapshot.pullRequests.isEmpty {
                     Text("No open pull requests")
-                        .font(.system(size: 11))
+                        .font(WidgetTypeface.detail)
                         .foregroundStyle(palette.textTertiary)
                 } else {
                     Text("\(entry.snapshot.pullRequests.count) open pull requests")
-                        .font(.system(size: 11))
+                        .font(WidgetTypeface.detail)
                         .foregroundStyle(palette.textTertiary)
                 }
             }
@@ -205,7 +205,7 @@ struct StatusWidgetView: View {
 
             if let refreshed = entry.snapshot.lastRefreshedAt {
                 Text("Updated \(RelativeTime.ago(refreshed, now: entry.date))")
-                    .font(.system(size: 10))
+                    .font(WidgetTypeface.detail)
                     .foregroundStyle(palette.textTertiary)
             }
             }
@@ -219,30 +219,30 @@ struct StatusWidgetView: View {
     private var circular: some View {
         ZStack {
             AccessoryWidgetBackground()
-            VStack(spacing: 1) {
+            VStack(spacing: 2) {
                 Image(systemName: entry.isStale || entry.snapshot.lastRefreshedAt == nil ? "questionmark.circle" : glyph.symbolName)
-                    .font(.system(size: 14, weight: .medium))
+                    .font(WidgetTypeface.body.weight(.medium))
                 Text(shortStatus)
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(WidgetTypeface.detail.weight(.semibold))
             }
         }
     }
 
     private var rectangular: some View {
-        VStack(alignment: .leading, spacing: 1) {
+        VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 4) {
                 Image(systemName: entry.isStale ? "questionmark.circle" : glyph.symbolName)
-                    .font(.system(size: 11, weight: .medium))
+                    .font(WidgetTypeface.detail.weight(.medium))
                 Text("Homelab")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(WidgetTypeface.body.weight(.semibold))
             }
             if entry.snapshot.lastRefreshedAt == nil {
-                Text("Status unknown").font(.body).foregroundStyle(palette.textSecondary)
+                Text("Status unknown").font(WidgetTypeface.body).foregroundStyle(palette.textSecondary)
             } else if let headline {
                 Text(entry.isStale ? "Last known · \(headline.workflow.displayName)" : headline.workflow.displayName)
-                    .font(.system(size: 12))
+                    .font(WidgetTypeface.body)
                 Text(headline.subtitle(now: entry.date))
-                    .font(.system(size: 11))
+                    .font(WidgetTypeface.detail)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }

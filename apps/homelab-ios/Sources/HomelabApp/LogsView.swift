@@ -13,7 +13,6 @@ import SwiftUI
 /// container writes, and the rest of the fields become chips. Tapping a row
 /// opens everything that was parsed out of it, plus the raw line underneath.
 struct LogsView: View {
-    var embedded = false
     var hostFilter: String? = nil
     @Environment(Session.self) private var session
     @Environment(\.palette) private var palette
@@ -33,63 +32,44 @@ struct LogsView: View {
     private var monitor: LogMonitor { session.logMonitor }
 
     var body: some View {
-        Group {
-            if embedded {
-                logContent
-            } else {
-                ScrollViewReader { position in
-                    ScrollView { logContent }
-                        .onScrollGeometryChange(for: Bool.self) { geometry in
-                            geometry.contentOffset.y + geometry.contentInsets.top > 180
-                        } action: { _, readsOlderLines in
-                            if readsOlderLines && heldEntries == nil { heldEntries = monitor.visibleEntries }
-                            if !readsOlderLines { heldEntries = nil }
-                        }
-                        .safeAreaInset(edge: .top) {
-                            if pendingCount > 0 {
-                                Button("\(pendingCount) new lines · Show latest") {
-                                    heldEntries = nil
-                                    position.scrollTo("logs-top", anchor: .top)
-                                }
-                                .buttonStyle(.bordered)
-                                .frame(minHeight: 44)
-                            }
-                        }
-                        .refreshable { await monitor.refresh() }
-                        .task {
-                            monitor.selectedHost = hostFilter
-                            await monitor.refresh()
-                            monitor.setTailing(true)
-                        }
+        ScrollViewReader { position in
+            ScrollView { logContent }
+                .onScrollGeometryChange(for: Bool.self) { geometry in
+                    geometry.contentOffset.y + geometry.contentInsets.top > 180
+                } action: { _, readsOlderLines in
+                    if readsOlderLines && heldEntries == nil { heldEntries = monitor.visibleEntries }
+                    if !readsOlderLines { heldEntries = nil }
                 }
-            }
+                .safeAreaInset(edge: .top) {
+                    if pendingCount > 0 {
+                        Button("\(pendingCount) new lines · Show latest") {
+                            heldEntries = nil
+                            position.scrollTo("logs-top", anchor: .top)
+                        }
+                        .buttonStyle(.bordered)
+                        .frame(minHeight: 44)
+                    }
+                }
+                .refreshable { await monitor.refresh() }
+                .task {
+                    monitor.selectedHost = hostFilter
+                    await monitor.refresh()
+                    monitor.setTailing(true)
+                }
         }
         .onChange(of: monitor.search) { _, _ in heldEntries = nil }
         .onChange(of: monitor.selectedLevel) { _, _ in heldEntries = nil }
         .scrollBounceBehavior(.always, axes: .vertical)
         .scrollIndicators(.hidden)
-        .toolbar(.hidden, for: .navigationBar)
-        .screenBackground()
-        .safeAreaInset(edge: .top, spacing: 0) {
+        .pinnedHeader {
             ScreenHeader(
                 title: "Logs",
                 backTitle: hostFilter ?? "Health",
                 onBack: { dismiss() },
-                profileAction: embedded ? nil : { isShowingProfile = true }
+                profileAction: { isShowingProfile = true }
             )
-            .padding(.horizontal, Metrics.gutter)
-            .padding(.top, 2)
-            .padding(.bottom, 8)
-            .background(palette.canvas)
         }
         .onDisappear { monitor.stopTail() }
-        .toolbar {
-            if !embedded {
-                ToolbarItem(placement: .topBarTrailing) {
-                    ProfileButton { isShowingProfile = true }
-                }
-            }
-        }
         .sheet(isPresented: $isShowingProfile) { ProfileView() }
         .sheet(item: $inspected) { entry in
             LogDetailView(entry: entry) { container in
@@ -115,18 +95,17 @@ struct LogsView: View {
             levels
             summary
             if monitor.snapshot.lastRefreshedAt == nil {
-                if monitor.isRefreshing { ProgressView("Loading logs…") }
+                if monitor.isRefreshing { LoadingRow("Loading logs…") }
                 else if monitor.failure == nil { Text("Logs not loaded. Pull to refresh.") }
             } else {
                 entries
             }
         }
-        .padding(.horizontal, embedded ? 0 : Metrics.gutter)
-        .padding(.bottom, embedded ? 0 : 28)
+        .screenMargins()
     }
 
     private var liveStatus: some View {
-        Card(padding: 16) {
+        Card {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) {
                     streamLabel
@@ -143,7 +122,7 @@ struct LogsView: View {
 
     private var streamLabel: some View {
         HStack(spacing: 12) {
-            DashboardIcon(symbol: "waveform", tint: monitor.isTailing ? palette.positive : palette.textSecondary)
+            DashboardIcon(symbol: "doc.text", tint: monitor.isTailing ? palette.positive : palette.textSecondary)
             VStack(alignment: .leading, spacing: 4) {
                 Text(monitor.isTailing ? "Live log stream" : "Log stream paused")
                     .font(Typeface.headline)
@@ -156,7 +135,7 @@ struct LogsView: View {
     }
 
     private var searchField: some View {
-        HStack(spacing: 9) {
+        HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(palette.textTertiary)
             TextField(
@@ -168,9 +147,7 @@ struct LogsView: View {
             .submitLabel(.search)
         }
         .font(Typeface.body)
-        .padding(.horizontal, 16)
-        .frame(minHeight: 48)
-        .background(palette.surfaceRaised, in: Capsule())
+        .controlField()
     }
 
     // MARK: Controls
@@ -200,32 +177,20 @@ struct LogsView: View {
             }
 
             ScrollView(.horizontal) { rangePicker }
-                .scrollIndicators(.hidden)
+                .fullWidthStrip()
         }
     }
 
     private var rangePicker: some View {
-        HStack(spacing: 2) {
-            ForEach(LogRange.allCases) { range in
-                let isSelected = LogRange.matching(monitor.range) == range
-                Button {
-                    monitor.range = range.seconds
-                    reload()
-                } label: {
-                    Text(range.label)
-                        .font(Typeface.caption.weight(.semibold))
-                        .foregroundStyle(isSelected ? palette.accent : palette.textSecondary)
-                        .padding(.horizontal, 4)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .background(isSelected ? palette.accentMuted : .clear, in: Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(range.accessibilityLabel)
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
-            }
+        RangePicker(
+            values: LogRange.allCases,
+            selection: LogRange.matching(monitor.range),
+            label: \.label,
+            accessibilityLabel: \.accessibilityLabel
+        ) { range in
+            monitor.range = range.seconds
+            reload()
         }
-        .padding(4)
-        .background(palette.surface, in: Capsule())
     }
 
     /// The level filter. Counts rather than bare names, because the useful
@@ -238,7 +203,7 @@ struct LogsView: View {
         let counts = monitor.levelCounts
 
         return ScrollView(.horizontal) {
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 LevelChip(
                     title: "All",
                     count: counts.values.reduce(0, +),
@@ -259,41 +224,17 @@ struct LogsView: View {
                     }
                 }
             }
-            .padding(.horizontal, 2)
         }
-        .scrollIndicators(.hidden)
+        .fullWidthStrip()
     }
 
     private var tailToggle: some View {
         Button {
             monitor.setTailing(!monitor.isTailing)
         } label: {
-            HStack(spacing: 5) {
-                StatusDot(
-                    colour: monitor.isTailing ? palette.positive : palette.textTertiary,
-                    size: 6,
-                    isPulsing: monitor.isTailing
-                )
-                Text(monitor.isTailing ? "Pause" : "Resume")
-                    .font(Typeface.footnote.weight(.semibold))
-                    .foregroundStyle(
-                        monitor.isTailing ? palette.textPrimary : palette.textSecondary
-                    )
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(
-                Capsule().fill(monitor.isTailing ? palette.surface : palette.surfaceRaised)
-            )
-            .overlay(
-                Capsule().strokeBorder(
-                    monitor.isTailing ? palette.positive.opacity(0.4) : palette.border,
-                    lineWidth: Metrics.hairline
-                )
-            )
+            Label(monitor.isTailing ? "Pause" : "Resume", systemImage: monitor.isTailing ? "pause.fill" : "play.fill")
         }
-        .buttonStyle(.plain)
-        .frame(minHeight: 44)
+        .buttonStyle(.homelabCompact)
         .accessibilityLabel(monitor.isTailing ? "Pause live logs" : "Start live logs")
     }
 
@@ -341,10 +282,7 @@ struct LogsView: View {
                 LazyVStack(spacing: 0) {
                     ForEach(Array(visible.enumerated()), id: \.element.id) { item in
                         if item.offset > 0 {
-                            Rectangle()
-                                .fill(palette.border)
-                                .frame(height: Metrics.hairline)
-                                .padding(.horizontal, 16)
+                            RowDivider()
                         }
                         Button { inspected = item.element } label: {
                             LogRow(entry: item.element)
@@ -379,8 +317,8 @@ private struct LogRow: View {
     private var tint: Color { palette.color(for: record.level) }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            VStack(alignment: .leading, spacing: 7) {
+        HStack(alignment: .top, spacing: Metrics.rowSpacing) {
+            VStack(alignment: .leading, spacing: 8) {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) {
                         level
@@ -388,7 +326,7 @@ private struct LogRow: View {
                         Spacer(minLength: 0)
                         age
                     }
-                    VStack(alignment: .leading, spacing: 5) {
+                    VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 8) {
                             level
                             age
@@ -397,20 +335,17 @@ private struct LogRow: View {
                     }
                 }
                 Text(record.message)
-                    .font(.system(.subheadline, design: record.isStructured ? .default : .monospaced))
+                    .font(record.isStructured ? Typeface.caption : Typeface.caption.monospaced())
                     .foregroundStyle(palette.textPrimary)
                     .lineLimit(3)
                     .multilineTextAlignment(.leading)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            Image(systemName: "chevron.right")
-                .font(Typeface.footnote.weight(.semibold))
-                .foregroundStyle(palette.textTertiary)
-                .accessibilityHidden(true)
+            RowAccessory()
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.horizontal, Metrics.cardPadding)
+        .padding(.vertical, Metrics.rowPadding)
         .frame(minHeight: 60)
         .contentShape(Rectangle())
     }
@@ -449,11 +384,11 @@ private struct LevelChip: View {
                 Text(title)
                     .font(Typeface.footnote)
                 Text("\(count)")
-                    .font(.system(size: 10, weight: .medium).monospacedDigit())
+                    .font(Typeface.footnote.monospacedDigit())
                     .foregroundStyle(isSelected ? tint.opacity(0.8) : palette.textTertiary)
             }
             .foregroundStyle(isSelected ? tint : palette.textSecondary)
-            .padding(.horizontal, 9)
+            .padding(.horizontal, 12)
             .frame(minHeight: 44)
             .background(
                 Capsule().fill(isSelected ? tint.opacity(0.14) : palette.surfaceRaised)
@@ -495,20 +430,17 @@ private struct FilterMenu: View {
                 }
             }
         } label: {
-            HStack(spacing: 5) {
+            HStack(spacing: 4) {
                 Text(selection ?? emptyTitle)
                     .font(Typeface.caption.weight(.semibold))
                     .foregroundStyle(palette.textPrimary)
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 8, weight: .bold))
+                    .font(Typeface.footnote.weight(.semibold))
                     .foregroundStyle(palette.textTertiary)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, minHeight: 48)
-            .background(palette.surface, in: RoundedRectangle(cornerRadius: Metrics.corner))
+            .controlField()
         }
         .accessibilityLabel(label)
         .accessibilityValue(selection ?? emptyTitle)

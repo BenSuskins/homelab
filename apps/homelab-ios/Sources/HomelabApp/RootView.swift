@@ -162,7 +162,7 @@ private struct SignedInView: View {
         // Demo mode and previously cached manifests predate server navigation.
         let defaults: [BackendManifest.Layout.Tab] = [
             .init(id: "home", title: "Home", symbol: "square.grid.2x2"),
-            .init(id: "deployments", title: "Deployments", symbol: "arrow.triangle.2.circlepath"),
+            .init(id: "deployments", title: "Deployments", symbol: "shippingbox"),
             .init(id: "health", title: "Health", symbol: "waveform.path.ecg"),
             .init(id: "media", title: "Media", symbol: "play.rectangle.on.rectangle")
         ]
@@ -209,6 +209,8 @@ private struct SignedInView: View {
                             AddonComponents(backend: backend, view: placement.view)
                         }
                     }
+                    .scrollContentBackground(.hidden)
+                    .screenBackground()
                     .navigationTitle(tab.title)
                 }
             }
@@ -251,7 +253,8 @@ private struct SignedInView: View {
         .safeAreaInset(edge: .top) {
             if let backend = session.backend, backend.manifest.isAdmin, backend.manifest.github != nil, recoveryAvailable {
                 Button("Server unavailable · Open GitHub Actions") { showingRecovery = true }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.homelabProminent)
+                    .padding(.horizontal, Metrics.gutter)
             }
         }
         .sheet(isPresented: $showingRecovery) {

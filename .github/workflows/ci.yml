@@ -73,6 +73,9 @@ jobs:
           # No --config: it would make SwiftLint ignore the nested configs that relax rules in tests.
           "$RUNNER_TEMP/swiftlint/swiftlint" lint --strict
 
+      - name: Check the iOS design rules
+        run: apps/homelab-ios/check-design.sh
+
       # The shared package holds every testable decision in both apps, so this
       # is the job that matters.
       - name: Test HomelabCore

@@ -123,22 +123,22 @@ struct HealthWidgetView: View {
     }
 
     private var small: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             WidgetHeader(title: "Services", tint: tint, isStale: entry.isStale, refreshedAt: entry.snapshot.lastRefreshedAt)
 
             if entry.snapshot.services.isEmpty {
                 Text("No reading")
-                    .font(.system(size: 13))
+                    .font(WidgetTypeface.body)
                     .foregroundStyle(palette.textSecondary)
                 Text(entry.snapshot.serviceReadIssue?.message ?? "Open the app on the tailnet")
-                    .font(.system(size: 10))
+                    .font(WidgetTypeface.detail)
                     .foregroundStyle(palette.textTertiary)
             } else {
                 Text(entry.snapshot.serviceCountLabel)
-                    .font(.system(size: 26, weight: .semibold).monospacedDigit())
+                    .font(WidgetTypeface.metric)
                     .foregroundStyle(palette.textPrimary)
                 Text(serviceLabel)
-                    .font(.system(size: 11, weight: .medium))
+                    .font(WidgetTypeface.detail.weight(.medium))
                     .foregroundStyle(isHealthy ? palette.textSecondary : tint)
             }
 
@@ -146,12 +146,12 @@ struct HealthWidgetView: View {
 
             if let first = entry.snapshot.downServices.first {
                 Text(first.name)
-                    .font(.system(size: 11, weight: .medium))
+                    .font(WidgetTypeface.detail.weight(.medium))
                     .foregroundStyle(palette.negative)
                     .lineLimit(1)
             } else if let refreshed = entry.snapshot.lastRefreshedAt {
                 Text(RelativeTime.ago(refreshed, now: entry.date))
-                    .font(.system(size: 10))
+                    .font(WidgetTypeface.detail)
                     .foregroundStyle(palette.textTertiary)
             }
         }
@@ -161,51 +161,51 @@ struct HealthWidgetView: View {
         VStack(alignment: .leading, spacing: 8) {
             WidgetHeader(title: "Service health", tint: tint, isStale: entry.isStale, refreshedAt: entry.snapshot.lastRefreshedAt)
 
-            HStack(alignment: .top, spacing: 14) {
+            HStack(alignment: .top, spacing: 16) {
                 VStack(alignment: .leading, spacing: 2) {
                     if hasReading {
                         Text(entry.snapshot.serviceCountLabel)
-                            .font(.system(size: 26, weight: .semibold).monospacedDigit())
+                            .font(WidgetTypeface.metric)
                             .foregroundStyle(palette.textPrimary)
                     } else {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("No reading").font(.headline).foregroundStyle(palette.textSecondary)
-                            Text(entry.snapshot.serviceReadIssue?.message ?? "Open the app on the tailnet").font(.caption2).foregroundStyle(palette.textSecondary)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("No reading").font(WidgetTypeface.title).foregroundStyle(palette.textSecondary)
+                            Text(entry.snapshot.serviceReadIssue?.message ?? "Open the app on the tailnet").font(WidgetTypeface.detail).foregroundStyle(palette.textSecondary)
                         }
                     }
                     Text(serviceLabel)
-                        .font(.system(size: 11, weight: .medium))
+                        .font(WidgetTypeface.detail.weight(.medium))
                         .foregroundStyle(isHealthy ? palette.textSecondary : tint)
                 }
 
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 4) {
                     if entry.snapshot.downServices.isEmpty {
                         ForEach(entry.snapshot.servicesByHost.prefix(4), id: \.host) { group in
-                            HStack(spacing: 5) {
+                            HStack(spacing: 4) {
                                 Circle()
                                     .fill(tint)
-                                    .frame(width: 5, height: 5)
+                                    .frame(width: 8, height: 8)
                                 Text(group.host)
-                                    .font(.system(size: 11))
+                                    .font(WidgetTypeface.detail)
                                     .foregroundStyle(palette.textSecondary)
                                 Spacer(minLength: 0)
                                 Text("\(group.services.count)")
-                                    .font(.system(size: 11).monospacedDigit())
+                                    .font(WidgetTypeface.detail.monospacedDigit())
                                     .foregroundStyle(palette.textTertiary)
                             }
                         }
                     } else {
                         ForEach(entry.snapshot.downServices.prefix(4)) { service in
-                            HStack(spacing: 5) {
+                            HStack(spacing: 4) {
                                 Circle()
                                     .fill(palette.negative)
-                                    .frame(width: 5, height: 5)
+                                    .frame(width: 8, height: 8)
                                 Text(service.name)
-                                    .font(.system(size: 11, weight: .medium))
+                                    .font(WidgetTypeface.detail.weight(.medium))
                                     .foregroundStyle(palette.textPrimary)
                                 Spacer(minLength: 0)
                                 Text(service.host)
-                                    .font(.system(size: 10))
+                                    .font(WidgetTypeface.detail)
                                     .foregroundStyle(palette.textTertiary)
                             }
                         }
@@ -218,25 +218,25 @@ struct HealthWidgetView: View {
 
             if let refreshed = entry.snapshot.lastRefreshedAt {
                 Text("Read \(RelativeTime.ago(refreshed, now: entry.date))")
-                    .font(.system(size: 10))
+                    .font(WidgetTypeface.detail)
                     .foregroundStyle(palette.textTertiary)
             }
         }
     }
 
     private var rectangular: some View {
-        VStack(alignment: .leading, spacing: 1) {
+        VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 4) {
                 Image(systemName: statusSymbol)
-                    .font(.system(size: 11, weight: .medium))
+                    .font(WidgetTypeface.detail.weight(.medium))
                 Text("Services")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(WidgetTypeface.body.weight(.semibold))
             }
             Text(inlineText)
-                .font(.system(size: 12))
+                .font(WidgetTypeface.body)
             if let first = entry.snapshot.downServices.first {
                 Text("\(first.name) · \(first.host)")
-                    .font(.system(size: 11))
+                    .font(WidgetTypeface.detail)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
