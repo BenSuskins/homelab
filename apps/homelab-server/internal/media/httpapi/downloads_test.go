@@ -31,7 +31,7 @@ func TestPageWithoutSpeedsStillShowsTheQueue(test *testing.T) {
 		{ID: "a", Name: "Broken", State: media.MissingFiles, Progress: 0.5, Position: 2},
 	}}
 	response := httptest.NewRecorder()
-	downloads{media.NewDownloads(client)}.page(response, httptest.NewRequest(http.MethodGet, "/", nil))
+	downloads{media: media.NewDownloads(client)}.page(response, httptest.NewRequest(http.MethodGet, "/", nil))
 	var page downloadsPage
 	if err := json.Unmarshal(response.Body.Bytes(), &page); err != nil {
 		test.Fatal(err)

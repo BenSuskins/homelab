@@ -14,7 +14,7 @@ struct LibraryTests {
     @Test func drawsArrivalsAndFetchesTheirArtwork() async throws {
         let transport = FakeServerTransport(responses: [
             reply("""
-            {"empty":"No recent additions.","arrivals":[{"id":"home:1","kind":"tv","title":"Example",
+            {"empty":"No recent additions.","arrivals":[{"id":"home:1","match":"media/match/tv?name=Example","title":"Example",
               "subtitle":"S01E02","artwork":"media/library/artwork/1-12",
               "detail":{"heading":"In your library","lines":["Example · S01E02"],
                 "link":{"label":"Open","symbol":"arrow.up.right","url":"https://library.example.org/#!/1"}}}]}
@@ -23,7 +23,7 @@ struct LibraryTests {
         ])
         let page = try await client(transport).page(token: "person")
         let arrival = try #require(page.arrivals.first)
-        #expect(arrival.kind == .tv)
+        #expect(arrival.match == "media/match/tv?name=Example")
         #expect(arrival.detail.lines == ["Example · S01E02"])
         #expect(try await client(transport).artwork(for: arrival, token: "person") == Data("poster".utf8))
         let sent = await transport.requests

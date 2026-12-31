@@ -13,7 +13,11 @@ import (
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/screen"
 )
 
-type library struct{ media media.Library }
+type library struct {
+	media media.Library
+	// matches means that a catalogue can say which title an arrival belongs to.
+	matches bool
+}
 
 func libraryRoutes(products *media.Products) []addon.Operation {
 	handle := func(serve func(library, http.ResponseWriter, *http.Request)) http.HandlerFunc {
@@ -23,7 +27,7 @@ func libraryRoutes(products *media.Products) []addon.Operation {
 				missing(response, "a library")
 				return
 			}
-			serve(library{port}, response, request)
+			serve(library{port, products.Catalogue() != nil}, response, request)
 		}
 	}
 	return []addon.Operation{
@@ -45,13 +49,14 @@ type arrivalsPage struct {
 }
 
 type arrivalCard struct {
-	ID       string     `json:"id"`
-	Kind     media.Kind `json:"kind"`
-	Title    string     `json:"title"`
-	Subtitle string     `json:"subtitle,omitempty"`
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	Subtitle string `json:"subtitle,omitempty"`
 	// Artwork is a path relative to /v1.
-	Artwork string        `json:"artwork,omitempty"`
-	Detail  arrivalDetail `json:"detail"`
+	Artwork string `json:"artwork,omitempty"`
+	// Match looks up the arrival in the catalogue.
+	Match  string        `json:"match,omitempty"`
+	Detail arrivalDetail `json:"detail"`
 }
 
 type arrivalDetail struct {
@@ -75,7 +80,7 @@ func (l library) arrivals(response http.ResponseWriter, request *http.Request) {
 
 func (l library) present(item media.Arrival) arrivalCard {
 	card := arrivalCard{
-		ID: item.ID, Kind: item.Kind(), Title: item.Title,
+		ID: item.ID, Title: item.Title,
 		Detail: arrivalDetail{
 			Heading: "In your library",
 			Lines:   []string{},
@@ -93,6 +98,9 @@ func (l library) present(item media.Arrival) arrivalCard {
 			line += " · " + card.Subtitle
 		}
 		card.Detail.Lines = append(card.Detail.Lines, line)
+	}
+	if l.matches {
+		card.Match = matchPath(item.Kind(), card.Title)
 	}
 	if item.Summary != "" {
 		card.Detail.Lines = append(card.Detail.Lines, item.Summary)

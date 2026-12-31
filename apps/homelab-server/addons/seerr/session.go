@@ -8,6 +8,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+
+	"github.com/BenSuskins/homelab/apps/homelab-server/internal/media"
 )
 
 // A session belongs to one incoming request. Seerr may rotate its cookie
@@ -18,10 +20,9 @@ type session struct {
 	rotate func(string)
 }
 
-func (provider client) session(response http.ResponseWriter, request *http.Request) *session {
-	return &session{client: provider, token: request.Header.Get("X-Homelab-Media"), rotate: func(token string) {
-		response.Header().Set("X-Homelab-Media", token)
-	}}
+// visit keeps the caller's session up to date as Seerr rotates it.
+func (provider client) visit(visitor *media.Session) *session {
+	return &session{client: provider, token: visitor.Token, rotate: func(token string) { visitor.Token = token }}
 }
 
 type rejection struct {
@@ -30,18 +31,6 @@ type rejection struct {
 }
 
 func (failure rejection) Error() string { return http.StatusText(failure.status) }
-
-func writeFailure(response http.ResponseWriter, err error) {
-	var failure rejection
-	if errors.As(err, &failure) {
-		response.WriteHeader(failure.status)
-		if _, err := response.Write(failure.body); err != nil {
-			slog.Warn("failed to write Seerr error response")
-		}
-		return
-	}
-	response.WriteHeader(http.StatusBadGateway)
-}
 
 func (session *session) get(ctx context.Context, route string, target any) error {
 	return session.call(ctx, http.MethodGet, route, nil, target)

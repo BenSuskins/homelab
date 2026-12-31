@@ -142,6 +142,13 @@ func (fake *Seerr) ServeHTTP(response http.ResponseWriter, request *http.Request
 		}
 		fake.requests = append(fake.requests, item)
 		writeJSON(response, item)
+	case "GET /api/v1/search":
+		writeText(response, `{"results":[{"id":42,"mediaType":"movie","title":"Arrival"}]}`)
+	case "GET /api/v1/movie/42":
+		writeText(response, `{"id":42,"title":"Arrival","runtime":116,"genres":[{"id":1,"name":"Drama"}]}`)
+	case "POST /api/v1/auth/plex":
+		http.SetCookie(response, &http.Cookie{Name: "connect.sid", Value: "signed-in", Secure: true, HttpOnly: true})
+		writeText(response, `{"id":7}`)
 	case "GET /api/v1/request":
 		if fake.Permissions == 0 && request.URL.Query().Get("requestedBy") != "7" {
 			response.WriteHeader(403)

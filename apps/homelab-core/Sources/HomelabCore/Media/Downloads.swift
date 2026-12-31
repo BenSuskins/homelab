@@ -10,6 +10,8 @@ public struct DownloadsPage: Decodable, Sendable {
 
     public struct Item: Decodable, Identifiable, Sendable {
         public let id, title, detail, tone: String
+        /// How the download is getting on in the library.
+        public let note: String?
         public let progress: Double
         public let actions: [ScreenAction]
     }
@@ -20,14 +22,4 @@ public struct DownloadsPage: Decodable, Sendable {
     public let notice: String?
     public let items: [Item]
     public let empty: ScreenEmpty
-}
-
-extension DownloadsPage.Item {
-    public func libraryStatus(in requests: [SeerrRequest]) -> String? {
-        for request in requests {
-            if let reading = request.libraryReadings?[id.lowercased()] { return reading }
-        }
-
-        return nil
-    }
 }

@@ -16,8 +16,8 @@ struct ProfileView: View {
     @Environment(\.openURL) private var openURL
 
     @State private var isConfirmingSignOut = false
-    @State private var isSigningOutOfSeerr = false
-    @State private var seerrSignOutError: String?
+    @State private var isSigningOutOfMedia = false
+    @State private var mediaSignOutError: String?
     @AppStorage(AppAppearance.preferenceKey) private var appearanceRawValue = AppAppearance.system.rawValue
 
     private var state: AppState? { session.appState }
@@ -207,19 +207,19 @@ struct ProfileView: View {
             if media.isSignedIn && !session.isDemo {
                 Button(role: .destructive) {
                     Task {
-                        isSigningOutOfSeerr = true
-                        seerrSignOutError = nil
+                        isSigningOutOfMedia = true
+                        mediaSignOutError = nil
                         await media.signOut()
-                        if media.isSignedIn { seerrSignOutError = media.failure }
-                        isSigningOutOfSeerr = false
+                        if media.isSignedIn { mediaSignOutError = media.failure }
+                        isSigningOutOfMedia = false
                     }
                 } label: {
-                    signOutLabel("Sign out of Seerr", busy: isSigningOutOfSeerr)
+                    signOutLabel("Sign out of media", busy: isSigningOutOfMedia)
                 }
                 .buttonStyle(.plain)
-                .disabled(isSigningOutOfSeerr)
-                if let seerrSignOutError {
-                    Text(seerrSignOutError)
+                .disabled(isSigningOutOfMedia)
+                if let mediaSignOutError {
+                    Text(mediaSignOutError)
                         .font(Typeface.footnote)
                         .foregroundStyle(palette.negative)
                 }

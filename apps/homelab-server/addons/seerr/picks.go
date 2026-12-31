@@ -2,7 +2,6 @@ package seerr
 
 import (
 	"context"
-	"net/http"
 	"strconv"
 
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/media"
@@ -88,21 +87,14 @@ func (ranking ranking) shelves() []shelf {
 	return rows
 }
 
-func (provider client) picks(response http.ResponseWriter, request *http.Request, history History) {
-	session := provider.session(response, request)
-	ctx := request.Context()
+func (session *session) picks(ctx context.Context, history []media.TitleID) ([]shelf, error) {
 	var viewer account
 	if err := session.get(ctx, "auth/me", &viewer); err != nil {
-		writeFailure(response, err)
-		return
+		return nil, err
 	}
-
 	ranking := ranking{excluded: map[identity]bool{}}
 	watched := source{name: "watched"}
-	access := media.LibraryAccess{
-		Device: request.Header.Get("X-Homelab-Device"), Token: request.Header.Get("X-Homelab-Library"),
-	}
-	for _, item := range history(ctx, access) {
+	for _, item := range history {
 		key := identity{string(item.Kind), item.ID}
 		watched.seeds = append(watched.seeds, key)
 		ranking.excluded[key] = true
@@ -132,7 +124,7 @@ func (provider client) picks(response http.ResponseWriter, request *http.Request
 			ranking.add(kind, "More "+preferences.names[kind][genreID]+" · "+label, kind, suggestions.Results)
 		}
 	}
-	send(response, ranking.shelves())
+	return ranking.shelves(), nil
 }
 
 func (session *session) requestedSeeds(ctx context.Context, viewer account, ranking *ranking) source {
@@ -149,11 +141,7 @@ func (session *session) requestedSeeds(ctx context.Context, viewer account, rank
 			item.RequestedBy != nil && item.RequestedBy.ID != viewer.ID {
 			continue
 		}
-		kind := item.Media.Type
-		if kind == "" {
-			kind = item.Type
-		}
-		key := identity{kind, *item.Media.TMDB}
+		key := identity{item.kind(), *item.Media.TMDB}
 		ranking.excluded[key] = true
 		if item.Status != 3 && item.Status != 4 {
 			requested.seeds = append(requested.seeds, key)

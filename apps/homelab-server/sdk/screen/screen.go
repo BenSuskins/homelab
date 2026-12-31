@@ -59,5 +59,27 @@ type Empty struct {
 
 // Failure explains a request that did not work.
 type Failure struct {
+	// SignIn means that the person has to sign in to the product again.
+	SignIn  bool   `json:"signIn,omitempty"`
 	Message string `json:"message"`
+}
+
+// Notice tells the person something after an action that worked.
+type Notice struct {
+	Message string `json:"message"`
+}
+
+// Filter narrows a list. The app sends the chosen value back as the query parameter Name.
+type Filter struct {
+	Name     string   `json:"name"`
+	Label    string   `json:"label"`
+	Selected string   `json:"selected"`
+	Options  []Option `json:"options"`
+	// Menu suits long lists of options. The app shows short ones side by side.
+	Menu bool `json:"menu,omitempty"`
+}
+
+type Option struct {
+	Value string `json:"value"`
+	Label string `json:"label"`
 }

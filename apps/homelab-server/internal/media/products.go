@@ -11,11 +11,13 @@ type Products struct {
 	downloads atomic.Pointer[Downloads]
 	library   atomic.Pointer[Library]
 	signIn    atomic.Pointer[SignIn]
+	catalogue atomic.Pointer[Catalogue]
 }
 
 func (p *Products) UseDownloads(client DownloadClient) { p.downloads.Store(&Downloads{client}) }
 func (p *Products) UseLibrary(library Library)         { p.library.Store(&library) }
 func (p *Products) UseSignIn(signIn SignIn)            { p.signIn.Store(&signIn) }
+func (p *Products) UseCatalogue(catalogue Catalogue)   { p.catalogue.Store(&catalogue) }
 
 // Downloads is nil when no download client is enabled.
 func (p *Products) Downloads() *Downloads { return p.downloads.Load() }
@@ -25,6 +27,9 @@ func (p *Products) Library() Library { return load(&p.library) }
 
 // SignIn is nil when no product needs one.
 func (p *Products) SignIn() SignIn { return load(&p.signIn) }
+
+// Catalogue is nil when no catalogue is enabled.
+func (p *Products) Catalogue() Catalogue { return load(&p.catalogue) }
 
 // Watched is empty without a library or a grant to it.
 func (p *Products) Watched(ctx context.Context, access LibraryAccess) []TitleID {

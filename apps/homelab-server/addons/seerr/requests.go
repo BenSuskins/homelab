@@ -1,39 +1,16 @@
 package seerr
 
 import (
+	"context"
 	"encoding/json"
-	"io"
-	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
 
-	"github.com/BenSuskins/homelab/apps/homelab-server/internal/upstream"
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
 )
 
 type client struct{ addon.Connection }
-
-func requestRoutes(connection addon.Connection) []addon.Operation {
-	provider := client{connection}
-	return []addon.Operation{
-		{Pattern: "GET /v1/addons/seerr/request", Audience: addon.Members, Handle: provider.page},
-		{Pattern: "POST /v1/addons/seerr/request", Audience: addon.Members, Handle: provider.create},
-		{Pattern: "PUT /v1/addons/seerr/request/{id}", Audience: addon.Members, Handle: provider.edit},
-		{
-			Pattern:  "DELETE /v1/addons/seerr/request/{id}",
-			Audience: addon.Members,
-			Handle:   provider.removeRequest,
-		},
-	}
-}
-
-func send(response http.ResponseWriter, value any) {
-	response.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(response).Encode(value); err != nil {
-		slog.Warn("failed to write Seerr response")
-	}
-}
 
 type account struct {
 	ID          int `json:"id"`
@@ -48,59 +25,6 @@ var filters = map[string]string{
 	"pending":    "pending",
 	"processing": "processing",
 	"ready":      "available",
-}
-
-func (provider client) page(response http.ResponseWriter, request *http.Request) {
-	session := provider.session(response, request)
-	ctx := request.Context()
-	input := request.URL.Query()
-	filter, ok := filters[input.Get("status")]
-	kind := input.Get("kind")
-	offset, err := strconv.ParseUint(input.Get("offset"), 10, 32)
-	if !ok || err != nil || kind != "all" && kind != "movie" && kind != "tv" {
-		response.WriteHeader(http.StatusBadRequest)
-		return
-	}
-	var user account
-	if err := session.get(ctx, "auth/me", &user); err != nil {
-		writeFailure(response, err)
-		return
-	}
-	query, status := requestQuery(filter, kind, input.Get("scope"), user)
-	if status != 0 {
-		response.WriteHeader(status)
-		return
-	}
-	for {
-		query.Set("skip", strconv.FormatUint(offset, 10))
-		var page struct {
-			Results  []mediaRequest
-			PageInfo struct{ Results uint64 }
-		}
-		if err := session.get(ctx, "request?"+query.Encode(), &page); err != nil {
-			writeFailure(response, err)
-			return
-		}
-		rows := requestRows(page.Results, input.Get("status"))
-		offset += uint64(len(page.Results))
-		more := len(page.Results) > 0 && offset < page.PageInfo.Results
-		if len(rows) == 0 && more {
-			continue
-		}
-		body := map[string]any{
-			"summary": summarize(rows), "homeSummary": summarize(newestRows(rows, input.Get("summaryLimit"))),
-			"viewer":     map[string]bool{"canManageRequests": user.managesRequests()},
-			"results":    rows,
-			"nextOffset": offset,
-			"hasMore":    more,
-		}
-		// Seerr can't filter by issue, so its total would count every request.
-		if input.Get("status") != "issues" {
-			body["total"] = page.PageInfo.Results
-		}
-		send(response, body)
-		return
-	}
 }
 
 func requestQuery(filter, kind, scope string, user account) (url.Values, int) {
@@ -135,11 +59,46 @@ func requestRows(items []mediaRequest, status string) []mediaRequest {
 	return rows
 }
 
-func newestRows(rows []mediaRequest, limit string) []mediaRequest {
-	if count, err := strconv.Atoi(limit); err == nil && count > 0 && count < len(rows) {
-		return rows[:count]
+type requestPage struct {
+	rows []mediaRequest
+	// total is nil when Seerr can't count what was asked for.
+	total   *uint64
+	next    uint64
+	more    bool
+	manages bool
+}
+
+func (session *session) requests(ctx context.Context, status, kind, scope string, offset uint64) (requestPage, error) {
+	var user account
+	if err := session.get(ctx, "auth/me", &user); err != nil {
+		return requestPage{}, err
 	}
-	return rows
+	query, failure := requestQuery(filters[status], kind, scope, user)
+	if failure != 0 {
+		return requestPage{}, rejection{status: failure}
+	}
+	for {
+		query.Set("skip", strconv.FormatUint(offset, 10))
+		var page struct {
+			Results  []mediaRequest
+			PageInfo struct{ Results uint64 }
+		}
+		if err := session.get(ctx, "request?"+query.Encode(), &page); err != nil {
+			return requestPage{}, err
+		}
+		rows := requestRows(page.Results, status)
+		offset += uint64(len(page.Results))
+		more := len(page.Results) > 0 && offset < page.PageInfo.Results
+		if len(rows) == 0 && more {
+			continue
+		}
+		result := requestPage{rows: rows, next: offset, more: more, manages: user.managesRequests()}
+		// Seerr can't filter by issue, so its total would count every request.
+		if status != "issues" {
+			result.total = &page.PageInfo.Results
+		}
+		return result, nil
+	}
 }
 
 type selection struct {
@@ -154,33 +113,15 @@ type editableRequest struct {
 	Tags              json.RawMessage
 }
 
-func decode(request *http.Request, value any) bool {
-	decoder := json.NewDecoder(request.Body)
-	decoder.DisallowUnknownFields()
-	return decoder.Decode(value) == nil && decoder.Decode(new(any)) == io.EOF
-}
-
-func (provider client) create(response http.ResponseWriter, request *http.Request) {
-	session := provider.session(response, request)
-	ctx := request.Context()
-	var input struct {
-		selection
-		Kind string `json:"kind"`
-		ID   int    `json:"id"`
-	}
-	if !decode(request, &input) || input.ID <= 0 || input.Kind != "movie" && input.Kind != "tv" {
-		response.WriteHeader(http.StatusBadRequest)
-		return
-	}
-	body := map[string]any{"mediaType": input.Kind, "mediaId": input.ID}
+func (session *session) create(ctx context.Context, kind string, id int, input selection) (mediaRequest, error) {
+	body := map[string]any{"mediaType": kind, "mediaId": id}
 	if input.Profile != nil {
 		body["profileId"] = input.Profile
 	}
-	if input.Kind == "tv" {
+	if kind == "tv" {
 		body["seasons"] = "all"
 		if input.Seasons != nil && len(input.Seasons) == 0 {
-			response.WriteHeader(http.StatusBadRequest)
-			return
+			return mediaRequest{}, rejection{status: http.StatusBadRequest}
 		}
 		if input.Seasons != nil {
 			body["seasons"] = input.Seasons
@@ -188,57 +129,60 @@ func (provider client) create(response http.ResponseWriter, request *http.Reques
 	}
 	var item mediaRequest
 	if err := session.call(ctx, "POST", "request", body, &item); err != nil {
-		writeFailure(response, err)
-		return
+		return mediaRequest{}, err
 	}
-
 	item.prepare()
-	send(response, item)
+	return item, nil
 }
 
-func (provider client) edit(response http.ResponseWriter, request *http.Request) {
-	session := provider.session(response, request)
-	ctx := request.Context()
-	var input selection
-	path := upstream.NumericPath(request, "request/{id}")
-	if path == "" || !decode(request, &input) {
-		response.WriteHeader(http.StatusBadRequest)
-		return
-	}
+func (session *session) edit(ctx context.Context, id int, input selection) (mediaRequest, error) {
+	path := "request/" + strconv.Itoa(id)
 	var current editableRequest
 	if err := session.get(ctx, path, &current); err != nil {
-		writeFailure(response, err)
-		return
+		return mediaRequest{}, err
 	}
 	if current.Status != 1 {
-		response.WriteHeader(http.StatusConflict)
-		return
+		return mediaRequest{}, rejection{status: http.StatusConflict}
 	}
 	var viewer account
 	if err := session.get(ctx, "auth/me", &viewer); err != nil {
-		writeFailure(response, err)
-		return
+		return mediaRequest{}, err
 	}
-	kind := current.Type
-	if current.Media != nil && current.Media.Type != "" {
-		kind = current.Media.Type
-	}
-	if !current.editable(viewer, kind) {
-		response.WriteHeader(http.StatusForbidden)
-		return
+	if !current.editable(viewer, current.kind()) {
+		return mediaRequest{}, rejection{status: http.StatusForbidden}
 	}
 	if !viewer.advanced() {
 		input.Profile = current.ProfileID
 	}
-	body := editRequestBody(current, input)
 	var updated mediaRequest
-	if err := session.call(ctx, "PUT", path, body, &updated); err != nil {
-		writeFailure(response, err)
-		return
+	if err := session.call(ctx, "PUT", path, editRequestBody(current, input), &updated); err != nil {
+		return mediaRequest{}, err
 	}
-
 	updated.prepare()
-	send(response, updated)
+	return updated, nil
+}
+
+func (item mediaRequest) kind() string {
+	if item.Media != nil && item.Media.Type != "" {
+		return item.Media.Type
+	}
+	return item.Type
+}
+
+func (session *session) remove(ctx context.Context, id int) error {
+	path := "request/" + strconv.Itoa(id)
+	var viewer account
+	var item mediaRequest
+	if err := session.get(ctx, "auth/me", &viewer); err != nil {
+		return err
+	}
+	if err := session.get(ctx, path, &item); err != nil {
+		return err
+	}
+	if !item.removable(viewer) {
+		return rejection{status: http.StatusForbidden}
+	}
+	return session.call(ctx, "DELETE", path, nil, nil)
 }
 
 func editRequestBody(current editableRequest, input selection) map[string]any {
@@ -257,34 +201,4 @@ func editRequestBody(current editableRequest, input selection) map[string]any {
 		body["seasons"] = input.Seasons
 	}
 	return body
-}
-
-func (provider client) removeRequest(response http.ResponseWriter, request *http.Request) {
-	session := provider.session(response, request)
-	ctx := request.Context()
-	path := upstream.NumericPath(request, "request/{id}")
-	if path == "" {
-		response.WriteHeader(400)
-		return
-	}
-	var viewer account
-	var item mediaRequest
-	if err := session.get(ctx, "auth/me", &viewer); err != nil {
-		writeFailure(response, err)
-		return
-	}
-	if err := session.get(ctx, path, &item); err != nil {
-		writeFailure(response, err)
-		return
-	}
-	if !item.removable(viewer) {
-		response.WriteHeader(http.StatusForbidden)
-		return
-	}
-	if err := session.call(ctx, "DELETE", path, nil, nil); err != nil {
-		writeFailure(response, err)
-		return
-	}
-
-	response.WriteHeader(http.StatusNoContent)
 }

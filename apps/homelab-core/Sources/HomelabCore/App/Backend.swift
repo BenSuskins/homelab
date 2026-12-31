@@ -16,7 +16,6 @@ public struct BackendManifest: Codable, Equatable, Sendable {
         public let repository: String?
         public let branch: String?
         public let workflows: [String]?
-        public let discovery: [MediaRow]?
     }
     public let addons: [Addon]
     public struct Placement: Codable, Equatable, Sendable {
@@ -218,19 +217,12 @@ public struct Backend: HealthProviding, LogsProviding, Codable, Equatable, Senda
         ))
     }
 
-    private func prefix(for service: HomelabTransport.Service) throws -> String {
-        guard service != .homelab else { return "/v1" }
-        let addon = service.rawValue
-        guard manifest.addons.contains(where: { $0.id == addon }) else { throw URLError(.resourceUnavailable) }
-        return "/v1/addons/" + addon
-    }
-
-    func routed(_ input: URLRequest, service: HomelabTransport.Service) throws -> URLRequest {
+    func routed(_ input: URLRequest) throws -> URLRequest {
         guard let source = input.url, source.scheme == nil, source.host == nil,
               source.path.hasPrefix("/"), !source.pathComponents.contains(".."),
               var components = URLComponents(url: origin, resolvingAgainstBaseURL: false)
         else { throw URLError(.badURL) }
-        components.path = try prefix(for: service) + source.path
+        components.path = "/v1" + source.path
         components.percentEncodedQuery = URLComponents(url: source, resolvingAgainstBaseURL: false)?.percentEncodedQuery
         guard let url = components.url else { throw URLError(.badURL) }
         var request = URLRequest(url: url)

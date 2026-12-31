@@ -3,6 +3,7 @@ package seerr
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -45,7 +46,7 @@ func (fake *mediaFake) run(test *testing.T, method, path string, status int, tar
 	test.Helper()
 	connection := addon.Connection{Origin: "https://media.test", Transport: addontest.InMemory{Service: fake}}
 	routes := http.NewServeMux()
-	for _, operation := range operations(connection, func(context.Context, media.LibraryAccess) []media.TitleID {
+	for _, operation := range legacyRoutes(connection, func(context.Context, media.LibraryAccess) []media.TitleID {
 		return []media.TitleID{{Kind: media.Movie, ID: 10}}
 	}) {
 		routes.HandleFunc(operation.Pattern, operation.Handle)
@@ -272,5 +273,45 @@ func TestOptionalLookupRotatesCookieWithoutCommittingResponse(test *testing.T) {
 		!json.Valid(response.Body.Bytes()) ||
 		!strings.Contains(response.Body.String(), "Contact") {
 		test.Fatal(response.Code, response.Header(), response.Body)
+	}
+}
+
+func TestCatalogueDetails(test *testing.T) {
+	fake := mediaFake{routes: map[string]string{
+		"auth/me": `{"id":7}`,
+		"movie/8": `{"id":8,"title":"Film","releaseDate":"2025-01-01","runtime":61,"backdropPath":"/b.jpg","genres":[{"id":1,"name":"Drama"}],
+        "credits":{"cast":[{"name":"Ann","character":"Bo","profilePath":"/a.jpg"}]},
+        "relatedVideos":[{"site":"Vimeo","type":"Trailer","key":"no"},{"site":"YouTube","type":"Trailer","key":"a b"}],
+        "mediaInfo":{"id":99,"status":3,"requests":[{"id":1}]}}`,
+		"request/1": `{"id":1,"status":1,"requestedBy":{"id":7},"media":{"mediaType":"movie","tmdbId":8}}`,
+	}}
+	catalogue := Catalogue{client{addon.Connection{Origin: "https://media.test", Transport: addontest.InMemory{Service: &fake}}}}
+	details, err := catalogue.Details(test.Context(), &media.Session{}, media.TitleID{Kind: media.Movie, ID: 8}, 0)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if details.Name != "Film" || details.Backdrop != "/b.jpg" || details.Genres[0] != "Drama" ||
+		details.Cast[0] != (media.CastMember{Name: "Ann", Character: "Bo", Photo: "/a.jpg"}) ||
+		details.Trailer != "https://www.youtube.com/watch?v=a+b" || details.Summary != "Movie · 2025 · 1 hr 1 min" {
+		test.Errorf("%+v", details)
+	}
+	if details.Request.ID != 1 || !details.CanDeleteRequest || details.Record != nil {
+		test.Errorf("%+v", details)
+	}
+}
+
+func TestCatalogueExplainsRefusals(test *testing.T) {
+	for _, refusal := range []struct {
+		failure rejection
+		reason  error
+	}{
+		{rejection{401, []byte(`{"message":"unauthorized"}`)}, media.ErrSignedOut},
+		{rejection{401, []byte(`{"message":"` + deleteDenied + `"}`)}, media.ErrNoAccess},
+		{rejection{status: 409}, media.ErrChanged},
+		{rejection{500, []byte("oops")}, media.ErrUnavailable},
+	} {
+		if err := explain(refusal.failure); !errors.Is(err, refusal.reason) {
+			test.Errorf("%d became %v", refusal.failure.status, err)
+		}
 	}
 }

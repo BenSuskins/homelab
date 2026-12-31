@@ -38,34 +38,67 @@ public struct ScreenLink: Decodable, Sendable {
     public let url: URL
 }
 
+/// Something to tell the person after an action that worked.
+public struct ScreenNotice: Decodable, Sendable {
+    public let message: String
+}
+
+public struct ScreenFilter: Decodable, Identifiable, Sendable {
+    public struct Option: Decodable, Sendable {
+        public let value, label: String
+    }
+
+    public let name, label, selected: String
+    public let options: [Option]
+    let menu: Bool?
+
+    public var id: String { name }
+    public var isMenu: Bool { menu ?? false }
+}
+
 /// A refusal from the server, in the server's own words where it sent any.
 public struct ScreenFailure: Error, Equatable {
     public let message: String
 
-    init(message: String) { self.message = message }
+    /// The product behind the screen wants the person to sign in again.
+    public let needsSignIn: Bool
+
+    init(message: String, needsSignIn: Bool = false) {
+        self.message = message
+        self.needsSignIn = needsSignIn
+    }
 
     init(response: ServerResponse) {
-        struct Payload: Decodable { let message: String }
+        struct Payload: Decodable {
+            let message: String
+            let signIn: Bool?
+        }
         if let payload = try? JSONDecoder().decode(Payload.self, from: response.data) {
-            message = payload.message
+            self.init(message: payload.message, needsSignIn: payload.signIn ?? false)
         } else if response.statusCode == 401 {
-            message = "Sign in to Homelab again."
+            self.init(message: "Sign in to Homelab again.")
         } else {
-            message = "The Homelab server refused the request."
+            self.init(message: "The Homelab server refused the request.")
         }
     }
 }
 
 /// Loads screens and posts their actions. Paths come from the server, relative to /v1.
+/// `session` is the person's own sign-in to the product behind the screens. The server may renew it.
 public struct ScreenClient: Sendable {
+    private static let sessionHeader = "X-Homelab-Media"
+
     private let transport: any ServerTransport
     private let headers: [String: String]
+    private let session: (any TokenStoring)?
 
     public init(
-        transport: any ServerTransport = HomelabTransport(service: .homelab), headers: [String: String] = [:]
+        transport: any ServerTransport = HomelabTransport(), headers: [String: String] = [:],
+        session: (any TokenStoring)? = nil
     ) {
         self.transport = transport
         self.headers = headers
+        self.session = session
     }
 
     public func load<Screen: Decodable>(_ path: String) async throws -> Screen {
@@ -87,14 +120,28 @@ public struct ScreenClient: Sendable {
         _ = try await send(path, method: "POST", body: body)
     }
 
+    /// Posts a form. The notice is nil when there is nothing more to say.
+    public func post(_ path: String, form: some Encodable & Sendable) async throws -> ScreenNotice? {
+        let data = try await send(path, method: "POST", body: JSONEncoder().encode(form))
+        return data.isEmpty ? nil : try JSONDecoder().decode(ScreenNotice.self, from: data)
+    }
+
     private func send(_ path: String, method: String, body: Data? = nil) async throws -> Data {
         guard let url = URL(string: "/" + path) else { throw URLError(.badURL) }
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.httpBody = body
         for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
+        request.setValue(await session?.token(), forHTTPHeaderField: Self.sessionHeader)
         let response = try await transport.send(request)
-        guard (200..<300).contains(response.statusCode) else { throw ScreenFailure(response: response) }
+        if let session, let renewed = response.header(Self.sessionHeader), !renewed.isEmpty {
+            try await session.save(renewed)
+        }
+        guard (200..<300).contains(response.statusCode) else {
+            let failure = ScreenFailure(response: response)
+            if failure.needsSignIn { try? await session?.clear() }
+            throw failure
+        }
         return response.data
     }
 }

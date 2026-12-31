@@ -13,8 +13,9 @@ public struct LibraryArrival: Decodable, Identifiable, Sendable {
     }
 
     public let id, title: String
-    public let kind: SeerrMediaType
     public let subtitle: String?
+    /// Finds the title in the catalogue.
+    public let match: String?
     public let detail: Detail
     let artwork: String?
 }
@@ -37,15 +38,20 @@ public struct LibraryClient: Sendable {
     private let transport: any ServerTransport
     private let device: String
 
-    public init(transport: any ServerTransport = HomelabTransport(service: .homelab), device: String) {
+    public init(transport: any ServerTransport = HomelabTransport(), device: String) {
         self.transport = transport
         self.device = device
     }
 
-    private func screens(token: String? = nil) -> ScreenClient {
+    /// Identifies this person to screens that draw on their library.
+    public func headers(token: String?) -> [String: String] {
         var headers = ["X-Homelab-Device": device]
         headers["X-Homelab-Library"] = token
-        return ScreenClient(transport: transport, headers: headers)
+        return headers
+    }
+
+    private func screens(token: String? = nil) -> ScreenClient {
+        ScreenClient(transport: transport, headers: headers(token: token))
     }
 
     public func page(token: String) async throws -> LibraryPage {

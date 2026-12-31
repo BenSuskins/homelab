@@ -1,9 +1,6 @@
 package seerr
 
 import (
-	"context"
-	"encoding/json"
-	"errors"
 	"net/http"
 	"path"
 	"slices"
@@ -18,24 +15,28 @@ import (
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
 )
 
-// History returns what a person watched, latest first.
-type History func(context.Context, media.LibraryAccess) []media.TitleID
-
 func Definition(area *addon.Area, products *media.Products) addon.Definition {
 	configure := addon.Service(func(connection addon.Connection) []addon.Operation {
 		products.UseSignIn(plex.Accounts{Transport: connection.Transport})
-		return operations(connection, products.Watched)
+		products.UseCatalogue(Catalogue{client{connection}})
+		return append(legacyRoutes(connection, products.Watched), addon.Operation{
+			Pattern:  "GET /v1/images/t/p/{size}/{file}",
+			Audience: addon.Members,
+			Handle:   poster(connection),
+		})
 	})
+	limit := addon.Options{"limit": addon.Limit}
+	requests := addon.Options{"limit": addon.Limit, "hide_when_empty": addon.Boolean}
 	return addon.Definition{
 		ID:   "seerr",
 		Area: area,
 		Views: []addon.View{
-			{
-				Name:    "my_requests",
-				Tab:     "home",
-				Options: addon.Options{"limit": addon.Limit, "hide_when_empty": addon.Boolean},
-			},
-			{Name: "discovery", Tab: "media", Options: addon.Options{"limit": addon.Limit}},
+			{Area: area.ID, Name: "my_requests", Tab: "home", Options: requests},
+			{Area: area.ID, Name: "discovery", Tab: "media", Options: limit},
+			{Area: area.ID, Name: "requests", Tab: "media"},
+			// For apps that predate the media routes. See legacy.go.
+			{Name: "my_requests", Tab: "home", Options: requests},
+			{Name: "discovery", Tab: "media", Options: limit},
 			{Name: "requests", Tab: "media"},
 		},
 		Events: mediaEvents(),
@@ -45,62 +46,6 @@ func Definition(area *addon.Area, products *media.Products) addon.Definition {
 			return integration, err
 		},
 	}
-}
-
-func operations(connection addon.Connection, history History) []addon.Operation {
-	routes := append(plex.LegacySignIn(connection, "seerr"), requestRoutes(connection)...)
-	routes = append(
-		routes,
-		addon.Operation{
-			Pattern:  "GET /v1/images/t/p/{size}/{file}",
-			Audience: addon.Members,
-			Handle:   poster(connection),
-		},
-	)
-	provider := client{connection}
-	for _, path := range []string{"search", "match", "discover/trending", "discover/movies", "discover/tv", "discover/movies/upcoming", "discover/tv/upcoming", "discover/movies/genre/{id}", "discover/tv/genre/{id}"} {
-		routes = append(
-			routes,
-			addon.Operation{
-				Pattern:  "GET /v1/addons/seerr/" + path,
-				Audience: addon.Members,
-				Handle:   provider.catalog(path),
-			},
-		)
-	}
-	routes = append(
-		routes,
-		addon.Operation{
-			Pattern:  "GET /v1/addons/seerr/picks",
-			Audience: addon.Members,
-			Handle:   func(response http.ResponseWriter, request *http.Request) { provider.picks(response, request, history) },
-		},
-		addon.Operation{
-			Pattern:  "GET /v1/addons/seerr/presentation/{kind}/{id}",
-			Audience: addon.Members,
-			Handle:   provider.present,
-		},
-		addon.Operation{
-			Pattern:  "DELETE /v1/addons/seerr/presentation/{kind}/{id}",
-			Audience: addon.Members,
-			Handle:   provider.deleteTitle,
-		},
-	)
-	for _, pattern := range []string{
-		"GET discover/genreslider/movie", "GET discover/genreslider/tv", "GET movie/{id}", "GET tv/{id}",
-		"POST auth/plex", "POST auth/logout",
-	} {
-		method, path, _ := strings.Cut(pattern, " ")
-		routes = append(
-			routes,
-			addon.Operation{
-				Pattern:  method + " /v1/addons/seerr/" + path,
-				Audience: addon.Members,
-				Handle:   endpoint(connection, path),
-			},
-		)
-	}
-	return routes
 }
 
 func poster(connection addon.Connection) http.HandlerFunc {
@@ -118,58 +63,6 @@ func poster(connection addon.Connection) http.HandlerFunc {
 		}
 		image := upstream.Request{Origin: "https://image.tmdb.org", Path: "/t/p/" + size + "/" + file}
 		image.Send(response, request, connection.Transport)
-	}
-}
-
-func endpoint(connection addon.Connection, path string) http.HandlerFunc {
-	return func(response http.ResponseWriter, request *http.Request) {
-		outbound := upstream.Request{
-			Origin: connection.Origin, Path: upstream.NumericPath(request, "/api/v1/"+path),
-			Headers: make(http.Header), Response: sessionCookie,
-			Query: upstream.Params(
-				request,
-				"query",
-				"page",
-				"mediaType",
-				"timeWindow",
-				"is4k",
-			),
-		}
-		outbound.Headers.Set("Cookie", mediaCookie(request.Header.Get("X-Homelab-Media")))
-		if request.Method == "POST" {
-			payload, err := body(request, path)
-			if err != nil {
-				response.WriteHeader(400)
-				return
-			}
-			outbound.Body = string(payload)
-			outbound.Headers.Set("Content-Type", "application/json")
-		}
-		outbound.Send(response, request, connection.Transport)
-	}
-}
-
-func body(request *http.Request, path string) ([]byte, error) {
-	var fields map[string]json.RawMessage
-	if err := json.NewDecoder(request.Body).Decode(&fields); err != nil {
-		return nil, err
-	}
-	allowed := map[string][]string{
-		"auth/plex": {"authToken"},
-	}
-	for key := range fields {
-		if !slices.Contains(allowed[path], key) {
-			return nil, errors.New("unknown field")
-		}
-	}
-	return json.Marshal(fields)
-}
-
-func sessionCookie(result *http.Response, headers http.Header) {
-	for _, cookie := range result.Cookies() {
-		if cookie.Name == "connect.sid" {
-			headers.Set("X-Homelab-Media", cookie.Value)
-		}
 	}
 }
 

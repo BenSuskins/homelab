@@ -25,7 +25,7 @@ public protocol HomeEventProviding: Sendable {
 public struct HomelabEvents: HomeEventProviding {
     private let transport: any ServerTransport
 
-    public init(transport: any ServerTransport = HomelabTransport(service: .homelab)) {
+    public init(transport: any ServerTransport = HomelabTransport()) {
         self.transport = transport
     }
 
