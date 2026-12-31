@@ -25,7 +25,10 @@ public struct ScreenTile: Decodable, Identifiable, Sendable {
     public let title, value, symbol, tone: String
     /// The tone of a reading that needs attention.
     public let alert: String?
+    public let detail: String?
     public let trend: ScreenTrend?
+    /// The place in the app that the tile leads to.
+    public let opens: URL?
 
     public var id: String { title }
 }

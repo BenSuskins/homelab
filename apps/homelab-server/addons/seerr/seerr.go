@@ -24,8 +24,8 @@ func Definition(area *addon.Area, products *media.Products) addon.Definition {
 		}}
 	}
 	return addon.Definition{
-		ID:   "seerr",
-		Area: area,
+		ID:    "seerr",
+		Areas: []*addon.Area{area},
 		Views: []addon.View{
 			{Area: area.ID, Name: "my_requests", Tab: "home", Options: addon.Options{"limit": addon.Limit, "hide_when_empty": addon.Boolean}},
 			{Area: area.ID, Name: "discovery", Tab: "media", Options: addon.Options{"limit": addon.Limit}},

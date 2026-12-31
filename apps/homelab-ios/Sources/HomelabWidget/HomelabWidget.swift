@@ -7,10 +7,7 @@ import WidgetKit
 /// interval as a hint and may honour it hours late, so these show what was true
 /// the last time the system let them look.
 ///
-/// There are three of them because one was not enough: runs answer "did my
-/// deploy work", health answers "is anything down", and pull requests answer
-/// "is there something waiting for me". Each offers the home-screen families
-/// and, where the content fits in a sentence, the lock-screen ones too.
+/// The server decides what each one says. They differ only in what they are about.
 @main
 struct HomelabWidgetBundle: WidgetBundle {
     var body: some Widget {
@@ -20,59 +17,76 @@ struct HomelabWidgetBundle: WidgetBundle {
     }
 }
 
-// MARK: Shared plumbing
+// The kinds identify widgets that people have already placed, so they never change.
 
-enum WidgetData {
-    static func enabled(_ id: String) -> Bool {
-        UserDefaults(suiteName: HomelabConfiguration.iOS.appGroup)?
-            .stringArray(forKey: "enabledWidgets")?.contains(id) == true
-    }
-
-    static var snapshotCache: SnapshotCache {
-        SnapshotCache(appGroup: HomelabConfiguration.iOS.appGroup ?? "")
-    }
-
-    static var healthCache: HealthCache {
-        HealthCache(appGroup: HomelabConfiguration.iOS.appGroup ?? "")
-    }
-
-    /// How long until the system is next asked to refresh. A request, not a
-    /// promise.
-    static func nextRefresh(active: Bool) -> Date {
-        // A run in flight changes minute to minute; an idle homelab does not.
-        Date().addingTimeInterval(active ? 5 * 60 : 15 * 60)
-    }
-
-    /// The latest run of each workflow and the open pull requests — never a
-    /// run's history, which no widget draws and which a refresh budget the
-    /// system is watching would not thank us for.
-    ///
-    /// Both halves every time, even for a widget that shows one of them: all
-    /// three widgets share the App Group snapshot, so a fetch that wrote back
-    /// only the runs would delete the pull requests out from under the one that
-    /// draws them.
-    static func fetchStatus() async -> StatusSnapshot? {
-        guard let backend = await Backend.current(), backend.manifest.repository != nil else { return nil }
-        let client = backend.deployments
-
-        do {
-            var runs: [DispatchableWorkflow: WorkflowRunSummary] = [:]
-            for workflow in backend.manifest.workflows {
-                runs[workflow] = try await client.latestRun(for: workflow)
-            }
-            let pullRequests = try await client.openPullRequests()
-            return StatusSnapshot.make(runs: runs, pullRequests: pullRequests, lastRefreshedAt: Date(), workflows: backend.manifest.workflows)
-        } catch {
-            // Preserve the last complete snapshot if any GitHub read failed.
-            return nil
+struct HomelabStatusWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "HomelabStatus", provider: PageProvider(subject: .deployments)) { entry in
+            WidgetSurface(route: "home") { WidgetFaceView(entry: entry, name: "Homelab") }
         }
+        .configurationDisplayName("Workflows")
+        .description("What each workflow last did.")
+        .supportedFamilies([
+            .systemSmall, .systemMedium, .systemLarge, .accessoryCircular, .accessoryRectangular, .accessoryInline,
+        ])
+    }
+}
+
+struct HomelabHealthWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "HomelabHealth", provider: PageProvider(subject: .health)) { entry in
+            WidgetSurface(route: "health") { WidgetFaceView(entry: entry, name: "Services") }
+        }
+        .configurationDisplayName("Service health")
+        .description("How many monitored endpoints are up, and which are not.")
+        .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular, .accessoryInline])
+    }
+}
+
+struct HomelabPullRequestsWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "HomelabPullRequests", provider: PageProvider(subject: .pulls)) { entry in
+            WidgetSurface(route: "deployments") { WidgetFaceView(entry: entry, name: "Pull requests") }
+        }
+        .configurationDisplayName("Pull requests")
+        .description("Open pull requests, and how many are ready to merge.")
+        .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular, .accessoryInline])
+    }
+}
+
+// MARK: Timeline
+
+struct PageEntry: TimelineEntry {
+    let date: Date
+    /// Nil until the server has answered once.
+    let page: WidgetPage?
+}
+
+struct PageProvider: TimelineProvider {
+    let subject: WidgetSubject
+
+    func placeholder(in context: Context) -> PageEntry { PageEntry(date: Date(), page: nil) }
+
+    func getSnapshot(in context: Context, completion: @escaping (PageEntry) -> Void) {
+        let page = WidgetPages.offers(subject) ? WidgetPages().saved(subject) : nil
+        completion(PageEntry(date: Date(), page: page))
     }
 
-    static func fetchHealth() async -> HealthSnapshot? {
-        guard let backend = await Backend.current(),
-              let snapshot = try? await backend.services(),
-              !snapshot.services.isEmpty else { return nil }
-        return snapshot
+    func getTimeline(in context: Context, completion: @escaping (Timeline<PageEntry>) -> Void) {
+        guard WidgetPages.offers(subject) else {
+            completion(Timeline(entries: [PageEntry(date: Date(), page: nil)], policy: .never))
+            return
+        }
+        let handler = UncheckedSendable(completion)
+        let subject = self.subject
+        Task {
+            let page = await WidgetPages().latest(subject)
+            let now = Date()
+            var entries = [PageEntry(date: now, page: page)]
+            if let page, !page.isExpired(at: now) { entries.append(PageEntry(date: page.expiresAt, page: page)) }
+            // A request, not a promise.
+            handler.value(Timeline(entries: entries, policy: .after(now.addingTimeInterval(page?.pause ?? 15 * 60))))
+        }
     }
 }
 
@@ -104,7 +118,7 @@ struct WidgetSurface<Content: View>: View {
 
     private let content: Content
 
-    init(route: String = "home", @ViewBuilder content: () -> Content) {
+    init(route: String, @ViewBuilder content: () -> Content) {
         self.route = route
         self.content = content()
     }
@@ -118,39 +132,5 @@ struct WidgetSurface<Content: View>: View {
             .containerBackground(for: .widget) {
                 Palette.forScheme(colorScheme).canvas
             }
-    }
-}
-
-/// The line every widget carries at the top: a dot, a name, and a clock when
-/// what is on screen came out of the cache rather than off the network.
-struct WidgetHeader: View {
-    @Environment(\.palette) private var palette
-
-    let title: String
-    let tint: Color
-    let isStale: Bool
-    var refreshedAt: Date? = nil
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Circle()
-                .fill(tint)
-                .frame(width: 8, height: 8)
-            Text(title)
-                .font(WidgetTypeface.detail.weight(.semibold))
-                .foregroundStyle(palette.textSecondary)
-            Spacer(minLength: 0)
-            if let refreshedAt {
-                Text(RelativeTime.ago(refreshedAt))
-                    .font(WidgetTypeface.detail)
-                    .foregroundStyle(palette.textTertiary)
-            }
-            if isStale {
-                Image(systemName: "clock.arrow.circlepath")
-                    .font(WidgetTypeface.detail)
-                    .foregroundStyle(palette.textSecondary)
-                    .accessibilityLabel("Cached data")
-            }
-        }
     }
 }

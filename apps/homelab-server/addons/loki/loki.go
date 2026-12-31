@@ -23,7 +23,7 @@ import (
 func Definition(area *addon.Area, products *logs.Products) addon.Definition {
 	return addon.Definition{
 		ID:    "loki",
-		Area:  area,
+		Areas: []*addon.Area{area},
 		Views: []addon.View{{Name: "logs", Tab: "health"}},
 		Configure: addon.Service(func(connection addon.Connection) []addon.Operation {
 			products.UseSource(client{connection})

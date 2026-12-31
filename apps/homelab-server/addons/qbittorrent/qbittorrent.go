@@ -18,8 +18,8 @@ import (
 
 func Definition(area *addon.Area, products *media.Products) addon.Definition {
 	return addon.Definition{
-		ID:   "qbittorrent",
-		Area: area,
+		ID:    "qbittorrent",
+		Areas: []*addon.Area{area},
 		Views: []addon.View{
 			{Area: area.ID, Name: "downloads", Tab: "media"},
 		},

@@ -20,42 +20,6 @@ extension DeploymentService {
     }
 }
 
-public struct HomelabDeploymentService: DeploymentService {
-    let transport: any GitHubTransport
-
-    public func recentRuns(
-        for workflow: DispatchableWorkflow,
-        limit: Int
-    ) async throws(GitHubFailure) -> [WorkflowRunSummary] {
-        let summaries = try await transport.send(.get("runs/\(workflow.fileName)?limit=\(limit)"))
-        return try decode([WorkflowRunSummary].self, from: summaries)
-    }
-
-    public func openPullRequests() async throws(GitHubFailure) -> [PullRequestSummary] {
-        let summaries = try await transport.send(.get("pulls"))
-        return try decode([PullRequestSummary].self, from: summaries)
-    }
-
-    public func pullRequestDescription(number: Int) async throws(GitHubFailure) -> PullRequestDescription {
-        let path = "pulls/\(number)"
-        let data = try await transport.send(.get(path))
-        let payload = try decode(PullRequestDescriptionPayload.self, from: data)
-        return PullRequestDescription(body: payload.body ?? "", baseBranch: payload.base.ref)
-    }
-
-    public func dispatch(_ workflow: DispatchableWorkflow) async throws(GitHubFailure) {
-        _ = try await transport.send(.post("dispatch/\(workflow.fileName)"))
-    }
-
-    public func cancelRun(identifier: Int) async throws(GitHubFailure) {
-        _ = try await transport.send(.post("cancel/\(identifier)"))
-    }
-
-    public func squashMerge(pullRequestNumber: Int) async throws(GitHubFailure) {
-        _ = try await transport.send(.put("merge/\(pullRequestNumber)"))
-    }
-}
-
 public struct GitHubClient: DeploymentService {
     private let transport: any GitHubTransport
     private let repository: RepositoryReference

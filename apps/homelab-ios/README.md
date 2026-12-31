@@ -5,8 +5,9 @@ actionable problem, then the summary tiles and a feed of deployments and the
 whole household's media requests, newest first. The feed loads older events as
 you scroll. Its rows are read-only, and the server supplies their wording, icon
 and colour.
-A failed refresh immediately marks the previous reading as old. Otherwise
-Home and the widgets mark readings stale after ten minutes.
+The server decides what comes first and what each tile says. A failed refresh
+keeps the last page and marks it as old. A widget marks its reading as old after
+the time that the server gives, which is 30 minutes.
 
 - **Deployments** combines workflow actions, run history and pull requests.
 - **Health** groups services, host charts and logs. Only readings at the end
@@ -61,8 +62,8 @@ compile is what there is to prove.
 
 ## How it differs from the macOS app
 
-The two share HomelabCore models and polling logic. iOS authenticates with
-Authelia through the backend. macOS keeps its existing GitHub sign-in.
+iOS draws screens that the server describes and authenticates with Authelia.
+macOS works out its own from GitHub and Prometheus, with its GitHub sign-in.
 
 - **GitHub writes are behind Face ID.** Trigger, cancel and merge all deploy. Reads are
   not gated — a status glance should not cost a prompt.
@@ -78,17 +79,16 @@ Three of them, each in the gallery under its own name:
 
 | Widget | Shows | Families |
 |---|---|---|
-| Workflows | The three Run Rows and the worst of them | small, medium, large, circular, rectangular, inline |
+| Workflows | What each workflow last did, and the one that most needs a look | small, medium, large, circular, rectangular, inline |
 | Service health | How many endpoints are up, and which are not | small, medium, rectangular, inline |
 | Pull requests | Open count, how many are ready, the top three | small, medium, rectangular, inline |
 
-The GitHub widgets share one App Group snapshot, so every refresh writes back both the runs
-and the pull requests — a fetch that saved only its own half would delete the
-other widget's data.
+One view draws all three from `GET /v1/widgets/{deployments,health,pulls}`. A page
+holds the text for every size twice: once for now, and once for when it is too old.
+The widget only picks between them and works out "2h ago".
 
 Widgets use a separate read-only credential in the shared App Group
-Keychain. When it is unavailable, enabled widgets fall back to shared
-snapshots. Service-only results stay separate from full host readings.
+Keychain. When it or the server is unavailable, a widget shows its last page.
 
 ## The Health tab
 
@@ -99,14 +99,13 @@ alert rule uses — and the host charts from `node_*`.
 Charts retain older samples when a host stops reporting.
 The app sends the chosen time window to `GET /v1/health` and draws the page
 that comes back. The server decides the wording, the thresholds, the numbers
-and the tones, in `internal/health`. Home and the widget still work out their
-own summary from the older `/v1/addons/prometheus` readings.
+and the tones, in `internal/health`.
 
 ## Deployments
 
 The app draws `GET /v1/deployments` and posts the path of a button to use it.
 The server decides which buttons a person gets, what Face ID says and how soon to
-refresh. Home and the widgets still read the older `/v1/addons/github` summaries.
+refresh.
 
 ## Logs under Health
 

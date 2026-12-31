@@ -202,18 +202,14 @@ func (v viewer) history(workflows []deployments.Workflow) []runRow {
 
 func (v viewer) pulls(pulls []deployments.PullRequest) pullSection {
 	section := pullSection{Heading: "Pull requests", Rows: make([]pullRow, 0, len(pulls))}
-	ready := 0
 	for _, pull := range pulls {
-		if pull.CanMerge() {
-			ready++
-		}
 		number := strconv.Itoa(pull.Number)
 		section.Rows = append(section.Rows, pullRow{
 			Path: "deployments/pulls/" + number, Name: "Pull request #" + number, Title: pull.Title,
 			Detail: v.credit(pull), Symbol: symbol(pull), Status: readiness(pull), Action: v.merge(pull, "Merge"),
 		})
 	}
-	section.Summary = fmt.Sprintf("%d open · %d ready", len(pulls), ready)
+	section.Summary = fmt.Sprintf("%d open · %d ready", len(pulls), ready(pulls))
 	if len(pulls) == 0 {
 		section.Empty = &screen.Empty{
 			Title: "No open pull requests", Message: v.forge.Name() + " reports no open pull requests.",

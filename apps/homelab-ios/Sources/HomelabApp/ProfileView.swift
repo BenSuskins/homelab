@@ -20,7 +20,7 @@ struct ProfileView: View {
     @State private var mediaSignOutError: String?
     @AppStorage(AppAppearance.preferenceKey) private var appearanceRawValue = AppAppearance.system.rawValue
 
-    private var state: AppState? { session.appState }
+    private var repository: RepositoryReference { session.backend?.manifest.repository ?? .homelab }
 
     var body: some View {
         NavigationStack {
@@ -123,13 +123,13 @@ struct ProfileView: View {
     }
 
     @ViewBuilder private var repositoryRows: some View {
-        DetailRow(label: "Repository", value: state?.repository.slug ?? RepositoryReference.homelab.slug)
+        DetailRow(label: "Repository", value: repository.slug)
         RowDivider(leading: 0, trailing: 0)
-        DetailRow(label: "Branch", value: state?.repository.defaultBranch ?? "main")
+        DetailRow(label: "Branch", value: repository.defaultBranch)
         RowDivider(leading: 0, trailing: 0)
         DetailRow(
             label: "Last refresh",
-            value: state?.snapshot.lastRefreshedAt.map { RelativeTime.ago($0) } ?? "—"
+            value: session.homeScreens.page.map { RelativeTime.ago($0.updatedAt) } ?? "—"
         )
     }
 

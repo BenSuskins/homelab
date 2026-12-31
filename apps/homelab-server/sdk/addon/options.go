@@ -1,9 +1,6 @@
 package addon
 
-import (
-	"fmt"
-	"time"
-)
+import "fmt"
 
 // Option validates a YAML value and returns its public representation.
 type (
@@ -38,10 +35,4 @@ func Limit(raw any) (any, bool) {
 func Boolean(raw any) (any, bool) {
 	value, ok := raw.(bool)
 	return value, ok
-}
-
-func RefreshInterval(raw any) (any, bool) {
-	text, _ := raw.(string)
-	duration, err := time.ParseDuration(text)
-	return int(duration.Seconds()), err == nil && duration >= 10*time.Second && duration <= time.Hour
 }

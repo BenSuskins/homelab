@@ -19,7 +19,7 @@ var problems = map[string]string{
 }
 
 func (m monitor) Services(ctx context.Context) (health.Services, error) {
-	found, err := m.snapshot(ctx, time.Now().Unix())
+	found, err := m.snapshot(ctx)
 	if err != nil {
 		return health.Services{}, err
 	}
@@ -50,7 +50,7 @@ func (m monitor) Hosts(ctx context.Context, selected health.Window) ([]health.Ho
 
 func line(lines []series, host string) []health.Point {
 	for _, entry := range lines {
-		if entry.Labels["host"] != host {
+		if entry.Host != host {
 			continue
 		}
 		points := make([]health.Point, 0, len(entry.Points))

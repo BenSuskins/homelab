@@ -171,12 +171,9 @@ ordering. Home remains available for account access.
 layout:
   tabs:
     home:
-      - view: github.activity
-        options: {limit: 5, show_duration: false}
-      - view: prometheus.summary
-        options: {refresh_interval: 30s}
       - view: media.my_requests
         options: {limit: 4, hide_when_empty: true}
+      - view: homelab.summary
       - view: homelab.events
     deployments: [github.workflows, github.run_history, github.pull_requests]
     health: [prometheus.services, prometheus.hosts, loki.logs]
@@ -186,10 +183,9 @@ layout:
 
 The sample configuration lists every built-in placement. Each view declares
 its supported options in the corresponding package under `addons/`. Limits range from 1 to
-100. A limit on activity or run history displays a timeline of loaded runs.
-Without it, Home features one workflow and Deployments retains its existing
-cards. The optional refresh interval applies while Home is open, from 10s to
-1h. Invalid options, unavailable views and duplicate placements fail startup.
+100. Invalid options, unavailable views and duplicate placements fail startup.
+`homelab.summary` replaces `github.activity` and `prometheus.summary`, which no
+longer exist. Remove those two from a layout before updating.
 
 ## Home feed
 
@@ -269,11 +265,21 @@ trusted CA bundle for module downloads behind an enterprise proxy.
 
 The gateway registers routes at startup. The session service uses Authelia
 and encrypted file storage through separate interfaces. The manifest carries
-navigation, placements and public addon settings. GitHub produces native
-run and PR summaries. Plex selects the configured library and builds arrivals
+navigation, placements and public addon settings. Plex selects the configured library and builds arrivals
 and watch history. Prometheus and Loki generate queries from metric IDs and
 filters. The server builds dashboards, streams log entries, calculates
 transfer progress and applies queue commands. GitHub recovery uses the device's own grant.
+
+### Home and the widgets
+
+`internal/home` puts the summary of every subject on one screen, `GET /v1/home`. A
+subject implements `home.Source`, next to its own pages, and joins the list in
+`addons/registry.go`. The first one with an alert gives Home its headline. Each has
+eight seconds to answer. While a product is away, Home shows its last known tiles
+and everything else as usual.
+
+`GET /v1/widgets/{deployments,health,pulls}` describes a widget in all of its sizes.
+Only these three routes accept the widget's own credential, besides the manifest.
 
 ### Deployments
 

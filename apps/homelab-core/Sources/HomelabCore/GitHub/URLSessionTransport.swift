@@ -4,16 +4,14 @@ import Foundation
 public struct URLSessionTransport: GitHubTransport {
     private let session: URLSession
     private let tokens: any TokenProviding
-    private let apiRoot: URL
+    private let apiRoot = URL(string: "https://api.github.com")!
 
     public init(
         tokens: any TokenProviding,
-        session: URLSession = .shared,
-        apiRoot: URL = URL(string: "https://api.github.com")!
+        session: URLSession = .shared
     ) {
         self.tokens = tokens
         self.session = session
-        self.apiRoot = apiRoot
     }
 
     public func send(_ request: GitHubRequest) async throws(GitHubFailure) -> Data {
@@ -73,10 +71,7 @@ public struct URLSessionTransport: GitHubTransport {
         case .rest(let method, let path, let fields):
             // Built by string rather than `appendingPathComponent`, which
             // percent-escapes the `?` and turns a query into part of the path.
-            let root = apiRoot.absoluteString.hasSuffix("/")
-                ? String(apiRoot.absoluteString.dropLast())
-                : apiRoot.absoluteString
-            guard let url = URL(string: "\(root)/\(path)") else {
+            guard let url = URL(string: "\(apiRoot.absoluteString)/\(path)") else {
                 throw GitHubFailure.malformedResponse("Bad path: \(path)")
             }
             urlRequest = URLRequest(url: url)

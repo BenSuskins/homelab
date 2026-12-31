@@ -27,7 +27,7 @@ func (c Client) Name() string { return c.Product }
 // Definition describes an addon that only adds a searcher to the media area.
 func Definition(id, secret string, area *addon.Area, use func(addon.Connection)) addon.Definition {
 	return addon.Definition{
-		ID: id, Area: area, SecretEnv: secret,
+		ID: id, Areas: []*addon.Area{area}, SecretEnv: secret,
 		Configure: addon.Service(func(connection addon.Connection) []addon.Operation {
 			use(connection)
 			return nil

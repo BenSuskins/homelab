@@ -33,9 +33,7 @@
 		AC1B503D339C4B2979430236 /* MediaStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFFDF72EAB870C12DD882DC8 /* MediaStore.swift */; };
 		BD114B7B52884743A6D162FA /* DownloadsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84656F2B28454E35A3B213DE /* DownloadsView.swift */; };
 		ECE6BE8DDF8C0C6BEC371AC1 /* ProfileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F320F278430EDA72B2AE57CD /* ProfileView.swift */; };
-		13E8C61B2556126D814B9FCC /* StatusWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E3F55A4814378F280AD8DFB /* StatusWidget.swift */; };
-		9137C4BC4385D56D30497A59 /* HealthWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = CFCCBA85D2DBA69EB2170159 /* HealthWidget.swift */; };
-		18EC96732C710E7ED696A48D /* PullRequestsWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C41FEC9BD25D38E5002A542 /* PullRequestsWidget.swift */; };
+		13E8C61B2556126D814B9FCC /* WidgetFaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E3F55A4814378F280AD8DFB /* WidgetFaceView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -93,9 +91,7 @@
 		E4FD613B84A9930868B72256 /* MediaBrowseView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaBrowseView.swift; sourceTree = "<group>"; };
 		FFFDF72EAB870C12DD882DC8 /* MediaStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaStore.swift; sourceTree = "<group>"; };
 		84656F2B28454E35A3B213DE /* DownloadsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadsView.swift; sourceTree = "<group>"; };
-		5E3F55A4814378F280AD8DFB /* StatusWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusWidget.swift; sourceTree = "<group>"; };
-		CFCCBA85D2DBA69EB2170159 /* HealthWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthWidget.swift; sourceTree = "<group>"; };
-		3C41FEC9BD25D38E5002A542 /* PullRequestsWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PullRequestsWidget.swift; sourceTree = "<group>"; };
+		5E3F55A4814378F280AD8DFB /* WidgetFaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetFaceView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -161,9 +157,7 @@
 				B311B40B03C7E98009525D02 /* HomelabWidget.entitlements */,
 				08651508EB54B059E554563C /* HomelabWidget.swift */,
 				32ED3A9AC7D6378332669C7D /* Info.plist */,
-				5E3F55A4814378F280AD8DFB /* StatusWidget.swift */,
-				CFCCBA85D2DBA69EB2170159 /* HealthWidget.swift */,
-				3C41FEC9BD25D38E5002A542 /* PullRequestsWidget.swift */,
+				5E3F55A4814378F280AD8DFB /* WidgetFaceView.swift */,
 			);
 			path = HomelabWidget;
 			sourceTree = "<group>";
@@ -323,9 +317,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				7DF7462030EF407F093DD8A9 /* HomelabWidget.swift in Sources */,
-				13E8C61B2556126D814B9FCC /* StatusWidget.swift in Sources */,
-				9137C4BC4385D56D30497A59 /* HealthWidget.swift in Sources */,
-				18EC96732C710E7ED696A48D /* PullRequestsWidget.swift in Sources */,
+				13E8C61B2556126D814B9FCC /* WidgetFaceView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

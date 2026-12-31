@@ -1,7 +1,6 @@
 package github
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"path"
@@ -15,18 +14,12 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
-// Definition offers the summaries that Home and the widgets still draw themselves,
-// and puts GitHub behind the deployments port.
-func Definition(area *addon.Area, desk *deployments.Desk) addon.Definition {
+// Definition puts GitHub behind the deployments port.
+func Definition(desk *deployments.Desk, areas ...*addon.Area) addon.Definition {
 	return addon.Definition{
-		ID:   "github",
-		Area: area,
+		ID:    "github",
+		Areas: areas,
 		Views: []addon.View{
-			{
-				Name:    "activity",
-				Tab:     "home",
-				Options: addon.Options{"limit": addon.Limit, "show_duration": addon.Boolean},
-			},
 			{Name: "workflows", Tab: "deployments", Options: addon.Options{"limit": addon.Limit}},
 			{Name: "run_history", Tab: "deployments", Options: addon.Options{"limit": addon.Limit}},
 			{Name: "status", Widget: true},
@@ -104,35 +97,8 @@ type client struct {
 }
 
 func (config settings) operations(connection addon.Connection) []addon.Operation {
-	provider := client{config, connection}
 	return []addon.Operation{
-		{
-			Pattern:  "GET /v1/addons/github/runs/{workflow}",
-			Audience: addon.MembersAndWidgets,
-			Handle:   provider.runs,
-		},
-		{Pattern: "GET /v1/addons/github/pulls", Audience: addon.MembersAndWidgets, Handle: provider.pulls},
-		{
-			Pattern:  "GET /v1/addons/github/pulls/{number}",
-			Audience: addon.Members,
-			Handle:   provider.action("/pulls/{number}", ""),
-		},
-		{
-			Pattern:  "POST /v1/addons/github/dispatch/{workflow}",
-			Audience: addon.Administrators,
-			Handle:   provider.dispatch,
-		},
-		{
-			Pattern:  "POST /v1/addons/github/cancel/{id}",
-			Audience: addon.Administrators,
-			Handle:   provider.action("/actions/runs/{id}/cancel", "{}"),
-		},
-		{
-			Pattern:  "PUT /v1/addons/github/merge/{number}",
-			Audience: addon.Administrators,
-			Handle:   provider.action("/pulls/{number}/merge", `{"merge_method":"squash"}`),
-		},
-		{Pattern: "GET /v1/images/u/{id}", Audience: addon.Members, Handle: provider.avatar},
+		{Pattern: "GET /v1/images/u/{id}", Audience: addon.Members, Handle: client{config, connection}.avatar},
 	}
 }
 
@@ -149,45 +115,4 @@ func (provider client) headers() http.Header {
 	headers.Set("Authorization", "Bearer "+provider.Secret)
 	headers.Set("Content-Type", "application/json")
 	return headers
-}
-
-func (provider client) action(template, body string) http.HandlerFunc {
-	return func(response http.ResponseWriter, request *http.Request) {
-		outbound := upstream.Request{
-			Origin: provider.Origin, Path: upstream.NumericPath(request, "/repos/"+provider.Repository+template),
-			Headers: provider.headers(), Body: body,
-			Response: func(result *http.Response, _ http.Header) {
-				if result.StatusCode == http.StatusUnauthorized {
-					result.StatusCode = http.StatusForbidden
-				}
-			},
-		}
-		outbound.Send(response, request, provider.Transport)
-	}
-}
-
-func (provider client) dispatch(response http.ResponseWriter, request *http.Request) {
-	workflow := request.PathValue("workflow")
-	if !slices.Contains(provider.Workflows, workflow) {
-		response.WriteHeader(400)
-		return
-	}
-	var input struct {
-		Ref    string            `json:"ref"`
-		Inputs map[string]string `json:"inputs,omitempty"`
-	}
-	if request.ContentLength != 0 {
-		if err := json.NewDecoder(request.Body).Decode(&input); err != nil ||
-			input.Ref != "" && input.Ref != provider.Branch {
-			response.WriteHeader(400)
-			return
-		}
-	}
-	input.Ref = provider.Branch
-	payload, err := json.Marshal(input)
-	if err != nil {
-		response.WriteHeader(400)
-		return
-	}
-	provider.action("/actions/workflows/"+workflow+"/dispatches", string(payload))(response, request)
 }

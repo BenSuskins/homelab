@@ -106,7 +106,10 @@ type Tile struct {
 	Symbol string `json:"symbol"`
 	Tone   string `json:"tone"`
 	Alert  string `json:"alert,omitempty"`
+	Detail string `json:"detail,omitempty"`
 	Trend  *Trend `json:"trend,omitempty"`
+	// Opens is the place in the app that the tile leads to, as an address with the app's own scheme.
+	Opens string `json:"opens,omitempty"`
 }
 
 // Trend is a small chart, oldest point first. Empty replaces it when there are too few points.
@@ -125,4 +128,70 @@ type Point struct {
 type Status struct {
 	Label string `json:"label"`
 	Tone  string `json:"tone"`
+}
+
+// Widget is a page for the Home and Lock Screen. A widget often can't reach the server, so
+// the page also says what to show once it is too old.
+type Widget struct {
+	// Updated and Expires are in Unix seconds. Refresh is how many seconds to leave.
+	Updated int64 `json:"updated"`
+	Expires int64 `json:"expires"`
+	Refresh int   `json:"refresh"`
+	Now     Face  `json:"now"`
+	Expired Face  `json:"expired"`
+}
+
+// Face is a widget in each of its sizes.
+type Face struct {
+	Tone  string    `json:"tone"`
+	Small SmallFace `json:"small"`
+	Wide  WideFace  `json:"wide"`
+	Lock  LockFace  `json:"lock"`
+}
+
+// SmallFace shows one thing. Value is a number to draw large, and Title is a name.
+type SmallFace struct {
+	Heading string `json:"heading"`
+	Value   string `json:"value,omitempty"`
+	Title   string `json:"title,omitempty"`
+	Detail  string `json:"detail"`
+	// Time is in Unix seconds. The app adds how long ago it was to Detail.
+	Time     int64  `json:"time,omitempty"`
+	Footnote string `json:"footnote,omitempty"`
+	// FootnoteTone is empty for ordinary text.
+	FootnoteTone string `json:"footnoteTone,omitempty"`
+	// Bars hold the tone of one thing each.
+	Bars []string `json:"bars,omitempty"`
+}
+
+// WideFace has room for a list. Value and Detail stand beside it.
+type WideFace struct {
+	Heading string      `json:"heading"`
+	Value   string      `json:"value,omitempty"`
+	Detail  string      `json:"detail,omitempty"`
+	Rows    []WidgetRow `json:"rows"`
+	// Empty replaces the list when it has no rows.
+	Empty string `json:"empty,omitempty"`
+	// Footnote only fits the largest size.
+	Footnote string `json:"footnote,omitempty"`
+}
+
+type WidgetRow struct {
+	Title  string `json:"title"`
+	Detail string `json:"detail,omitempty"`
+	Time   int64  `json:"time,omitempty"`
+	Tone   string `json:"tone"`
+}
+
+// LockFace has no colour of its own, so Symbol says how things are.
+type LockFace struct {
+	Symbol string `json:"symbol"`
+	// Short is a word under the symbol in the circular widget.
+	Short   string `json:"short"`
+	Heading string `json:"heading"`
+	Title   string `json:"title"`
+	Detail  string `json:"detail,omitempty"`
+	Time    int64  `json:"time,omitempty"`
+	// Inline is all that fits above the clock.
+	Inline string `json:"inline"`
 }
