@@ -9,18 +9,21 @@ import (
 	"github.com/BenSuskins/homelab/apps/homelab-server/addons/radarr"
 	"github.com/BenSuskins/homelab/apps/homelab-server/addons/seerr"
 	"github.com/BenSuskins/homelab/apps/homelab-server/addons/sonarr"
+	"github.com/BenSuskins/homelab/apps/homelab-server/internal/health"
+	healthapi "github.com/BenSuskins/homelab/apps/homelab-server/internal/health/httpapi"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/media"
-	"github.com/BenSuskins/homelab/apps/homelab-server/internal/media/httpapi"
+	mediaapi "github.com/BenSuskins/homelab/apps/homelab-server/internal/media/httpapi"
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
 )
 
 // Builtins is the production composition root. Order determines default placement.
 func Builtins() []addon.Definition {
 	products := new(media.Products)
-	area := httpapi.Area(products)
+	area := mediaapi.Area(products)
+	monitors := new(health.Products)
 	return []addon.Definition{
 		github.Definition(),
-		prometheus.Definition(),
+		prometheus.Definition(healthapi.Area(monitors), monitors),
 		loki.Definition(),
 		qbittorrent.Definition(area, products),
 		plex.Definition(area, products),

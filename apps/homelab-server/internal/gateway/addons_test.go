@@ -121,7 +121,7 @@ func addonChecker(test *testing.T, handler http.Handler) func(string, string, st
 
 // route leaves subjects alone and puts product paths under their addon.
 func route(path string) string {
-	if strings.HasPrefix(path, "media/") {
+	if strings.HasPrefix(path, "media/") || strings.HasPrefix(path, "health") {
 		return "/v1/" + path
 	}
 	return "/v1/addons/" + path
@@ -148,6 +148,12 @@ func exerciseAddons(check func(string, string, string, string, int, string), use
 	check(user, "GET", "github/runs/update.yml?limit=1", "", 200, "queued")
 	check(widget, "GET", "prometheus/services", "", 200, "web")
 	check(user, "GET", "prometheus/dashboard/hour", "", 200, "0.25")
+	check(user, "GET", "health", "", 200, `"selected":"sixHours"`)
+	check(user, "GET", "health?window=hour", "", 200, `"title":"Services up","value":"1/1"`)
+	check(user, "GET", "health?window=year", "", 400, "not available")
+	check(widget, "GET", "health", "", 403, "")
+	check(user, "GET", "health/hosts/lab?window=hour", "", 200, `"title":"Host healthy"`)
+	check(user, "GET", "health/hosts/other", "", 200, "Host unavailable")
 	check(user, "GET", "loki/logs?seconds=3600", "", 200, "hello")
 	check(widget, "GET", "loki/logs?seconds=3600", "", 403, "")
 	exerciseDownloads(check, user, widget)

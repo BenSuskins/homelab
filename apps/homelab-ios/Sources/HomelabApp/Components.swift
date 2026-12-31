@@ -129,7 +129,7 @@ struct DashboardTile: View {
     /// because a tile's own colour can look much like a status colour.
     var alert: Color? = nil
     var detail: String? = nil
-    var trend: [MetricPoint]? = nil
+    var trend: ScreenTrend? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -153,11 +153,11 @@ struct DashboardTile: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let trend {
-                if trend.count > 1 {
-                    Sparkline(points: trend, tint: shownTint, height: 30)
+                if trend.line.count > 1 {
+                    Sparkline(points: trend.line, tint: shownTint, height: 30)
                         .accessibilityLabel("\(title) trend")
                 } else {
-                    Text("No history for this range")
+                    Text(trend.empty)
                         .font(Typeface.footnote)
                         .foregroundStyle(palette.textSecondary)
                         .frame(minHeight: 30, alignment: .topLeading)
@@ -180,13 +180,14 @@ extension Palette {
     var pullRequests: Color { .pink }
     var mediaRequests: Color { .orange }
 
-    func color(for kind: MetricKind) -> Color {
-        switch kind {
-        case .cpu: accent
-        case .memory: .pink
-        case .disk: .orange
-        case .load: inProgress
-        }
+}
+
+extension DashboardTile {
+    init(_ tile: ScreenTile, palette: Palette) {
+        self.init(
+            title: tile.title, value: tile.value, symbol: tile.symbol, tint: palette.color(forTone: tile.tone),
+            alert: tile.alert.map(palette.color(forTone:)), trend: tile.trend
+        )
     }
 }
 
@@ -623,6 +624,11 @@ extension Palette {
         case "negative": negative
         case "warning": warning
         case "progress": inProgress
+        // Subjects keep one colour on every screen.
+        case "hosts", "cpu": hosts
+        case "services", "load": services
+        case "memory": .pink
+        case "disk": .orange
         default: textSecondary
         }
     }

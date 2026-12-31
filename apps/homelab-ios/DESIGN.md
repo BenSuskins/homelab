@@ -171,7 +171,7 @@ The server names the tab icons, in [`layout.go`](../homelab-server/internal/gate
 - **Activity feed.** Lead with the event's symbol tinted by status, then the title and detail. Put the status pill above the relative time. Rows have no tap action. Stack each row at accessibility text sizes.
 - **Workflow action.** Put the work trigger in a compact button beside the current run status. Keep the external run link separate.
 - **Status and feedback.** Pair the status pill with the item it describes. Keep the last good reading visible during refresh. Place Retry beside failures, and show the last successful read time for stale data.
-- **Charts.** Keep metric sparklines next to their values. Use a stepped line for failed-service counts. Keep the full chart's metric name and units visible.
+- **Charts.** Keep metric sparklines next to their values.
 
 ## Checks
 

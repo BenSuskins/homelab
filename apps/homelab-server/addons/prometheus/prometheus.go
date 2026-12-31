@@ -6,19 +6,26 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/BenSuskins/homelab/apps/homelab-server/internal/health"
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
 )
 
-func Definition() addon.Definition {
+// Definition offers the readings that Home and the widget still draw themselves,
+// and puts Prometheus behind the health port for the Health screens.
+func Definition(area *addon.Area, products *health.Products) addon.Definition {
 	return addon.Definition{
-		ID: "prometheus",
+		ID:   "prometheus",
+		Area: area,
 		Views: []addon.View{
 			{Name: "summary", Tab: "home", Options: addon.Options{"refresh_interval": addon.RefreshInterval}},
 			{Name: "services", Tab: "health"},
 			{Name: "hosts", Tab: "health", Options: addon.Options{"limit": addon.Limit}},
 			{Name: "health", Widget: true},
 		},
-		Configure: addon.Service(operations),
+		Configure: addon.Service(func(connection addon.Connection) []addon.Operation {
+			products.UseMonitor(monitor{client{connection}})
+			return operations(connection)
+		}),
 	}
 }
 
