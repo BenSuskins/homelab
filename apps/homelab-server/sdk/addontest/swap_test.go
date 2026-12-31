@@ -10,7 +10,7 @@ import (
 	"github.com/BenSuskins/homelab/apps/homelab-server/addons/loki"
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addontest"
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 )
 
 type failingCloseBody struct{ *strings.Reader }
