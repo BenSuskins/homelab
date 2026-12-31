@@ -104,23 +104,16 @@ own summary from the older `/v1/addons/prometheus` readings.
 
 ## Logs under Health
 
-Homelab builds the Loki selector from the selected host and container.
-It returns a one-hour history by default. The live WebSocket sends batches
-of entries in the same format as the history response.
+The app sends every choice to `GET /v1/logs` and draws the page that comes back:
+the host, container, range, level and search. `GET /v1/logs/live` is a WebSocket.
+Its first message holds the whole list and later ones only what is new, with the
+number of rows to keep. The server reads the lines apart in `internal/logs`,
+because the collector ships what each container writes and adds no level.
 
-Lines are read apart by `LogRecord`, because `loki.source.docker` ships
-container stdout verbatim — there is no level label to read, and every container
-writes its own format. Three shapes are recognised: JSON, logfmt, and plain
-text with a leading timestamp and a bracketed level. From whichever it is, the
-row shows the level, the timestamp the container wrote, the message, and the
-remaining fields as chips; the rest is one tap away on the detail sheet, which
-also carries the raw line in case the parse got something wrong.
-
-A level the line declared (`level=warn`, `"severity":"ERROR"`, a leading
-`[info]`) is treated differently from one guessed out of the words in the line:
-the detail sheet says which it is, and only a declared level is safe to filter
-on. Nothing is ever dropped for being misclassified — the level filter narrows
-what is shown, and the counts on the chips say what it is narrowing from.
+A row shows the level, the time that the container wrote and the message. The
+detail sheet holds the fields, the labels and the raw line, in case the server
+read it wrongly. It also says whether the line declared its level or the server
+inferred it.
 
 ### Request progress
 

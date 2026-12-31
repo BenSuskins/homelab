@@ -46,7 +46,7 @@ struct HomelabApp: App {
                     switch phase {
                     case .background:
                         session.appState?.stop()
-                        session.logMonitor.stopTail()
+                        session.logScreens.pause()
                         // Hand the widget the freshest snapshot on the way out;
                         // this is the moment it is most likely to be looked at.
                         WidgetCenter.shared.reloadAllTimelines()

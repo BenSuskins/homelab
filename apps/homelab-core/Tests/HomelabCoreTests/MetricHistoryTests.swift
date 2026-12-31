@@ -123,39 +123,3 @@ struct HealthSnapshotTests {
         #expect(snapshot.downServices.map(\.name) == ["sonarr"])
     }
 }
-
-@Suite("Log levels")
-struct LogLevelTests {
-    @Test(
-        "reads a level out of the line, because Docker logs carry no level label",
-        arguments: [
-            ("level=error msg=\"boom\"", LogLevel.error),
-            ("ERROR failed to connect", LogLevel.error),
-            ("panic: runtime error", LogLevel.error),
-            ("WARN disk nearly full", LogLevel.warning),
-            ("level=warn retrying", LogLevel.warning),
-            ("level=debug cache hit", LogLevel.debug),
-            ("GET /api/v1/status 200", LogLevel.info),
-        ]
-    )
-    func inferLevel(line: String, expected: LogLevel) {
-        #expect(LogLevel(line: line) == expected)
-    }
-
-    @Test("only the head of the line is scanned")
-    func ignoresLateMentions() {
-        // A line whose payload merely contains the word "error" — a URL, a
-        // field name, a body — is not an error line.
-        let line = String(repeating: "x", count: 120) + " error"
-
-        #expect(LogLevel(line: line) == .info)
-    }
-
-    @Test("only errors and warnings are worth colouring")
-    func notableLevels() {
-        #expect(LogLevel.error.isNotable)
-        #expect(LogLevel.warning.isNotable)
-        #expect(LogLevel.info.isNotable == false)
-        #expect(LogLevel.debug.isNotable == false)
-    }
-}

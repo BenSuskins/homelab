@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"sort"
@@ -13,34 +14,36 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BenSuskins/homelab/apps/homelab-server/internal/logs"
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
 	"github.com/coder/websocket"
 )
 
-func Definition() addon.Definition {
+// Definition puts Loki behind the log port.
+func Definition(area *addon.Area, products *logs.Products) addon.Definition {
 	return addon.Definition{
-		ID:        "loki",
-		Views:     []addon.View{{Name: "logs", Tab: "health"}},
-		Configure: addon.Service(operations),
+		ID:    "loki",
+		Area:  area,
+		Views: []addon.View{{Name: "logs", Tab: "health"}},
+		Configure: addon.Service(func(connection addon.Connection) []addon.Operation {
+			products.UseSource(client{connection})
+			return nil
+		}),
 	}
 }
 
+// client adapts Loki to the log port.
 type client struct{ addon.Connection }
 
-func operations(connection addon.Connection) []addon.Operation {
-	provider := client{connection}
-	return []addon.Operation{
-		{Pattern: "GET /v1/addons/loki/logs", Audience: addon.Members, Handle: provider.logs},
-		{Pattern: "GET /v1/addons/loki/live", Audience: addon.Members, Handle: provider.live},
-	}
-}
+func (client) Name() string { return "Loki" }
 
-func selector(filters url.Values) string {
+func selector(query logs.Query) string {
 	var labels []string
-	for _, name := range []string{"host", "container"} {
-		if value := filters.Get(name); value != "" {
-			labels = append(labels, name+"="+strconv.Quote(value))
-		}
+	if query.Host != "" {
+		labels = append(labels, "host="+strconv.Quote(query.Host))
+	}
+	if query.Container != "" {
+		labels = append(labels, "container="+strconv.Quote(query.Container))
 	}
 	if len(labels) == 0 {
 		return `{container=~".+"}`
@@ -52,14 +55,9 @@ type stream struct {
 	Labels map[string]string   `json:"stream"`
 	Values [][]json.RawMessage `json:"values"`
 }
-type entry struct {
-	Timestamp float64           `json:"timestamp"`
-	Labels    map[string]string `json:"labels"`
-	Line      string            `json:"line"`
-}
 
-func entries(streams []stream) []entry {
-	rows := []entry{}
+func entries(streams []stream) []logs.Entry {
+	rows := []logs.Entry{}
 	for _, source := range streams {
 		for _, pair := range source.Values {
 			var raw, line string
@@ -70,12 +68,12 @@ func entries(streams []stream) []entry {
 			if err != nil {
 				continue
 			}
-			rows = append(rows, entry{float64(nanos) / 1e9, source.Labels, line})
+			rows = append(rows, logs.Entry{Time: time.Unix(0, nanos), Labels: source.Labels, Raw: line})
 		}
 	}
 	sort.SliceStable(
 		rows,
-		func(first, second int) bool { return rows[first].Timestamp < rows[second].Timestamp },
+		func(first, second int) bool { return rows[first].Time.Before(rows[second].Time) },
 	)
 	return rows
 }
@@ -106,91 +104,70 @@ func fetch[Data any](ctx context.Context, provider client, path string, params u
 	return payload.Data, nil
 }
 
-func (provider client) logs(response http.ResponseWriter, request *http.Request) {
-	filters := request.URL.Query()
-	seconds, err := strconv.Atoi(filters.Get("seconds"))
-	if err != nil || seconds <= 0 || seconds > 604800 {
-		response.WriteHeader(400)
-		return
-	}
+func (provider client) Read(ctx context.Context, query logs.Query) (logs.Snapshot, error) {
 	now := time.Now()
-	params := url.Values{
-		"start": {strconv.FormatInt(now.Add(-time.Duration(seconds)*time.Second).UnixNano(), 10)},
+	window := url.Values{
+		"start": {strconv.FormatInt(now.Add(-query.Window).UnixNano(), 10)},
 		"end":   {strconv.FormatInt(now.UnixNano(), 10)},
 	}
-	params.Set("query", selector(filters))
-	params.Set("limit", "500")
+	params := maps.Clone(window)
+	params.Set("query", selector(query))
+	params.Set("limit", strconv.Itoa(logs.Limit))
 	params.Set("direction", "backward")
-	ctx := request.Context()
 	data, err := fetch[struct{ Result []stream }](ctx, provider, "query_range", params)
-	if err != nil || data.Result == nil {
-		response.WriteHeader(502)
-		return
+	if err != nil {
+		return logs.Snapshot{}, err
 	}
-	params.Del("query")
-	params.Del("limit")
-	params.Del("direction")
-	hosts, err := fetch[[]string](ctx, provider, "label/host/values", params)
+	if data.Result == nil {
+		return logs.Snapshot{}, errors.New("log query returned no result")
+	}
+	hosts, err := fetch[[]string](ctx, provider, "label/host/values", window)
 	if err != nil {
 		slog.Warn("Loki host labels unavailable")
 	}
-	containers, err := fetch[[]string](ctx, provider, "label/container/values", params)
+	containers, err := fetch[[]string](ctx, provider, "label/container/values", window)
 	if err != nil {
 		slog.Warn("Loki container labels unavailable")
 	}
-	response.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(response).
-		Encode(map[string]any{"entries": entries(data.Result), "hosts": hosts, "containers": containers, "lastRefreshedAt": now.Unix()}); err != nil {
-		slog.Error("Failed to write JSON response")
-	}
+	return logs.Snapshot{Entries: entries(data.Result), Hosts: hosts, Containers: containers}, nil
 }
 
-func (provider client) live(response http.ResponseWriter, request *http.Request) {
-	ctx, cancel := context.WithCancel(request.Context())
-	defer cancel()
+func (provider client) Follow(
+	ctx context.Context, query logs.Query, ready func() error, receive func([]logs.Entry) error,
+) error {
 	params := url.Values{
-		"query": {selector(request.URL.Query())},
+		"query": {selector(query)},
 		"start": {strconv.FormatInt(time.Now().UnixNano(), 10)},
 		"limit": {"100"},
 	}
 	endpoint := "ws" + strings.TrimPrefix(provider.Origin, "http") + "/loki/api/v1/tail?" + params.Encode()
-	transport := &http.Client{
+	source, _, err := websocket.Dial(ctx, endpoint, &websocket.DialOptions{HTTPClient: &http.Client{
 		Transport:     provider.Transport,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
-	source, _, err := websocket.Dial(ctx, endpoint, &websocket.DialOptions{HTTPClient: transport})
+	}})
 	if err != nil {
-		response.WriteHeader(502)
-		return
+		return err
 	}
 	defer func() {
 		if err := source.CloseNow(); err != nil {
-			slog.Error("Failed to close connection")
+			slog.Debug("log stream was already closed")
 		}
 	}()
 	source.SetReadLimit(8 << 20)
-	destination, err := websocket.Accept(response, request, nil)
-	if err != nil {
-		return
+	if err := ready(); err != nil {
+		return err
 	}
-	defer func() {
-		if err := destination.CloseNow(); err != nil {
-			slog.Error("Failed to close connection")
-		}
-	}()
-	ctx = destination.CloseRead(ctx)
 	for {
 		_, frame, err := source.Read(ctx)
 		if err != nil {
-			return
+			return err
 		}
 		var batch struct{ Streams []stream }
-		if json.Unmarshal(frame, &batch) != nil {
-			return
+		if err := json.Unmarshal(frame, &batch); err != nil {
+			return err
 		}
-		data, err := json.Marshal(entries(batch.Streams))
-		if err != nil || destination.Write(ctx, websocket.MessageText, data) != nil {
-			return
+		if err := receive(entries(batch.Streams)); err != nil {
+			return err
 		}
 	}
 }

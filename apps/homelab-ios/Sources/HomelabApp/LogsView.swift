@@ -1,34 +1,24 @@
 import HomelabCore
 import SwiftUI
 
-/// Container logs from Loki, filtered by host and container rather than by a
-/// free-text LogQL box — the label values come from Loki itself, so the pickers
-/// can only produce a selector that matches something.
-///
-/// The filters were four rows of a settings-style form. They are now a row of
-/// menus that reads like a query, which is what it is.
-///
-/// Rows show a line taken apart rather than a line printed: `LogRecord` reads
-/// the level, the timestamp and the message out of whichever shape the
-/// container writes, and the rest of the fields become chips. Tapping a row
-/// opens everything that was parsed out of it, plus the raw line underneath.
+/// Container logs. The server reads the lines apart, filters and counts them.
+/// This screen draws what comes back and holds the list still while someone reads older lines.
 struct LogsView: View {
     var hostFilter: String? = nil
     @Environment(Session.self) private var session
     @Environment(\.palette) private var palette
 
     @State private var isShowingProfile = false
-    @State private var inspected: LokiLogEntry?
-    @State private var heldEntries: [LokiLogEntry]?
+    @State private var inspected: LogPage.Row?
+    @State private var heldRows: [LogPage.Row]?
+    @State private var searchText = ""
 
-    private var displayedEntries: [LokiLogEntry] { heldEntries ?? monitor.visibleEntries }
+    private var logs: LogScreens { session.logScreens }
+    private var rows: [LogPage.Row] { logs.page?.list.rows ?? [] }
     private var pendingCount: Int {
-        guard let heldEntries else { return 0 }
-        let identifiers = Set(heldEntries.map(\.id))
-        return monitor.visibleEntries.filter { !identifiers.contains($0.id) }.count
+        guard let heldRows else { return 0 }
+        return rows.prefix { $0.id != heldRows.first?.id }.count
     }
-
-    private var monitor: LogMonitor { session.logMonitor }
 
     var body: some View {
         ScrollViewReader { position in
@@ -36,38 +26,41 @@ struct LogsView: View {
                 .onScrollGeometryChange(for: Bool.self) { geometry in
                     geometry.contentOffset.y + geometry.contentInsets.top > 180
                 } action: { _, readsOlderLines in
-                    if readsOlderLines && heldEntries == nil { heldEntries = monitor.visibleEntries }
-                    if !readsOlderLines { heldEntries = nil }
+                    if readsOlderLines && heldRows == nil { heldRows = rows }
+                    if !readsOlderLines { heldRows = nil }
                 }
                 .safeAreaInset(edge: .top) {
                     if pendingCount > 0 {
                         Button("\(pendingCount) new lines · Show latest") {
-                            heldEntries = nil
+                            heldRows = nil
                             position.scrollTo("logs-top", anchor: .top)
                         }
                         .buttonStyle(.bordered)
                         .frame(minHeight: 44)
                     }
                 }
-                .refreshable { await monitor.refresh() }
+                .refreshable { await logs.refresh() }
                 .task {
-                    monitor.selectedHost = hostFilter
-                    await monitor.refresh()
-                    monitor.setTailing(true)
+                    searchText = logs.search
+                    await logs.open(host: hostFilter)
+                }
+                .task(id: searchText) {
+                    // Wait for a pause in the typing.
+                    try? await Task.sleep(for: .milliseconds(300))
+                    guard !Task.isCancelled, searchText != logs.search else { return }
+                    heldRows = nil
+                    await logs.find(searchText)
                 }
         }
-        .onChange(of: monitor.search) { _, _ in heldEntries = nil }
-        .onChange(of: monitor.selectedLevel) { _, _ in heldEntries = nil }
         .scrollBounceBehavior(.always, axes: .vertical)
         .scrollIndicators(.hidden)
         .pushedScreen("Logs", profileAction: { isShowingProfile = true })
-        .onDisappear { monitor.stopTail() }
+        .onDisappear { logs.pause() }
         .sheet(isPresented: $isShowingProfile) { ProfileView() }
-        .sheet(item: $inspected) { entry in
-            LogDetailView(entry: entry) { container in
+        .sheet(item: $inspected) { row in
+            LogDetailView(row: row) { isolate in
                 inspected = nil
-                monitor.selectedContainer = container
-                reload()
+                change { await logs.choose(isolate.value, for: isolate.name) }
             }
         }
     }
@@ -75,68 +68,64 @@ struct LogsView: View {
     private var logContent: some View {
         LazyVStack(alignment: .leading, spacing: Metrics.cardSpacing) {
             Color.clear.frame(height: 0).id("logs-top")
-            liveStatus
-            searchField
-            filters
-            if let failure = monitor.failure {
-                RequestFailure(message: failure.displayMessage) { await monitor.refresh() }
-                if !monitor.snapshot.entries.isEmpty {
-                    OffTailnetNotice(detail: "Showing the last successful read")
-                }
+            if let page = logs.page {
+                liveStatus(page)
+                searchField(page.search)
+                filters(page)
             }
-            levels
-            summary
-            if monitor.snapshot.lastRefreshedAt == nil {
-                if monitor.isRefreshing { LoadingRow("Loading logs…") }
-                else if monitor.failure == nil { Text("Logs not loaded. Pull to refresh.") }
-            } else {
-                entries
+            if let failure = logs.failure {
+                RequestFailure(message: screenMessage(failure)) { await logs.resume() }
+                if logs.page != nil { OffTailnetNotice(detail: "Showing the last successful read") }
+            }
+            if let page = logs.page {
+                levels(page.list.levels)
+                summary(page)
+                entries(page.list)
+            } else if logs.isRefreshing {
+                LoadingRow("Loading logs…")
             }
         }
         .screenMargins()
     }
 
-    private var liveStatus: some View {
+    private func liveStatus(_ page: LogPage) -> some View {
         Card {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) {
-                    streamLabel
+                    streamLabel(page)
                     Spacer(minLength: 0)
-                    tailToggle
+                    liveToggle
                 }
                 VStack(alignment: .leading, spacing: 8) {
-                    streamLabel
-                    tailToggle
+                    streamLabel(page)
+                    liveToggle
                 }
             }
         }
     }
 
-    private var streamLabel: some View {
+    private func streamLabel(_ page: LogPage) -> some View {
         HStack(spacing: 12) {
-            DashboardIcon(symbol: "doc.text", tint: monitor.isTailing ? palette.positive : palette.textSecondary)
+            DashboardIcon(symbol: "doc.text", tint: logs.isLive ? palette.positive : palette.textSecondary)
             VStack(alignment: .leading, spacing: 4) {
-                Text(monitor.isTailing ? "Live log stream" : "Log stream paused")
+                Text(logs.isLive ? "Live log stream" : "Log stream paused")
                     .font(Typeface.headline)
                     .foregroundStyle(palette.textPrimary)
-                Text("\(monitor.snapshot.containers.count) containers · latest activity first")
+                Text(page.detail)
                     .font(Typeface.footnote)
                     .foregroundStyle(palette.textSecondary)
             }
         }
     }
 
-    private var searchField: some View {
+    private func searchField(_ prompt: String) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(palette.textTertiary)
-            TextField(
-                "Search message or container",
-                text: Binding(get: { monitor.search }, set: { monitor.search = $0 })
-            )
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
-            .submitLabel(.search)
+            TextField(prompt, text: $searchText)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
         }
         .font(Typeface.body)
         .controlField()
@@ -144,75 +133,36 @@ struct LogsView: View {
 
     // MARK: Controls
 
-    private var filters: some View {
+    private func filters(_ page: LogPage) -> some View {
         VStack(spacing: 8) {
             HStack(spacing: 8) {
-                FilterMenu(
-                    label: "Host",
-                    selection: monitor.selectedHost,
-                    options: monitor.snapshot.hosts,
-                    emptyTitle: "All hosts"
-                ) { host in
-                    monitor.selectedHost = host
-                    reload()
-                }
-
-                FilterMenu(
-                    label: "Container",
-                    selection: monitor.selectedContainer,
-                    options: monitor.snapshot.containers,
-                    emptyTitle: "All containers"
-                ) { container in
-                    monitor.selectedContainer = container
-                    reload()
+                ForEach(page.filters) { filter in
+                    FilterMenu(filter: filter, selection: logs.selection(of: filter)) { option in
+                        change { await logs.choose(option.value, for: filter.name) }
+                    }
                 }
             }
-
-            ScrollView(.horizontal) { rangePicker }
-                .fullWidthStrip()
-        }
-    }
-
-    private var rangePicker: some View {
-        RangePicker(
-            values: LogRange.allCases,
-            selection: LogRange.matching(monitor.range),
-            label: \.label,
-            accessibilityLabel: \.accessibilityLabel
-        ) { range in
-            monitor.range = range.seconds
-            reload()
-        }
-    }
-
-    /// The level filter. Counts rather than bare names, because the useful
-    /// question on this screen is "is there anything red in the last hour" and
-    /// the chips answer it before you tap one.
-    ///
-    /// Filtered on the device: Alloy ships container stdout verbatim, so there
-    /// is no level label for Loki to select on.
-    private var levels: some View {
-        let counts = monitor.levelCounts
-
-        return ScrollView(.horizontal) {
-            HStack(spacing: 8) {
-                LevelChip(
-                    title: "All",
-                    count: counts.values.reduce(0, +),
-                    tint: palette.textSecondary,
-                    isSelected: monitor.selectedLevel == nil
-                ) {
-                    monitor.selectedLevel = nil
+            if let selected = logs.selection(of: page.range) {
+                ScrollView(.horizontal) {
+                    RangePicker(
+                        values: page.range.options, selection: selected,
+                        label: \.label, accessibilityLabel: \.spokenLabel
+                    ) { option in
+                        change { await logs.choose(option.value, for: page.range.name) }
+                    }
                 }
+                .fullWidthStrip()
+            }
+        }
+    }
 
-                ForEach(LogLevel.bySeverity, id: \.self) { level in
-                    LevelChip(
-                        title: level.label,
-                        count: counts[level] ?? 0,
-                        tint: palette.color(for: level),
-                        isSelected: monitor.selectedLevel == level
-                    ) {
-                        monitor.selectedLevel = monitor.selectedLevel == level ? nil : level
+    /// Counts and not bare names, because they answer "is there anything red" before a tap.
+    private func levels(_ levels: [LogPage.Level]) -> some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                ForEach(levels) { level in
+                    LevelChip(level: level, isSelected: logs.isSelected(level)) {
+                        change { await logs.toggle(level) }
                     }
                 }
             }
@@ -220,24 +170,22 @@ struct LogsView: View {
         .fullWidthStrip()
     }
 
-    private var tailToggle: some View {
+    private var liveToggle: some View {
         Button {
-            monitor.setTailing(!monitor.isTailing)
+            if logs.isLive { logs.pause() } else { change { await logs.resume() } }
         } label: {
-            Label(monitor.isTailing ? "Pause" : "Resume", systemImage: monitor.isTailing ? "pause.fill" : "play.fill")
+            Label(logs.isLive ? "Pause" : "Resume", systemImage: logs.isLive ? "pause.fill" : "play.fill")
         }
         .buttonStyle(.homelabCompact)
-        .accessibilityLabel(monitor.isTailing ? "Pause live logs" : "Start live logs")
+        .accessibilityLabel(logs.isLive ? "Pause live logs" : "Start live logs")
     }
 
-    private var summary: some View {
-        SectionHeader("Recent entries") {
-            if monitor.isRefreshing {
+    private func summary(_ page: LogPage) -> some View {
+        SectionHeader(page.heading) {
+            if logs.isRefreshing {
                 ProgressView().controlSize(.mini).tint(palette.textTertiary)
             } else {
-                let shown = monitor.visibleEntries.count
-                let total = monitor.snapshot.entries.count
-                Text(shown == total ? "\(total) lines" : "\(shown) of \(total) lines")
+                Text(page.list.summary)
                     .font(Typeface.footnote)
                     .foregroundStyle(palette.textTertiary)
             }
@@ -247,26 +195,21 @@ struct LogsView: View {
     // MARK: Lines
 
     @ViewBuilder
-    private var entries: some View {
-        let visible = displayedEntries
+    private func entries(_ list: LogPage.List) -> some View {
+        let visible = heldRows ?? list.rows
 
         if visible.isEmpty {
-            EmptyState(
-                title: monitor.snapshot.entries.isEmpty
-                    ? "No logs in this window"
-                    : "Nothing matches these filters",
-                message: monitor.snapshot.entries.isEmpty
-                    ? "Nothing matched the selected host, container and range."
-                    : "\(monitor.snapshot.entries.count) lines were read — "
-                        + "none of them match the level or the search.",
-                symbol: "doc.text.magnifyingglass"
-            )
-
-            if monitor.hasFilters {
-                Button("Clear filters") { monitor.clearFilters() }
-                    .font(Typeface.caption)
-                    .foregroundStyle(palette.accent)
-                    .frame(maxWidth: .infinity)
+            if let empty = list.empty {
+                EmptyState(title: empty.title, message: empty.message, symbol: empty.symbol)
+            }
+            if let clear = list.clear {
+                Button(clear) {
+                    change { await logs.clearFilters() }
+                    searchText = ""
+                }
+                .font(Typeface.caption)
+                .foregroundStyle(palette.accent)
+                .frame(maxWidth: .infinity, minHeight: Metrics.touchTarget)
             }
         } else {
             Card(padding: 0) {
@@ -277,7 +220,7 @@ struct LogsView: View {
                             RowDivider()
                         }
                         Button { inspected = item.element } label: {
-                            LogRow(entry: item.element)
+                            LogRow(row: item.element)
                         }
                         .buttonStyle(.plain)
                     }
@@ -286,27 +229,20 @@ struct LogsView: View {
         }
     }
 
-    private func reload() {
-        heldEntries = nil
-        let shouldResumeTail = monitor.isTailing
-        monitor.stopTail()
-        Task {
-            await monitor.refresh()
-            if shouldResumeTail { monitor.setTailing(true) }
-        }
+    /// Another choice means another list, so let go of the one being read.
+    private func change(_ choice: @escaping @MainActor () async -> Void) {
+        heldRows = nil
+        Task { await choice() }
     }
 }
 
 // MARK: Row
 
-/// A compact entry preview; the detail sheet holds the full structured record.
+/// A compact preview of a line. The detail sheet holds the rest.
 private struct LogRow: View {
-    let entry: LokiLogEntry
+    let row: LogPage.Row
 
     @Environment(\.palette) private var palette
-
-    private var record: LogRecord { entry.record }
-    private var tint: Color { palette.color(for: record.level) }
 
     var body: some View {
         HStack(alignment: .top, spacing: Metrics.rowSpacing) {
@@ -326,8 +262,8 @@ private struct LogRow: View {
                         source
                     }
                 }
-                Text(record.message)
-                    .font(record.isStructured ? Typeface.caption : Typeface.caption.monospaced())
+                Text(row.message)
+                    .font(row.code ? Typeface.caption.monospaced() : Typeface.caption)
                     .foregroundStyle(palette.textPrimary)
                     .lineLimit(3)
                     .multilineTextAlignment(.leading)
@@ -343,39 +279,39 @@ private struct LogRow: View {
     }
 
     private var level: some View {
-        Pill(text: record.level.label, tint: tint)
+        Pill(text: row.level.label, tint: palette.color(forTone: row.level.tone))
     }
 
     private var source: some View {
-        Text([entry.host, entry.container].compactMap { $0 }.joined(separator: " · "))
+        Text(row.source)
             .font(Typeface.footnote.weight(.medium))
             .foregroundStyle(palette.textSecondary)
     }
 
     private var age: some View {
-        Text(RelativeTime.ago(entry.writtenAt))
+        Text(RelativeTime.ago(row.writtenAt))
             .font(Typeface.footnote)
             .foregroundStyle(palette.textTertiary)
     }
-
 }
 
 /// One level and how many lines of it there are.
 private struct LevelChip: View {
-    let title: String
-    let count: Int
-    let tint: Color
+    let level: LogPage.Level
     let isSelected: Bool
     let action: () -> Void
 
     @Environment(\.palette) private var palette
 
     var body: some View {
+        let tint = palette.color(forTone: level.tone)
+        let isDisabled = level.disabled && !isSelected
+
         Button(action: action) {
             HStack(spacing: 4) {
-                Text(title)
+                Text(level.label)
                     .font(Typeface.footnote)
-                Text("\(count)")
+                Text("\(level.count)")
                     .font(Typeface.footnote.monospacedDigit())
                     .foregroundStyle(isSelected ? tint.opacity(0.8) : palette.textTertiary)
             }
@@ -393,37 +329,28 @@ private struct LevelChip: View {
             )
         }
         .buttonStyle(.plain)
-        // A level with nothing in it is still worth showing — it is the
-        // evidence that there are no errors — but it should not invite a tap.
-        .disabled(count == 0 && !isSelected)
-        .opacity(count == 0 && !isSelected ? 0.45 : 1)
+        .disabled(isDisabled)
+        .opacity(isDisabled ? 0.45 : 1)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
-/// A menu of label values, with "all" as the first entry. A menu rather than a
-/// wheel picker: there can be twenty-five containers, and a wheel makes you
-/// scroll through them one at a time.
+/// A menu and not a wheel, because there can be twenty-five containers.
 private struct FilterMenu: View {
     @Environment(\.palette) private var palette
 
-    let label: String
-    let selection: String?
-    let options: [String]
-    let emptyTitle: String
-    let onSelect: (String?) -> Void
+    let filter: ScreenFilter
+    let selection: ScreenFilter.Option?
+    let onSelect: (ScreenFilter.Option) -> Void
 
     var body: some View {
         Menu {
-            Button(emptyTitle) { onSelect(nil) }
-            if !options.isEmpty {
-                Divider()
-                ForEach(options, id: \.self) { option in
-                    Button(option) { onSelect(option) }
-                }
+            ForEach(filter.options) { option in
+                Button(option.label) { onSelect(option) }
             }
         } label: {
             HStack(spacing: 4) {
-                Text(selection ?? emptyTitle)
+                Text(selection?.label ?? filter.label)
                     .font(Typeface.caption.weight(.semibold))
                     .foregroundStyle(palette.textPrimary)
                     .lineLimit(1)
@@ -434,61 +361,15 @@ private struct FilterMenu: View {
             }
             .controlField()
         }
-        .accessibilityLabel(label)
-        .accessibilityValue(selection ?? emptyTitle)
-    }
-}
-
-/// The four windows the log view offers, as a type rather than four tagged
-/// `TimeInterval` literals in a picker.
-enum LogRange: String, CaseIterable, Identifiable {
-    case hour
-    case sixHours
-    case day
-    case week
-
-    var id: String { rawValue }
-
-    var seconds: TimeInterval {
-        switch self {
-        case .hour: 3_600
-        case .sixHours: 21_600
-        case .day: 86_400
-        case .week: 604_800
-        }
-    }
-
-    var label: String {
-        switch self {
-        case .hour: "1h"
-        case .sixHours: "6h"
-        case .day: "24h"
-        case .week: "7d"
-        }
-    }
-
-    var accessibilityLabel: String {
-        switch self {
-        case .hour: "Last hour"
-        case .sixHours: "Last 6 hours"
-        case .day: "Last 24 hours"
-        case .week: "Last 7 days"
-        }
-    }
-
-    /// The monitor stores a `TimeInterval`, so a stored value that is not one
-    /// of these falls back to the nearest offered window rather than leaving
-    /// the control with nothing selected.
-    static func matching(_ interval: TimeInterval) -> LogRange {
-        allCases.min { abs($0.seconds - interval) < abs($1.seconds - interval) } ?? .day
+        .accessibilityLabel(filter.label)
+        .accessibilityValue(selection?.label ?? "")
     }
 }
 
 /// Log timestamps, to the millisecond. Two lines a millisecond apart is the
 /// difference between a cause and a coincidence, so the row shows it.
 ///
-/// Statics for the same reason as `Timestamps` in the core: a formatter is
-/// expensive to build and one of these is hit once per row.
+/// Statics, because a formatter is expensive to build.
 enum LogTime {
     private static let clockFormatter: DateFormatter = {
         let formatter = DateFormatter()

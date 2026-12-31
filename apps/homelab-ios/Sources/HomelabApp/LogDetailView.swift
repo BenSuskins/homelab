@@ -2,26 +2,19 @@ import HomelabCore
 import SwiftUI
 import UIKit
 
-/// One log line, opened.
-///
-/// The list has to truncate — three lines of message, three chips — so this is
-/// where the rest of it lives: every field the line declared, every label Loki
-/// stamped it with, both timestamps, and the raw line underneath them in case
-/// the parse got something wrong. Nothing here is fetched; it is all already in
-/// the entry, which is why it opens instantly and works off the tailnet.
+/// One log line, opened: every field, every label and the raw line underneath, in case
+/// the server read it wrongly. It is all in the row already, so it opens at once.
 struct LogDetailView: View {
-    let entry: LokiLogEntry
-    /// Narrows the list behind the sheet to this line's container. The most
-    /// common thing to want next is "show me everything else this one said".
-    let onIsolateContainer: (String) -> Void
+    let row: LogPage.Row
+    /// Narrows the list behind the sheet to where this line came from.
+    let onIsolate: (LogPage.Detail.Isolate) -> Void
 
     @Environment(\.palette) private var palette
 
     @State private var isShowingRaw = false
     @State private var copied: String?
 
-    private var record: LogRecord { entry.record }
-    private var tint: Color { palette.color(for: record.level) }
+    private var detail: LogPage.Detail { row.detail }
 
     var body: some View {
         NavigationStack {
@@ -29,8 +22,7 @@ struct LogDetailView: View {
                 VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
                     heading
                     message
-                    if !record.fields.isEmpty { fields }
-                    labels
+                    tables
                     raw
                 }
                 .padding(.horizontal, Metrics.gutter)
@@ -45,11 +37,11 @@ struct LogDetailView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        Button("Copy message") { copy(record.message, as: "message") }
-                        Button("Copy raw line") { copy(entry.line, as: "raw line") }
-                        if let container = entry.container {
+                        Button("Copy message") { copy(row.message, as: "message") }
+                        Button("Copy raw line") { copy(detail.raw, as: "raw line") }
+                        if let isolate = detail.isolate {
                             Divider()
-                            Button("Only \(container)") { onIsolateContainer(container) }
+                            Button(isolate.label) { onIsolate(isolate) }
                         }
                     } label: {
                         Image(systemName: "ellipsis.circle")
@@ -81,26 +73,19 @@ struct LogDetailView: View {
         Card {
             VStack(alignment: .leading, spacing: Metrics.rowSpacing) {
                 HStack(spacing: 8) {
-                    Pill(text: record.level.label, tint: tint)
-
-                    // Says whether the level is the line's own word or ours.
-                    // A guess is fine for tinting a row and is not fine as a
-                    // fact on a detail screen, so the screen admits which it is.
-                    Text(record.declaresLevel ? "declared" : "inferred")
+                    Pill(text: row.level.label, tint: palette.color(forTone: row.level.tone))
+                    // A guessed level is fine for a tint, but not as a fact on this screen.
+                    Text(detail.note)
                         .font(Typeface.footnote)
                         .foregroundStyle(palette.textTertiary)
-
                     Spacer(minLength: 0)
-
-                    Pill(text: record.shape.label)
+                    Pill(text: detail.shape)
                 }
 
-                if let container = entry.container {
-                    Button {
-                        onIsolateContainer(container)
-                    } label: {
+                if let title = detail.title, let isolate = detail.isolate {
+                    Button { onIsolate(isolate) } label: {
                         HStack(spacing: 4) {
-                            Text(container)
+                            Text(title)
                                 .font(Typeface.headline)
                                 .foregroundStyle(palette.textPrimary)
                             Image(systemName: "line.3.horizontal.decrease.circle")
@@ -110,26 +95,24 @@ struct LogDetailView: View {
                         }
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(isolate.label)
                 }
 
                 ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .top, spacing: 16) { timestamps }
-                    VStack(alignment: .leading, spacing: 8) { timestamps }
+                    HStack(alignment: .top, spacing: 16) { readings }
+                    VStack(alignment: .leading, spacing: 8) { readings }
                 }
 
-                Text(LogTime.stamp(entry.writtenAt))
+                Text(LogTime.stamp(row.writtenAt))
                     .font(Typeface.footnote)
                     .foregroundStyle(palette.textTertiary)
             }
         }
     }
 
-    @ViewBuilder
-    private var timestamps: some View {
-        Reading(label: "Host", value: entry.host)
-        Reading(label: "Written", value: LogTime.clock(entry.writtenAt))
-        if record.timestamp != nil {
-            Reading(label: "Ingested", value: LogTime.clock(entry.timestamp), tint: palette.textSecondary)
+    private var readings: some View {
+        ForEach(detail.readings) { reading in
+            Reading(label: reading.label, value: reading.value ?? reading.date.map(LogTime.clock))
         }
     }
 
@@ -139,7 +122,7 @@ struct LogDetailView: View {
         section {
             SectionHeader("Message")
         } content: {
-            Text(record.message)
+            Text(row.message)
                 .font(Typeface.mono)
                 .foregroundStyle(palette.textPrimary)
                 .textSelection(.enabled)
@@ -148,27 +131,19 @@ struct LogDetailView: View {
         }
     }
 
-    private var fields: some View {
-        section {
-            SectionHeader("Fields") {
-                Text("\(record.fields.count)")
-                    .font(Typeface.footnote)
-                    .foregroundStyle(palette.textTertiary)
+    private var tables: some View {
+        ForEach(detail.tables) { table in
+            section {
+                SectionHeader(table.heading) {
+                    if let count = table.count {
+                        Text(count)
+                            .font(Typeface.footnote)
+                            .foregroundStyle(palette.textTertiary)
+                    }
+                }
+            } content: {
+                KeyValueTable(pairs: table.rows)
             }
-        } content: {
-            KeyValueTable(pairs: record.fields)
-        }
-    }
-
-    private var labels: some View {
-        section {
-            SectionHeader("Stream labels")
-        } content: {
-            KeyValueTable(
-                pairs: entry.labels
-                    .sorted { $0.key < $1.key }
-                    .map { LogField(key: $0.key, value: $0.value) }
-            )
         }
     }
 
@@ -192,7 +167,7 @@ struct LogDetailView: View {
 
             if isShowingRaw {
                 Card {
-                    Text(entry.line)
+                    Text(detail.raw)
                         .font(Typeface.monoSmall)
                         .foregroundStyle(palette.textSecondary)
                         .textSelection(.enabled)
@@ -227,13 +202,13 @@ struct LogDetailView: View {
 /// A `Grid` rather than an `HStack` per row so the keys line up, which is the
 /// only reason a table beats a list of chips here.
 private struct KeyValueTable: View {
-    let pairs: [LogField]
+    let pairs: [LogPage.Detail.Table.Row]
 
     @Environment(\.palette) private var palette
 
     var body: some View {
         Grid(alignment: .topLeading, horizontalSpacing: 12, verticalSpacing: 8) {
-            ForEach(pairs) { pair in
+            ForEach(Array(pairs.enumerated()), id: \.offset) { _, pair in
                 GridRow {
                     Text(pair.key)
                         .font(Typeface.monoSmall.weight(.semibold))

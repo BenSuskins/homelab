@@ -32,7 +32,7 @@ check 'Use a palette colour, so light and dark stay in step.' \
 
 # Products belong behind the server's media ports. The Keychain names stay, to keep people signed in.
 products=$(grep -rniE '(^|[^a-z])(seerr|plex|qbittorrent|sonarr|radarr)' Sources/HomelabApp ../homelab-core/Sources \
-  | grep -vE '(plex-library|seerr-session|plex\.clientIdentifier)|DemoTransports\.swift|LogRecord\.swift' || true)
+  | grep -vE '(plex-library|seerr-session|plex\.clientIdentifier)|DemoTransports\.swift' || true)
 if [ -n "$products" ]; then
   printf 'Name the subject, such as media or downloads, and not the product behind it.\n%s\n\n' "$products"
   failed=1

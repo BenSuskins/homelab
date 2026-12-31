@@ -71,13 +71,13 @@ func TestAddonContracts(test *testing.T) {
 	if err := logs.Swap(addontest.InMemory{Service: http.NotFoundHandler()}); err != nil {
 		test.Fatal(err)
 	}
-	check(user, "GET", "loki/logs?seconds=3600", "", 502, "")
+	check(user, "GET", "logs?window=hour", "", 502, "")
 	var readers sync.WaitGroup
 	for range 20 {
 		if err := logs.Swap(addontest.InMemory{Service: providers["loki"]}); err != nil {
 			test.Fatal(err)
 		}
-		readers.Go(func() { check(user, "GET", "loki/logs?seconds=3600", "", 200, "hello") })
+		readers.Go(func() { check(user, "GET", "logs?window=hour", "", 200, "hello") })
 	}
 	readers.Wait()
 }
@@ -121,7 +121,7 @@ func addonChecker(test *testing.T, handler http.Handler) func(string, string, st
 
 // route leaves subjects alone and puts product paths under their addon.
 func route(path string) string {
-	if strings.HasPrefix(path, "media/") || strings.HasPrefix(path, "health") {
+	if strings.HasPrefix(path, "media/") || strings.HasPrefix(path, "health") || strings.HasPrefix(path, "logs") {
 		return "/v1/" + path
 	}
 	return "/v1/addons/" + path
@@ -154,8 +154,11 @@ func exerciseAddons(check func(string, string, string, string, int, string), use
 	check(widget, "GET", "health", "", 403, "")
 	check(user, "GET", "health/hosts/lab?window=hour", "", 200, `"title":"Host healthy"`)
 	check(user, "GET", "health/hosts/other", "", 200, "Host unavailable")
-	check(user, "GET", "loki/logs?seconds=3600", "", 200, "hello")
-	check(widget, "GET", "loki/logs?seconds=3600", "", 403, "")
+	check(user, "GET", "logs?window=hour", "", 200, "hello")
+	check(widget, "GET", "logs?window=hour", "", 403, "")
+	check(user, "GET", "logs?window=year", "", 400, "not available")
+	check(user, "GET", "logs?level=loud", "", 400, "not available")
+	check(user, "GET", "logs?search=other", "", 200, "Nothing matches these filters")
 	exerciseDownloads(check, user, widget)
 	exerciseLibrary(check, user, widget)
 	exerciseCatalogue(check, user, widget)

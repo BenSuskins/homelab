@@ -15,7 +15,6 @@ struct MonitorRefreshTests {
             tokens: InMemoryTokenStore(token: "test-token"),
             cache: SnapshotCache(fileURL: URL.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).json")),
             healthMonitor: HealthMonitor(provider: endpoint),
-            logMonitor: LogMonitor(provider: endpoint),
             transport: FakeTransport()
         )
         await session.restore()
@@ -23,7 +22,6 @@ struct MonitorRefreshTests {
 
         #expect(session.appState?.snapshot.lastRefreshedAt != nil)
         #expect(session.healthMonitor.snapshot.lastRefreshedAt != nil)
-        #expect(session.logMonitor.snapshot.lastRefreshedAt != nil)
     }
 
 #endif
@@ -32,16 +30,6 @@ struct MonitorRefreshTests {
     func healthPullWaits() async {
         let endpoint = FakeMonitoring()
         let monitor = HealthMonitor(provider: endpoint)
-        await checkOverlappingRefresh(gate: endpoint.gate) {
-            await monitor.refresh()
-            return monitor.snapshot.lastRefreshedAt
-        }
-    }
-
-    @Test("a Logs pull waits for the current refresh")
-    func logsPullWaits() async {
-        let endpoint = FakeMonitoring()
-        let monitor = LogMonitor(provider: endpoint)
         await checkOverlappingRefresh(gate: endpoint.gate) {
             await monitor.refresh()
             return monitor.snapshot.lastRefreshedAt
@@ -69,23 +57,6 @@ struct MonitorRefreshTests {
         #expect(monitor.failure == nil)
     }
 
-    @Test("a filter change during a Logs refresh loads the selected host")
-    func logsKeepLatestHost() async {
-        let endpoint = FakeMonitoring()
-        let monitor = LogMonitor(provider: endpoint)
-        let first = Task { await monitor.refresh() }
-        await endpoint.gate.waitUntilEntered()
-        monitor.selectedHost = "new-host"
-        let second = Task { await monitor.refresh() }
-        await endpoint.gate.open()
-        await first.value
-        await second.value
-
-        let host = await endpoint.lastHost
-        #expect(host == "new-host")
-        #expect(monitor.failure == nil)
-    }
-
     private func checkOverlappingRefresh(
         gate: RequestGate,
         refresh: @escaping @MainActor () async -> Date?
@@ -107,22 +78,11 @@ struct MonitorRefreshTests {
     }
 }
 
-private actor FakeMonitoring: HealthProviding, LogsProviding {
+private actor FakeMonitoring: HealthProviding {
     let gate = RequestGate()
-    private(set) var lastHost: String?
 
     func dashboard(_ window: MetricWindow) async throws -> HealthDashboard {
         await gate.wait()
         return try await DemoMonitoring().dashboard(window)
-    }
-
-    func logs(_ filters: LogFilters, seconds: Int) async throws -> LogSnapshot {
-        await gate.wait()
-        lastHost = filters.host
-        return try await DemoMonitoring().logs(filters, seconds: seconds)
-    }
-
-    nonisolated func live(_ filters: LogFilters) -> AsyncThrowingStream<LokiLogEntry, Error> {
-        DemoMonitoring().live(filters)
     }
 }

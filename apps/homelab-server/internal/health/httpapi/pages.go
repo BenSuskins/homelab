@@ -43,10 +43,7 @@ type hostRow struct {
 	Trend  []screen.Point `json:"trend"`
 }
 
-type status struct {
-	Label string `json:"label"`
-	Tone  string `json:"tone"`
-}
+type status = screen.Status
 
 type hostPage struct {
 	Updated int64 `json:"updated"`
@@ -188,9 +185,9 @@ func presentRow(host health.Host) hostRow {
 	}
 	if host.Reporting() {
 		row.Status = map[health.Severity]status{
-			health.Nominal:  {"Healthy", positive},
-			health.Warning:  {"Warning", warning},
-			health.Critical: {"Critical", negative},
+			health.Nominal:  {Label: "Healthy", Tone: positive},
+			health.Warning:  {Label: "Warning", Tone: warning},
+			health.Critical: {Label: "Critical", Tone: negative},
 		}[host.Severity()]
 	}
 	return row
@@ -233,7 +230,7 @@ func summarize(host health.Host) *hostSummary {
 
 func presentServices(report health.Report, host string) *serviceSection {
 	section := &serviceSection{
-		Heading: "Services", Title: host, Status: status{"No readings", unknown}, Rows: []serviceRow{},
+		Heading: "Services", Title: host, Status: status{Label: "No readings", Tone: unknown}, Rows: []serviceRow{},
 	}
 	if report.Services.Problem != "" {
 		section.Empty = &screen.Empty{
@@ -243,16 +240,16 @@ func presentServices(report health.Report, host string) *serviceSection {
 	}
 	services := report.ServicesOn(host)
 	for _, service := range services {
-		row := serviceRow{Name: service.Name, Status: status{"Up", positive}}
+		row := serviceRow{Name: service.Name, Status: status{Label: "Up", Tone: positive}}
 		if !service.Up {
-			row.Status = status{"Down", negative}
+			row.Status = status{Label: "Down", Tone: negative}
 		}
 		section.Rows = append(section.Rows, row)
 	}
 	if down := health.Down(services); down > 0 {
-		section.Status = status{strconv.Itoa(down) + " down", negative}
+		section.Status = status{Label: strconv.Itoa(down) + " down", Tone: negative}
 	} else if len(services) > 0 {
-		section.Status = status{"All up", positive}
+		section.Status = status{Label: "All up", Tone: positive}
 	}
 	return section
 }

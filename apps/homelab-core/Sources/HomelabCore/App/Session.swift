@@ -18,7 +18,6 @@ public final class Session {
     public private(set) var phase: Phase = .checking
     public private(set) var isDemo = false
     private var liveHealthMonitor: HealthMonitor?
-    private var liveLogMonitor: LogMonitor?
     public private(set) var appState: AppState?
     /// Who the token belongs to. Nil until the first read lands, which is fine:
     /// the profile button falls back to a glyph, so nothing waits on it.
@@ -27,7 +26,7 @@ public final class Session {
     /// The Health screens on iOS. Home and macOS still read `healthMonitor`.
     public private(set) var healthScreens = HealthScreens()
     private static let healthPage = ScreenCache(name: "health")
-    public private(set) var logMonitor: LogMonitor
+    public private(set) var logScreens = LogScreens()
 
     public let configuration: HomelabConfiguration
 
@@ -41,7 +40,6 @@ public final class Session {
         self.writeAuthorisation = writeAuthorisation
         healthMonitor = HealthMonitor(cache: HealthCache(appGroup: HomelabConfiguration.iOS.appGroup ?? ""))
         healthScreens = HealthScreens(cache: Self.healthPage)
-        logMonitor = LogMonitor()
     }
 #else
     private let tokens: any TokenStoring
@@ -58,7 +56,6 @@ public final class Session {
         loginItem: any LoginItemControlling = UnsupportedLoginItemService(),
         writeAuthorisation: any WriteAuthorising = AlwaysAuthorised(),
         healthMonitor: HealthMonitor = HealthMonitor(),
-        logMonitor: LogMonitor = LogMonitor(),
         transport: (any GitHubTransport)? = nil
     ) {
         self.configuration = configuration
@@ -68,7 +65,6 @@ public final class Session {
         self.loginItem = loginItem
         self.writeAuthorisation = writeAuthorisation
         self.healthMonitor = healthMonitor
-        self.logMonitor = logMonitor
         self.transport = transport
     }
 #endif
@@ -82,8 +78,7 @@ public final class Session {
         guard let appState else { return }
         async let status: Void = appState.refresh()
         async let health: Void = healthMonitor.refresh()
-        async let logs: Void = logMonitor.refresh()
-        _ = await (status, health, logs)
+        _ = await (status, health)
     }
 
 #if os(iOS)
@@ -114,8 +109,8 @@ public final class Session {
         backend = connection
         healthMonitor = HealthMonitor(provider: connection, cache: HealthCache(appGroup: configuration.appGroup ?? ""))
         healthScreens = HealthScreens(client: ScreenClient(), cache: Self.healthPage)
-        logMonitor.stopTail()
-        logMonitor = LogMonitor(provider: connection)
+        logScreens.pause()
+        logScreens = LogScreens(client: ScreenClient())
         let manifest = connection.manifest
         let repository = manifest.repository ?? .homelab
         let client = connection.deployments
@@ -191,11 +186,10 @@ public final class Session {
         guard !isSignedIn else { return }
         isDemo = true
         liveHealthMonitor = healthMonitor
-        liveLogMonitor = logMonitor
         healthMonitor = HealthMonitor(provider: DemoMonitoring())
-        logMonitor = LogMonitor(provider: DemoMonitoring())
 #if os(iOS)
         healthScreens = HealthScreens(client: ScreenClient(transport: DemoHealthTransport()))
+        logScreens = LogScreens(client: ScreenClient(transport: DemoLogTransport()))
 #endif
         let client = GitHubClient(transport: DemoGitHubTransport())
         appState = AppState(client: client, cache: SnapshotCache(fileURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)), writeAuthorisation: AlwaysAuthorised())
@@ -210,18 +204,17 @@ public final class Session {
         appState = nil
         viewer = nil
         if isDemo {
-            logMonitor.stopTail()
+            logScreens.pause()
             if let liveHealthMonitor { healthMonitor = liveHealthMonitor }
-            if let liveLogMonitor { logMonitor = liveLogMonitor }
             liveHealthMonitor = nil
-            liveLogMonitor = nil
 #if os(iOS)
             healthScreens = HealthScreens(cache: Self.healthPage)
+            logScreens = LogScreens()
 #endif
             isDemo = false
         } else {
 #if os(iOS)
-            logMonitor.stopTail()
+            logScreens.pause()
             await backend?.disconnect()
             backend = nil
             for account in ["plex-library", "seerr-session", "qbittorrent-session", "github-recovery"] {
@@ -234,7 +227,7 @@ public final class Session {
             healthMonitor = HealthMonitor(cache: health)
             Self.healthPage.clear()
             healthScreens = HealthScreens()
-            logMonitor = LogMonitor()
+            logScreens = LogScreens()
 #else
             try? await tokens.clear()
 #endif

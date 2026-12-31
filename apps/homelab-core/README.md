@@ -6,7 +6,7 @@ signed-in server, including artwork and live logs. Direct GitHub access is
 available for Actions recovery. The desktop monitoring adapter lives in
 `HomelabMenuBarCore`.
 
-Tests inject `ServerTransport`, `HealthProviding` and `LogsProviding` to
+Tests inject `ServerTransport` and `HealthProviding` to
 exercise the server response formats without provider credentials.
 
 ```bash
