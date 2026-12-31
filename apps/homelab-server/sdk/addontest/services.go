@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strings"
 	"sync"
 )
 
@@ -231,6 +232,14 @@ func (Searcher) ServeHTTP(response http.ResponseWriter, request *http.Request) {
 	case route == "GET /api/v3/episode" && query.Get("seriesId") == "5" && query.Get("seasonNumber") == "1":
 		writeText(response, `[{"id":12,"episodeNumber":2,"title":"Second","airDateUtc":"2020-01-08T00:00:00Z","monitored":true},
 			{"id":11,"episodeNumber":1,"title":"First","airDateUtc":"2020-01-01T00:00:00Z","hasFile":true,"monitored":true}]`)
+	case strings.HasPrefix(request.URL.Path, "/api/v3/release"):
+		serveReleases(response, request)
+	case route == "GET /api/v3/queue/details":
+		writeText(response, `[{"id":70,"movieId":5,"seriesId":5,"seasonNumber":1,"episodeId":11,"title":"Bad.Release",
+			"downloadId":"A","size":100,"sizeleft":50,"statusMessages":[{"messages":["Stalled"]}]},
+			{"id":71,"movieId":5,"seriesId":5,"seasonNumber":1,"episodeId":12,"title":"Bad.Release","downloadId":"A"}]`)
+	case route == "DELETE /api/v3/queue/70" && query.Get("blocklist") == "true" && query.Get("removeFromClient") == "true":
+		writeText(response, "{}")
 	case route == "POST /api/v3/command":
 		startSearch(response, request)
 	case route == "GET /api/v3/command/1":
@@ -240,6 +249,24 @@ func (Searcher) ServeHTTP(response http.ResponseWriter, request *http.Request) {
 	default:
 		http.NotFound(response, request)
 	}
+}
+
+func serveReleases(response http.ResponseWriter, request *http.Request) {
+	if request.Method == http.MethodGet {
+		writeText(response, `[{"guid":"a","indexerId":3,"title":"Good.Release","indexer":"Index","size":2147483648,"age":1,
+			"seeders":9,"downloadAllowed":true,"quality":{"quality":{"name":"WEBDL-1080p"}}},
+			{"guid":"b","indexerId":3,"title":"Huge.Release","downloadAllowed":true,"rejections":["Too large"]}]`)
+		return
+	}
+	var input struct {
+		GUID      string
+		IndexerID int
+	}
+	if json.NewDecoder(request.Body).Decode(&input) != nil || input.GUID != "a" || input.IndexerID != 3 {
+		response.WriteHeader(http.StatusNotFound)
+		return
+	}
+	writeText(response, "{}")
 }
 
 const series = `{"id":5,"monitored":true,"seasons":[

@@ -356,6 +356,19 @@ extension MediaStore {
         }
     }
 
+    /// Starts an interactive search and reports on it until every source has answered.
+    func browse(_ path: String, report: (ReleasesPage) -> Void) async throws {
+        guard !isDemo else { return }
+        var page: ReleasesPage = try await screens.submit(path)
+        report(page)
+        while let next = page.progress.next {
+            try await Task.sleep(for: page.progress.delay)
+            guard let latest: ReleasesPage = try await load(next) else { return }
+            page = latest
+            report(page)
+        }
+    }
+
     private func refreshAfterChange() async {
         cards = [:]
         async let requests: Void = refreshRequests()
@@ -1218,6 +1231,8 @@ private struct MediaDetailView: View {
     @State private var isRequesting = false
     @State private var isManaging = false
     @State private var message: String?
+    /// Changes with every pull to refresh.
+    @State private var revision = 0
 
     /// What the list knew about the title. It is nil while an arrival is being matched.
     let title: MediaTitle?
@@ -1252,7 +1267,7 @@ private struct MediaDetailView: View {
                 if let status = page?.status ?? status { RequestStatusRow(status: status) }
                 if let page { details(page) } else { overview(title?.overview) }
                 if let message { Text(message).font(Typeface.caption).foregroundStyle(palette.negative) }
-                if let path = page?.search { CopiesSection(path: path, media: media) }
+                if let path = page?.search { CopiesSection(path: path, revision: revision, media: media) }
                 if let cast = page?.cast, !cast.isEmpty { castSection(cast) }
                 if !media.isDemo, let manage = page?.manage {
                     MediaManagementSection(manage: manage, media: media, busy: $isManaging,
@@ -1269,7 +1284,9 @@ private struct MediaDetailView: View {
         .screenBackground()
         .task(id: title?.path) { await load() }
         .refreshable {
-            if !isManaging { await load() }
+            guard !isManaging else { return }
+            revision += 1
+            await load()
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -1453,6 +1470,7 @@ private struct CopiesSection: View {
     @State private var page: CopiesPage?
     @State private var failure: String?
     let path: String
+    let revision: Int
     let media: MediaStore
 
     var body: some View {
@@ -1463,6 +1481,9 @@ private struct CopiesSection: View {
                     Text(notice).font(Typeface.caption).foregroundStyle(palette.textSecondary)
                 }
                 if let target = page.target { CopyRowView(row: target, media: media) }
+                ForEach(page.downloads, id: \.title) { download in
+                    CopyRowView(row: download, media: media)
+                }
                 ForEach(page.seasons) { season in
                     NavigationLink { SeasonCopiesView(season: season, media: media) } label: { label(season) }
                         .buttonStyle(.plain)
@@ -1473,7 +1494,7 @@ private struct CopiesSection: View {
                 LoadingRow("Checking for copies…")
             }
         }
-        .task(id: path) { await load() }
+        .task(id: revision) { await load() }
     }
 
     private func label(_ season: CopiesPage.Season) -> some View {
@@ -1541,12 +1562,74 @@ private struct SeasonCopiesView: View {
     }
 }
 
-/// One thing to search for, and what came of it.
+/// Every release on offer for one film, season or episode.
+private struct ReleasesView: View {
+    @Environment(\.palette) private var palette
+    @State private var page: ReleasesPage?
+    @State private var failure: String?
+    /// Identifies the search, so that a new one doesn't inherit what the last one's rows show.
+    @State private var search = UUID()
+    let path: String
+    let media: MediaStore
+
+    var body: some View {
+        ScrollView {
+            // Not lazy, so that a row keeps its result when it scrolls away.
+            VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
+                if let failure {
+                    RequestFailure(message: failure) { search = UUID() }
+                } else if let progress = page?.progress {
+                    ProgressLine(progress: progress)
+                } else {
+                    LoadingRow("Searching…")
+                }
+                ForEach(Array((page?.releases ?? []).enumerated()), id: \.offset) { _, release in
+                    CopyRowView(row: release, media: media)
+                }
+                .id(search)
+            }
+            .screenMargins()
+            .padding(.top, 8)
+        }
+        .navigationTitle(page?.title ?? "Releases")
+        .navigationBarTitleDisplayMode(.inline)
+        .screenBackground()
+        .task(id: search) { await load() }
+        .refreshable { search = UUID() }
+    }
+
+    private func load() async {
+        failure = nil
+        page = nil
+        do {
+            try await media.browse(path) { page = $0 }
+        } catch {
+            if !Task.isCancelled { failure = media.message(for: error) }
+        }
+    }
+}
+
+private struct ProgressLine: View {
+    @Environment(\.palette) private var palette
+    let progress: ScreenProgress
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if progress.next != nil { ProgressView() }
+            Text(progress.message)
+                .font(Typeface.caption)
+                .foregroundStyle(palette.color(forTone: progress.tone ?? ""))
+        }
+    }
+}
+
+/// One thing to search for or download, and what came of it.
 private struct CopyRowView: View {
     @Environment(\.palette) private var palette
     @State private var progress: ScreenProgress?
     @State private var failure: String?
     @State private var isSearching = false
+    @State private var confirmation = PendingConfirmation()
     let row: CopyRow
     let media: MediaStore
 
@@ -1558,6 +1641,9 @@ private struct CopyRowView: View {
                     if let detail = row.detail {
                         Text(detail).font(Typeface.caption).foregroundStyle(palette.textSecondary)
                     }
+                    ForEach(row.notes ?? [], id: \.self) { note in
+                        Text(note).font(Typeface.caption).foregroundStyle(palette.warning)
+                    }
                 }
                 Spacer(minLength: 8)
                 if let action = row.action { button(action) }
@@ -1566,19 +1652,24 @@ private struct CopyRowView: View {
             if let failure {
                 Text(failure).font(Typeface.caption).foregroundStyle(palette.negative)
             } else if let progress {
-                HStack(spacing: 8) {
-                    if progress.next != nil { ProgressView() }
-                    Text(progress.message)
-                        .font(Typeface.caption)
-                        .foregroundStyle(palette.color(forTone: progress.tone ?? ""))
+                ProgressLine(progress: progress)
+            }
+            if let browse = row.browse, let path = browse.path {
+                NavigationLink {
+                    ReleasesView(path: path, media: media)
+                } label: {
+                    Label(browse.label, systemImage: browse.symbol ?? "list.bullet")
                 }
+                .buttonStyle(.homelabCompact)
+                .accessibilityLabel("\(browse.label), \(row.title)")
             }
         }
+        .confirms($confirmation) { action in Task { await search(action) } }
     }
 
     private func button(_ action: ScreenAction) -> some View {
         Button {
-            Task { await search(action) }
+            if action.confirm == nil { Task { await search(action) } } else { confirmation.first = action }
         } label: {
             Label(action.label, systemImage: action.symbol ?? "magnifyingglass")
         }

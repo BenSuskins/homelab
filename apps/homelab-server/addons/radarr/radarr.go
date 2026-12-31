@@ -37,12 +37,30 @@ func (s Searcher) Season(context.Context, int, int) (media.SeasonHolding, error)
 	return media.SeasonHolding{}, media.ErrInvalid
 }
 
+func (s Searcher) Releases(ctx context.Context, target media.Target) ([]media.Release, error) {
+	return s.Client.Releases(ctx, movie(target.Record))
+}
+
+func (s Searcher) Deliveries(ctx context.Context, record int) ([]media.Delivery, error) {
+	return s.Client.Deliveries(ctx, movie(record))
+}
+
+func movie(record int) url.Values { return url.Values{"movieId": {strconv.Itoa(record)}} }
+
+func (s Searcher) Replace(ctx context.Context, delivery int) (int, error) {
+	return s.Client.Replace(ctx, delivery, func(download servarr.Download) any { return search(download.Movie) })
+}
+
 func (s Searcher) Search(ctx context.Context, target media.Target) (int, error) {
 	if target.Season != nil || target.Episode != 0 {
 		return 0, media.ErrInvalid
 	}
-	return s.Start(ctx, struct {
-		Name     string `json:"name"`
-		MovieIDs []int  `json:"movieIds"`
-	}{"MoviesSearch", []int{target.Record}})
+	return s.Start(ctx, search(target.Record))
 }
+
+type command struct {
+	Name   string `json:"name"`
+	Movies []int  `json:"movieIds"`
+}
+
+func search(record int) command { return command{"MoviesSearch", []int{record}} }

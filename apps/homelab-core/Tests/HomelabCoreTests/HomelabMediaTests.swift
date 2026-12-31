@@ -126,6 +126,19 @@ struct CatalogueTests {
         #expect(page.episodes.first?.action == nil)
     }
 
+    @Test func asksBeforeTakingARejectedRelease() throws {
+        let page = try JSONDecoder().decode(ReleasesPage.self, from: Data("""
+        {"title":"Releases","progress":{"message":"1 release."},"releases":[{"title":"Huge.Release","detail":"80 GB",
+         "notes":["Too large"],"action":{"label":"Download","confirm":{"title":"Download anyway?","message":"Too large.",
+         "actions":[{"label":"Download anyway","path":"media/releases/movie/1/0"}]}}}]}
+        """.utf8))
+        let release = try #require(page.releases.first)
+        #expect(release.notes == ["Too large"])
+        #expect(release.action?.path == nil)
+        #expect(release.action?.confirm?.actions.first?.path == "media/releases/movie/1/0")
+        #expect(page.progress.next == nil)
+    }
+
     @Test func escapesTheSearch() {
         #expect(SearchPage.path(for: "Zelda + more") == "media/search?query=Zelda%20%2B%20more")
     }

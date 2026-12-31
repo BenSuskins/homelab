@@ -14,6 +14,7 @@ type Products struct {
 	catalogue atomic.Pointer[Catalogue]
 	movies    atomic.Pointer[Searcher]
 	series    atomic.Pointer[Searcher]
+	releases  ReleaseSearches
 }
 
 func (p *Products) UseDownloads(client DownloadClient) { p.downloads.Store(&Downloads{client}) }
@@ -53,6 +54,9 @@ func (p *Products) Searcher(kind Kind) Searcher {
 		return nil
 	}
 }
+
+// Releases keeps the interactive searches of every searcher.
+func (p *Products) Releases() *ReleaseSearches { return &p.releases }
 
 // Watched is empty without a library or a grant to it.
 func (p *Products) Watched(ctx context.Context, access LibraryAccess) []TitleID {
