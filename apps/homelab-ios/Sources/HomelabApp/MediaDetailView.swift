@@ -5,218 +5,357 @@ struct MediaDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.palette) private var palette
     @State private var page: TitlePage?
-    @State private var order: Order?
-    @State private var isRequesting = false
-    @State private var isManaging = false
     @State private var hasLoaded = false
+    @State private var copies: CopiesPage?
+    @State private var copiesFailure: String?
+    /// The request being made or edited.
+    @State private var form: OrderForm?
+    @State private var confirmation = PendingConfirmation()
+    @State private var isChanging = false
     @State private var message: String?
+    @State private var isPastTitle = false
 
     /// What the list knew about the title. It is nil while an arrival is being matched.
     let title: MediaTitle?
-    let name: String
     let media: MediaStore
-    var status: RequestStatus?
-    var arrival: LibraryArrival?
+    private let knownName: String
+    private let knownStatus: RequestStatus?
+    private let arrival: LibraryArrival?
 
     init(
         title: MediaTitle?, name: String? = nil, media: MediaStore, status: RequestStatus? = nil,
         arrival: LibraryArrival? = nil
     ) {
         self.title = title
-        self.name = name ?? title?.title ?? ""
         self.media = media
-        self.status = status
+        knownName = name ?? title?.title ?? ""
+        knownStatus = status
         self.arrival = arrival
     }
+
+    private var name: String { page?.title ?? title?.title ?? knownName }
+    private var isLoading: Bool { title != nil && page == nil && !hasLoaded }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
-                hero
-                if let trailer = page?.trailer {
-                    Link(destination: trailer.url) {
-                        Label(trailer.label, systemImage: trailer.symbol)
-                            .frame(minHeight: 44)
-                    }
-                    .buttonStyle(.bordered)
-                }
-                if let arrival { arrivalInformation(arrival) }
-                if let status = page?.status ?? status { RequestStatusRow(status: status) }
-                if let page { details(page) } else { overview(title?.overview) }
-                if isLoading {
-                    VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
-                        SectionHeader("Quality")
-                        SkeletonBlock(cornerRadius: Metrics.controlHeight / 2).frame(height: Metrics.controlHeight)
-                    }
-                    .skeleton("Loading more about this title")
-                }
-                if let message { Text(message).font(Typeface.caption).foregroundStyle(palette.negative) }
-                if let path = page?.search { CopiesSection(path: path, media: media) }
-                if let cast = page?.cast, !cast.isEmpty { castSection(cast) }
-                if !media.isDemo, let manage = page?.manage {
-                    MediaManagementSection(manage: manage, media: media, busy: $isManaging,
-                                           reload: { await load() }, onRemoved: { dismiss() })
-                }
+                TitleHero(name: name, summary: page?.summary, isLoading: isLoading,
+                          picture: page?.backdrop ?? page?.poster ?? title?.poster,
+                          arrival: title == nil ? arrival : nil)
+                VStack(alignment: .leading, spacing: Metrics.sectionSpacing) { content }
+                    .screenMargins()
             }
-            .screenMargins()
-            .padding(.top, 8)
         }
         .scrollIndicators(.hidden)
-        .navigationTitle(page?.title ?? title?.title ?? name)
-        .navigationBarTitleDisplayMode(.inline)
-        .interactiveDismissDisabled(isManaging)
+        .ignoresSafeArea(.container, edges: .top)
+        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y > TitleHero.height - 80 } action: { _, isPast in
+            isPastTitle = isPast
+        }
         .screenBackground()
+        .navigationTitle(isPastTitle ? name : "")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(isPastTitle ? .visible : .hidden, for: .navigationBar)
+        .toolbar { toolbar }
+        .sheetCloseButton(isDisabled: isChanging)
+        .interactiveDismissDisabled(isChanging)
+        .confirms($confirmation) { action in Task { await perform(action) } }
+        .sheet(item: $form) { form in
+            OrderSheet(form: form, media: media) { notice in await finish(notice) }
+        }
+        // Runs again on the way back from a page that finds copies.
         .task(id: title?.path) { await load() }
-        .sheetCloseButton(isDisabled: isManaging)
     }
 
-    private var isLoading: Bool { title != nil && page == nil && !hasLoaded }
+    @ViewBuilder private var content: some View {
+        if let status = page?.status ?? (page == nil ? knownStatus : nil) { RequestStatusLine(status: status) }
+        if isLoading && arrival == nil {
+            SkeletonBlock(cornerRadius: Metrics.controlHeight / 2)
+                .frame(height: Metrics.controlHeight)
+                .skeleton("Loading more about this title")
+        } else {
+            buttons
+        }
+        if let message { Text(message).font(Typeface.caption).foregroundStyle(palette.negative) }
+        overview
+        if let notice = page?.notice { note(notice) }
+        if let page { rows(page) }
+        if let cast = page?.cast, !cast.isEmpty { CastStrip(cast: cast) }
+    }
 
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        if !media.isDemo, let manage = page?.manage {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    if let edit = manage.edit {
+                        Button(edit.title, systemImage: "pencil") { form = edit }
+                    }
+                    ForEach(manage.actions) { action in
+                        Button(action.label, systemImage: "trash", role: action.isDestructive ? .destructive : nil) {
+                            confirmation.first = action
+                        }
+                    }
+                } label: {
+                    if isChanging { ProgressView() } else { Label(manage.heading, systemImage: "ellipsis") }
+                }
+                .disabled(isChanging)
+            }
+        }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(Typeface.caption).foregroundStyle(palette.textSecondary)
+    }
+}
+
+// MARK: Sections
+
+extension MediaDetailView {
+    /// Playing the title comes first. Until that is possible, requesting it does.
+    @ViewBuilder private var buttons: some View {
+        let library = arrival?.detail.link ?? page?.library
+        let request = page?.request
+        if library != nil || request != nil || page?.trailer != nil {
+            VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
+                HStack(spacing: Metrics.rowSpacing) {
+                    if let library {
+                        link(library).buttonStyle(.homelabProminent)
+                    } else if let request {
+                        requestButton(request, label: request.button).buttonStyle(.homelabProminent)
+                    }
+                    if let trailer = page?.trailer { link(trailer).buttonStyle(.homelabCompact) }
+                }
+                if library != nil, let request {
+                    requestButton(request, label: request.title).buttonStyle(.homelabCompact)
+                }
+            }
+        }
+    }
+
+    private func link(_ link: ScreenLink) -> some View {
+        Link(destination: link.url) { Label(link.label, systemImage: link.symbol) }
+    }
+
+    private func requestButton(_ request: OrderForm, label: String) -> some View {
+        Button {
+            if request.hasChoices { form = request } else { Task { await submit(request) } }
+        } label: {
+            if isChanging { ProgressView() } else { Text(media.isDemo ? "Requests unavailable in demo" : label) }
+        }
+        .disabled(media.isDemo || isChanging)
+    }
+
+    @ViewBuilder private var overview: some View {
+        let caption = arrival?.detail.caption
+        let text = arrival?.detail.overview ?? page?.overview ?? title?.overview ?? ""
+        if caption != nil || !text.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                if let caption {
+                    Text(caption).font(Typeface.headline).foregroundStyle(palette.textPrimary)
+                }
+                if !text.isEmpty { ExpandableText(text: text) }
+            }
+        }
+    }
+
+    /// Where copies and the quality are, or which seasons were requested for people who can't look for copies.
+    @ViewBuilder
+    private func rows(_ page: TitlePage) -> some View {
+        if let copiesFailure {
+            RequestFailure(message: copiesFailure) { await loadCopies() }
+        } else if page.search != nil, copies == nil {
+            RowCard { ValueRow(title: "Find a copy", value: "Not known yet") }
+                .skeleton("Checking for copies")
+        }
+        if let notice = copies?.notice, copies?.target == nil { note(notice) }
+        if let copies, !copies.seasons.isEmpty { seasons(copies, path: page.search ?? "") }
+        if page.search == nil, let seasons = page.seasons, !seasons.rows.isEmpty {
+            VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
+                SectionHeader(seasons.heading)
+                RowCard {
+                    ForEach(seasons.rows) { season in
+                        ValueRow(title: season.title, value: season.detail, accessory: nil)
+                    }
+                }
+            }
+        }
+        let film = copies?.seasons.isEmpty == true && copies?.target != nil ? copies : nil
+        if film != nil || page.quality != nil {
+            RowCard {
+                if let film { copiesRow(film, path: page.search ?? "") }
+                if let quality = page.quality { ValueRow(title: "Quality", value: quality, accessory: nil) }
+            }
+        }
+    }
+
+    private func seasons(_ copies: CopiesPage, path: String) -> some View {
+        VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
+            SectionHeader(copies.seasonsHeading)
+            RowCard {
+                if copies.target != nil { copiesRow(copies, path: path) }
+                ForEach(copies.seasons) { season in
+                    NavigationLink { SeasonCopiesView(season: season, media: media) } label: {
+                        ValueRow(title: season.title, value: season.state.label, valueSymbol: season.state.symbol,
+                                 valueTone: season.state.tone ?? "")
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private func copiesRow(_ copies: CopiesPage, path: String) -> some View {
+        NavigationLink { CopiesView(path: path, page: copies, media: media) } label: {
+            ValueRow(title: copies.label, value: copies.target?.title)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: Loading and changes
+
+extension MediaDetailView {
     private func load() async {
         guard let path = title?.path else { return }
         defer { if !Task.isCancelled { hasLoaded = true } }
         do {
             guard let latest = try await media.titlePage(path) else { return }
             page = latest
-            order = latest.request.map(Order.init(form:))
             message = nil
+        } catch {
+            message = media.message(for: error)
+        }
+        await loadCopies()
+    }
+
+    private func loadCopies() async {
+        guard let path = page?.search else { return }
+        copiesFailure = nil
+        do { copies = try await media.copiesPage(path) ?? copies }
+        catch { copiesFailure = media.message(for: error) }
+    }
+
+    private func submit(_ request: OrderForm) async {
+        guard !isChanging else { return }
+        isChanging = true
+        defer { isChanging = false }
+        do {
+            let notice = try await media.submit(Order(form: request), to: request)
+            await finish(notice)
         } catch {
             message = media.message(for: error)
         }
     }
 
-    @ViewBuilder
-    private func details(_ page: TitlePage) -> some View {
-        if let seasons = page.seasons { requestedSeasons(seasons) }
-        if let quality = page.quality {
-            VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
-                SectionHeader("Quality")
-                Text(quality).font(Typeface.body).foregroundStyle(palette.textSecondary)
-            }
-        }
-        overview(page.overview)
-        if let notice = page.notice {
-            Text(notice).font(Typeface.caption).foregroundStyle(palette.textSecondary)
-        }
-        if let form = page.request, let order = Binding($order) {
-            OrderFields(form: form, order: order)
-            requestButton(form, order: order.wrappedValue)
-        }
+    /// Shows the request's new state, and what the server had to add.
+    private func finish(_ notice: String?) async {
+        await load()
+        if let notice { message = notice }
     }
 
-    @ViewBuilder
-    private func overview(_ text: String?) -> some View {
-        if let text, !text.isEmpty {
-            VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
-                SectionHeader("Overview")
-                Text(text).font(Typeface.body).foregroundStyle(palette.textSecondary)
-            }
+    private func perform(_ action: ScreenAction) async {
+        guard !isChanging else { return }
+        isChanging = true
+        defer { isChanging = false }
+        do {
+            try await media.perform(action)
+            dismiss()
+        } catch {
+            message = media.message(for: error)
         }
     }
+}
 
-    private func arrivalInformation(_ arrival: LibraryArrival) -> some View {
-        VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
-            SectionHeader(arrival.detail.heading)
-            ForEach(arrival.detail.lines, id: \.self) { line in
-                Text(line).font(Typeface.body).foregroundStyle(palette.textSecondary)
-            }
-            Link(destination: arrival.detail.link.url) {
-                Label(arrival.detail.link.label, systemImage: arrival.detail.link.symbol)
-            }
-            .buttonStyle(.homelabProminent)
-        }
-    }
+// MARK: Parts
 
-    private func requestedSeasons(_ seasons: TitlePage.Seasons) -> some View {
-        VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
-            SectionHeader(seasons.heading)
-            ForEach(seasons.rows) { season in
-                HStack {
-                    Text(season.title)
-                    Spacer()
-                    if let detail = season.detail {
-                        Text(detail).foregroundStyle(palette.textSecondary)
-                    }
-                }
-                .font(Typeface.body)
-                .foregroundStyle(palette.textPrimary)
-                .padding(.vertical, 4)
-            }
-        }
-    }
+/// A picture across the top that fades into the page, with the title over its lower edge.
+private struct TitleHero: View {
+    nonisolated static let height: CGFloat = 300
 
-    private var hero: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            if let backdrop = page?.backdrop {
-                MediaArtwork(path: backdrop, aspectRatio: 16.0 / 9, size: "w780")
-                titleBlock
-            } else if let arrival, title == nil {
-                HStack(alignment: .center, spacing: 16) {
-                    LibraryPoster(arrival: arrival).frame(width: 96)
-                    titleBlock
-                }
-            } else if let poster = page?.poster ?? title?.poster {
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .center, spacing: 16) {
-                        MediaPoster(path: poster, width: 96, height: 144)
-                        titleBlock
-                    }
-                    VStack(alignment: .leading, spacing: 16) {
-                        MediaPoster(path: poster, width: 96, height: 144)
-                        titleBlock
-                    }
-                }
-            } else {
-                titleBlock
-            }
-        }
-    }
+    @Environment(\.palette) private var palette
+    let name: String
+    let summary: String?
+    let isLoading: Bool
+    let picture: String?
+    /// Lends its own picture until the title is known.
+    let arrival: LibraryArrival?
 
-    private var titleBlock: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(page?.title ?? title?.title ?? name)
-                .font(Typeface.screenTitle)
-                .foregroundStyle(palette.textPrimary)
-                .accessibilityAddTraits(.isHeader)
-            if let page {
-                Text(page.summary)
-                    .font(Typeface.caption)
-                    .foregroundStyle(palette.textSecondary)
-                if !page.genres.isEmpty {
-                    Text(page.genres)
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Rectangle()
+                .fill(palette.surfaceRaised)
+                .frame(height: Self.height)
+                .overlay { image }
+                .overlay { fade }
+                .clipped()
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(name)
+                    .font(Typeface.screenTitle)
+                    .foregroundStyle(palette.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                if let summary {
+                    Text(summary).font(Typeface.caption).foregroundStyle(palette.textSecondary)
+                } else if isLoading {
+                    Text("Year · length · rating")
                         .font(Typeface.caption)
                         .foregroundStyle(palette.textSecondary)
+                        .skeleton("")
+                        .accessibilityHidden(true)
                 }
-            } else if isLoading {
-                Text("Year · length · rating")
-                    .font(Typeface.caption)
-                    .foregroundStyle(palette.textSecondary)
-                    .skeleton("")
-                    .accessibilityHidden(true)
             }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, Metrics.gutter)
+            .padding(.top, -Metrics.screenBottom)
         }
-        .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func castSection(_ cast: [TitlePage.CastMember]) -> some View {
+    @ViewBuilder private var image: some View {
+        if let arrival {
+            ArrivalImage(arrival: arrival) { Color.clear }
+        } else {
+            MediaImage(path: picture, size: "w780") { Color.clear }
+        }
+    }
+
+    /// Darkens the top a little too, so that the buttons stay legible.
+    private var fade: some View {
+        LinearGradient(stops: [
+            .init(color: palette.canvas.opacity(0.4), location: 0),
+            .init(color: palette.canvas.opacity(0), location: 0.35),
+            .init(color: palette.canvas.opacity(0), location: 0.5),
+            .init(color: palette.canvas, location: 1)
+        ], startPoint: .top, endPoint: .bottom)
+    }
+}
+
+private struct CastStrip: View {
+    @Environment(\.palette) private var palette
+    let cast: [TitlePage.CastMember]
+
+    var body: some View {
         VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
             SectionHeader("Cast")
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: 12) {
                     ForEach(Array(cast.enumerated()), id: \.offset) { _, member in
-                        VStack(alignment: .leading, spacing: 8) {
-                            MediaArtwork(path: member.photo, aspectRatio: 1, size: "w185", placeholderSymbol: "person")
-                                .frame(width: 64, height: 64)
+                        VStack(spacing: 8) {
+                            Circle()
+                                .fill(palette.surfaceRaised)
+                                .frame(width: 72, height: 72)
+                                .overlay {
+                                    MediaImage(path: member.photo, size: "w185") {
+                                        Image(systemName: "person").foregroundStyle(palette.textTertiary)
+                                    }
+                                }
+                                .clipShape(Circle())
+                                .accessibilityHidden(true)
                             Text(member.name)
-                                .font(Typeface.caption.weight(.semibold))
-                                .foregroundStyle(palette.textPrimary)
-                            if let character = member.character, !character.isEmpty {
-                                Text(character)
-                                    .font(Typeface.footnote)
-                                    .foregroundStyle(palette.textSecondary)
-                            }
+                                .font(Typeface.footnote)
+                                .foregroundStyle(palette.textSecondary)
+                                .multilineTextAlignment(.center)
+                                .lineLimit(2)
                         }
-                        .frame(width: 112, alignment: .leading)
+                        .frame(width: 88)
                         .accessibilityElement(children: .combine)
                     }
                 }
@@ -224,174 +363,46 @@ struct MediaDetailView: View {
             .fullWidthStrip()
         }
     }
-
-    private func requestButton(_ form: OrderForm, order: Order) -> some View {
-        Button {
-            Task {
-                isRequesting = true
-                defer { isRequesting = false }
-                do {
-                    message = try await media.submit(order, to: form)
-                    if message == nil { dismiss() }
-                } catch {
-                    message = media.message(for: error)
-                }
-            }
-        } label: {
-            if isRequesting { ProgressView() }
-            else { Text(media.isDemo ? "Requests unavailable in demo" : form.button) }
-        }
-        .buttonStyle(.homelabProminent)
-        .disabled(media.isDemo || isRequesting || !order.isComplete)
-    }
 }
 
-/// The choices in a request form, with whatever the server offers.
-private struct OrderFields: View {
+/// How a request is getting on, with a bar while it downloads.
+struct RequestStatusLine: View {
     @Environment(\.palette) private var palette
-    let form: OrderForm
-    @Binding var order: Order
+    let status: RequestStatus
 
     var body: some View {
-        if let seasons = form.seasons, !seasons.options.isEmpty {
-            VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
-                SectionHeader(seasons.heading)
-                if let all = seasons.all {
-                    Toggle(all, isOn: $order.everySeason)
-                        .tint(palette.accent)
-                        .frame(minHeight: 44)
+        VStack(alignment: .leading, spacing: 8) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    label
+                    Spacer(minLength: 0)
+                    detail
                 }
-                if !order.everySeason {
-                    ForEach(seasons.options) { season in
-                        Toggle(season.title, isOn: Binding(
-                            get: { order.seasons.contains(season.number) },
-                            set: { chosen in
-                                if chosen { order.seasons.insert(season.number) }
-                                else { order.seasons.remove(season.number) }
-                            }
-                        ))
-                        .tint(palette.accent)
-                        .frame(minHeight: 44)
-                    }
+                VStack(alignment: .leading, spacing: 4) {
+                    label
+                    detail
                 }
             }
-        }
-        if !form.quality.options.isEmpty {
-            VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
-                SectionHeader(form.quality.heading)
-                Picker(form.quality.heading, selection: $order.quality) {
-                    ForEach(Array(form.quality.options.enumerated()), id: \.offset) { _, option in
-                        Text(option.label).tag(option.value)
-                    }
-                }
-                .pickerStyle(.menu)
+            if let progress = status.progress {
+                ProgressView(value: progress)
+                    .tint(palette.color(forTone: status.tone))
+                    .accessibilityHidden(true)
             }
         }
-    }
-}
-
-private struct MediaManagementSection: View {
-    @Environment(\.palette) private var palette
-    let manage: TitlePage.Management
-    let media: MediaStore
-    @Binding var busy: Bool
-    let reload: () async -> Void
-    let onRemoved: () -> Void
-
-    @State private var confirmation = PendingConfirmation()
-    @State private var message: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
-            SectionHeader(manage.heading)
-            if let form = manage.edit {
-                NavigationLink("Edit request") { MediaEditView(form: form, media: media, onSave: reload) }
-                    .frame(minHeight: 44)
-            }
-            ForEach(manage.actions) { action in
-                Button(action.label, role: action.isDestructive ? .destructive : nil) { confirmation.first = action }
-                    .tint(action.isDestructive ? palette.negative : palette.accent)
-                    .frame(minHeight: 44)
-            }
-            if let message {
-                Text(message).font(Typeface.caption).foregroundStyle(palette.negative)
-                Button("Reload management") { Task { await reload() } }
-            }
-            if busy { ProgressView().accessibilityLabel("Loading title management") }
-        }
-        .buttonStyle(.bordered)
-        .disabled(busy)
-        .confirms($confirmation) { action in Task { await perform(action) } }
+        .accessibilityElement(children: .combine)
     }
 
-    private func perform(_ action: ScreenAction) async {
-        guard !busy else { return }
-        busy = true
-        message = nil
-        do {
-            try await media.perform(action)
-            onRemoved()
-        } catch {
-            message = media.message(for: error)
-        }
-        busy = false
-    }
-}
-
-private struct MediaEditView: View {
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.palette) private var palette
-    let form: OrderForm
-    let media: MediaStore
-    let onSave: () async -> Void
-
-    @State private var order: Order
-    @State private var busy = false
-    @State private var message: String?
-
-    init(form: OrderForm, media: MediaStore, onSave: @escaping () async -> Void) {
-        self.form = form
-        self.media = media
-        self.onSave = onSave
-        _order = State(initialValue: Order(form: form))
+    private var label: some View {
+        Label(status.label, systemImage: status.symbol)
+            .font(Typeface.headline)
+            .foregroundStyle(palette.color(forTone: status.tone))
     }
 
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
-                OrderFields(form: form, order: $order)
-                if let message {
-                    Text(message).font(Typeface.caption).foregroundStyle(palette.textSecondary)
-                }
-                Button { Task { await save() } } label: {
-                    if busy { ProgressView() } else { Text(form.button) }
-                }
-                .buttonStyle(.homelabProminent)
-                .disabled(!order.isComplete)
-            }
-            .screenMargins()
-        }
-        .disabled(busy)
-        .screenBackground()
-        .navigationTitle(form.title)
-        .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(busy)
-        .interactiveDismissDisabled(busy)
-    }
-
-    private func save() async {
-        guard !busy else { return }
-        busy = true
-        message = nil
-        defer { busy = false }
-        do {
-            message = try await media.submit(order, to: form)
-            if message == nil {
-                await onSave()
-                dismiss()
-            }
-        } catch {
-            message = media.message(for: error)
+    @ViewBuilder private var detail: some View {
+        if let detail = status.detail, !detail.isEmpty {
+            Text(detail)
+                .font(Typeface.caption.monospacedDigit())
+                .foregroundStyle(palette.textSecondary)
         }
     }
 }

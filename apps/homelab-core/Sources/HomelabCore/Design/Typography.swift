@@ -11,7 +11,6 @@ public enum Typeface {
     public static let footnote = Font.footnote
     /// A label laid over artwork.
     public static let badge = Font.caption2.bold()
-    public static let badgeSymbol = Font.caption.bold()
     public static let sectionLabel = Font.title3.weight(.semibold)
     public static let mono = Font.callout.monospaced()
     public static let monoSmall = Font.footnote.monospaced()

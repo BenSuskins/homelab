@@ -255,6 +255,8 @@ public struct DemoMediaTransport: ServerTransport {
         switch path {
         case "/media/discover": return discover
         case "/media/requests": return requests
+        case "/media/activity":
+            return #"{"rows":[{"view":"media.requests","title":"Requests","detail":"1 on the way","symbol":"list.bullet","tone":"requests"}]}"#
         case "/media/search":
             return #"{"groups":[{"label":"All","titles":[\#(Self.film)],\#(Self.empty)}]}"#
         default: return "{}"
@@ -262,18 +264,21 @@ public struct DemoMediaTransport: ServerTransport {
     }
 
     private var discover: String {
-        let feeds = Self.rows.flatMap { source, name in
-            [#"{"title":"\#(name) movies","path":"media/discover/\#(source)/movie","genres":false}"#,
-             #"{"title":"\#(name) TV shows","path":"media/discover/\#(source)/tv","genres":false}"#]
-        }
-        let genres = [#"{"title":"Movie genres","path":"media/genres/movie","genres":true}"#,
-                      #"{"title":"TV genres","path":"media/genres/tv","genres":true}"#]
-        let rows = (feeds + genres).joined(separator: ",")
-        return #"{"search":"Search movies and TV","suggestions":"media/discover/suggestions","rows":[\#(rows)]}"#
+        let sections = [("Movies", "movie", "movies"), ("TV shows", "tv", "TV shows")].map { label, kind, noun in
+            let feeds = Self.rows.map { source, name in
+                #"{"label":"\#(name)","title":"\#(name) \#(noun)","path":"media/discover/\#(source)/\#(kind)","genres":false}"#
+            }
+            let genres = #"{"label":"Genres","title":"Genres","path":"media/genres/\#(kind)","genres":true}"#
+            let rows = (feeds + [genres]).joined(separator: ",")
+            return #"{"label":"\#(label)","featured":"media/discover/popular/\#(kind)","rows":[\#(rows)]}"#
+        }.joined(separator: ",")
+        return """
+        {"search":"Search movies and TV","suggestions":"media/discover/suggestions","heading":"Browse","sections":[\(sections)]}
+        """
     }
 
     private func discovery(_ path: String) -> String {
-        if path.hasSuffix("suggestions") { return #"{"shelves":[]}"# }
+        if path.hasSuffix("suggestions") { return #"{"title":"For you","titles":[],"shelves":[]}"# }
         return titles("Titles", path.hasSuffix("tv") ? [Self.series, Self.notes] : [Self.film, Self.train])
     }
 
@@ -289,16 +294,17 @@ public struct DemoMediaTransport: ServerTransport {
     private func title(_ path: String) -> String {
         let name = ["2": "Night Train", "3": "Example series", "4": "Field Notes"][String(path.suffix(1))] ?? "Example film"
         return """
-        {"path":"\(path.dropFirst())","title":"\(name)","overview":"A sample title.","summary":"Demo","genres":"","cast":[],
-         "request":{"title":"Request title","button":"Request title","path":"","quality":{"heading":"Quality","options":[]}}}
+        {"path":"\(path.dropFirst())","title":"\(name)","overview":"A sample title.","summary":"Demo","cast":[],
+         "request":{"title":"Request","button":"Request","path":"","quality":{"heading":"Quality","options":[]}}}
         """
     }
 
     private var requests: String {
         """
-        {"title":"Your requests","summary":{"count":"1","headline":"1 processing","detail":"1 processing","empty":false},
-         "filters":[],"requests":[{"id":1,"title":"Example film","path":"media/titles/movie/1","card":"media/titles/movie/1/card",
-         "badge":{"symbol":"arrow.down","label":"Downloading","tone":"accent"},"status":{"badges":[]}}],\(Self.empty)}
+        {"title":"Requests","summary":{"count":"1","headline":"1 processing","detail":"1 processing","empty":false},
+         "filters":[],"filtered":false,"sections":[{"heading":"On the way","requests":[
+         {"id":1,"title":"Example film","detail":"12 min left","path":"media/titles/movie/1","card":"media/titles/movie/1/card",
+          "status":{"symbol":"arrow.down","label":"Downloading","detail":"64% · 12 min left","tone":"accent","progress":0.64}}]}],\(Self.empty)}
         """
     }
 }

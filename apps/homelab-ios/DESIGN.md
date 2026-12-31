@@ -106,6 +106,8 @@ Use 2, 4, 8, 12, 16, 20, 24 or 32 for spacing. Use the names in [`Metrics`](../h
 - On a page that another page opened, use `pushedScreen()` and `screenMargins()`. The system draws the back button and title, and swiping from the edge goes back.
 - Put a section title on the page above its card, with the card gap between them. Do not put it inside the card.
 - Give cards 16 of padding. Leave 12 between a leading icon and its text.
+- Put rows of one kind in a single `RowCard`, not a card each. It draws the lines between them.
+- Show one level of detail at a time. A row says what the thing is and how it is getting on. Exact figures, release names and reasons wait for a tap or a page of their own.
 - Use `fullWidthStrip()` for anything that scrolls sideways. Items run to the edge of the screen, which shows that there are more.
 
 Keep Home, Deployments, Health, and Media in the native tab bar. Open Profile from the screen header. Keep pull requests inside Deployments and logs within Health. Keep Media discovery, arrivals, and requests in the Media navigation stack.
@@ -164,7 +166,11 @@ The server names the tab icons, in [`layout.go`](../homelab-server/internal/gate
 ## Components
 
 - **Buttons.** Use `.homelabProminent` for the main action in a group and `.homelabCompact` for an action beside the thing it changes. Both dim when they cannot run and react to a press. Keep targets at least 44 points. In a list of long names, put the buttons below the text.
-- **Row accessory.** Use a chevron for a row that opens a screen and an arrow for one that leaves the app.
+- **Row accessory.** Use a chevron for a row that opens a screen, one that points down for a row that shows more below it, and an arrow for one that leaves the app.
+- **Value row.** Use `ValueRow` for a name with its reading at the end, such as "Speed limits" and "Normal".
+- **Less common actions.** Put them in a menu behind three dots: in the toolbar for the whole page, or at the end of the row for one item. Keep one prominent button per page.
+- **Posters.** Show the poster without its name, except in search results. Mark how a title is getting on with one 24-point symbol in the top corner, and read its label to VoiceOver. A missing poster shows the name.
+- **Title pages.** Run the picture to the top edge, behind the toolbar, and fade it into the page. Ask for choices such as seasons in a half-height sheet, once the person has decided to act.
 - **Loading.** Show the shape of content that has not arrived, not a spinner. Build it from the pieces in `Skeletons.swift` and finish with `skeleton("Loading …")`, which greys it, pulses it and gives VoiceOver one label. Use about as many rows or tiles as usually arrive. Keep the small spinner for work the person started, such as a button that is sending, and for a refresh beside content that is already on screen.
 - **Failure.** Use `RequestFailure` for a failed read. Do not put a card inside a card.
 - **Dashboard tile.** Place the tinted symbol on the left and the tabular value on the right. Put the label and its detail below. Use a quiet wash of the symbol tint over the card surface.

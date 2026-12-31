@@ -13,10 +13,21 @@ enum HealthDestination: Hashable {
 }
 
 enum MediaDestination: Hashable {
+    case downloads
     case requests
+    case suggestions
     case titles(DiscoverPage.Row)
     case arrivals
     case genres(DiscoverPage.Row)
+
+    /// The server names a screen by its place in the layout.
+    init?(view: String) {
+        switch view {
+        case "media.downloads": self = .downloads
+        case "media.requests": self = .requests
+        default: return nil
+        }
+    }
 }
 
 @Observable @MainActor
@@ -194,7 +205,9 @@ private struct SignedInView: View {
     @ViewBuilder
     private func mediaScreen(for destination: MediaDestination) -> some View {
         switch destination {
+        case .downloads: DownloadsView(screens: media.screens)
         case .requests: MediaRequestsView()
+        case .suggestions: MediaSuggestionsView()
         case .titles(let row): MediaTitlesView(row: row)
         case .arrivals: MediaArrivalsView()
         case .genres(let row): MediaGenresView(row: row)

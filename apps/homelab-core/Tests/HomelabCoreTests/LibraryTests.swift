@@ -15,8 +15,8 @@ struct LibraryTests {
         let transport = FakeServerTransport(responses: [
             reply("""
             {"empty":"No recent additions.","arrivals":[{"id":"home:1","match":"media/match/tv?name=Example","title":"Example",
-              "subtitle":"S01E02","artwork":"media/library/artwork/1-12",
-              "detail":{"heading":"In your library","lines":["Example · S01E02"],
+              "subtitle":"S1 E2","artwork":"media/library/artwork/1-12",
+              "detail":{"caption":"S1 E2 · Pilot",
                 "link":{"label":"Open","symbol":"arrow.up.right","url":"https://library.example.org/#!/1"}}}]}
             """),
             reply("poster"),
@@ -24,7 +24,7 @@ struct LibraryTests {
         let page = try await client(transport).page(token: "person")
         let arrival = try #require(page.arrivals.first)
         #expect(arrival.match == "media/match/tv?name=Example")
-        #expect(arrival.detail.lines == ["Example · S01E02"])
+        #expect(arrival.detail.caption == "S1 E2 · Pilot")
         #expect(try await client(transport).artwork(for: arrival, token: "person") == Data("poster".utf8))
         let sent = await transport.requests
         #expect(sent.map { $0.url?.path } == ["/media/library", "/media/library/artwork/1-12"])

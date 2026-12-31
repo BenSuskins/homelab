@@ -128,14 +128,6 @@ struct SkeletonActionRow: View {
     }
 }
 
-struct SkeletonActionRows: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
-            ForEach(0..<6, id: \.self) { _ in SkeletonActionRow() }
-        }
-    }
-}
-
 /// Lines of running text.
 struct SkeletonParagraph: View {
     @Environment(\.palette) private var palette
@@ -153,15 +145,18 @@ struct SkeletonParagraph: View {
 struct SkeletonPoster: View {
     @Environment(\.palette) private var palette
     var aspectRatio: CGFloat = 2.0 / 3
-    var titleLines = 2
+    /// Lines of text below the artwork.
+    var titleLines = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             SkeletonBlock().aspectRatio(aspectRatio, contentMode: .fit)
-            Text("A title")
-                .font(Typeface.caption.weight(.semibold))
-                .foregroundStyle(palette.textPrimary)
-                .lineLimit(titleLines, reservesSpace: true)
+            if titleLines > 0 {
+                Text("A title")
+                    .font(Typeface.caption.weight(.semibold))
+                    .foregroundStyle(palette.textPrimary)
+                    .lineLimit(titleLines, reservesSpace: true)
+            }
         }
     }
 }
@@ -169,7 +164,7 @@ struct SkeletonPoster: View {
 /// One row of artwork that runs off the edge of the screen.
 struct SkeletonStrip: View {
     var poster = SkeletonPoster()
-    var width: CGFloat = 112
+    var width: CGFloat = 120
 
     var body: some View {
         ScrollView(.horizontal) {
@@ -188,7 +183,7 @@ struct SkeletonGrid: View {
     var poster = SkeletonPoster()
 
     var body: some View {
-        LazyVGrid(columns: posterColumns(for: textSize), alignment: .leading, spacing: 20) {
+        LazyVGrid(columns: posterColumns(for: textSize), alignment: .leading, spacing: 12) {
             ForEach(0..<count, id: \.self) { _ in poster }
         }
     }

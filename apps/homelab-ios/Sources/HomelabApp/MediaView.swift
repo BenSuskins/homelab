@@ -5,11 +5,10 @@ struct MediaView: View {
     @Environment(Session.self) private var session
     @Environment(MediaStore.self) private var media
     @Environment(\.palette) private var palette
-    @Environment(\.dynamicTypeSize) private var textSize
-    @Environment(\.openURL) private var openURL
     @State private var query = ""
     @FocusState private var searchIsFocused: Bool
     @State private var searchGroup = ""
+    @State private var browsing = ""
     @State private var selection: MediaTitle?
     @State private var isShowingProfile = false
     @State private var arrivalSelection: LibraryArrival?
@@ -25,64 +24,41 @@ struct MediaView: View {
                         .foregroundStyle(palette.negative)
                 }
                 if media.isSignedIn && session.displays("media.discovery") { searchField }
-                if !media.isDemo && session.displays("media.downloads") && !hasQuery {
-                    NavigationLink { DownloadsView() } label: {
-                        DashboardLinkLabel(title: "Downloads", detail: "Queue and speed limits", symbol: "arrow.down.circle")
+                if hasQuery && media.isSignedIn {
+                    searchSection
+                } else {
+                    activitySection
+                    if media.isRestoring {
+                        browseSkeleton("Restoring media session")
+                    } else if media.isSignedIn {
+                        sections
+                    } else if offersSignIn {
+                        MediaSignInCard().task { await media.loadSignInPrompt() }
                     }
-                    .buttonStyle(.plain)
-                }
-                if media.isRestoring {
-                    browseSkeleton("Restoring media session")
-                } else if media.isSignedIn {
-                    if hasQuery { searchSection } else { browseSections }
-                } else if offersSignIn {
-                    signInCard.task { await media.loadSignInPrompt() }
                 }
             }
             .screenMargins()
         }
         .scrollBounceBehavior(.always, axes: .vertical)
         .scrollIndicators(.hidden)
-        .pinnedHeader {
-            ScreenHeader(
-                title: "Media",
-                profileAction: { isShowingProfile = true }
-            )
-        }
+        .pinnedHeader { ScreenHeader(title: "Media", profileAction: { isShowingProfile = true }) }
         .task(id: SearchTask(query: query, isSignedIn: media.isSignedIn)) {
             guard media.isSignedIn else { return }
             do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
             await media.search(query)
         }
-        .task(id: media.signInGrant?.id) {
-            guard let grant = media.signInGrant else { return }
-            while !Task.isCancelled, media.signInGrant?.id == grant.id {
-                do { try await Task.sleep(for: .seconds(2)) } catch { return }
-                if let token = await media.pollSignIn() {
-                    await media.completeSignIn(using: token)
-                    return
-                }
-            }
+        .task(id: media.signInGrant?.id) { await media.waitForSignIn() }
+        // Runs again on the way back from Downloads or Requests, where the counts change.
+        .task(id: ActivityTask(revision: media.requestsRevision, isRestoring: media.isRestoring, isSignedIn: media.isSignedIn)) {
+            await media.refreshActivity()
         }
-        .task(id: media.isSignedIn) {
-            await media.refreshDiscovery(onlyMissing: true)
-        }
+        .task(id: media.isSignedIn) { await media.refreshDiscovery(onlyMissing: true) }
         .task(id: [media.requestsRevision, media.hasLibraryAccess ? 1 : 0, media.discover == nil ? 0 : 1]) {
             do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
             if session.displays("media.discovery") { await media.refreshSuggestions() }
         }
         .task(id: media.hasLibraryAccess) { await media.refreshArrivals(onlyMissing: true) }
-        .refreshable {
-            if hasQuery {
-                await media.search(query)
-            } else {
-                async let requests: Void = media.refreshRequests()
-                async let arrivals: Void = media.refreshArrivals()
-                async let discovery: Void = media.refreshDiscovery()
-                _ = await (arrivals, requests)
-                await discovery
-            }
-        }
+        .refreshable { await refresh() }
         .sheet(item: $arrivalSelection) { arrival in
             NavigationStack { MediaArrivalDetailView(arrival: arrival, media: media) }
                 .presentationDetents([.large])
@@ -99,29 +75,41 @@ struct MediaView: View {
         let isSignedIn: Bool
     }
 
+    private struct ActivityTask: Equatable {
+        let revision: Int
+        let isRestoring, isSignedIn: Bool
+    }
+
     private var offersSignIn: Bool {
         session.displays("media.discovery") || session.displays("media.requests")
             || session.displays("media.recently_added")
     }
 
-    @ViewBuilder private var browseSections: some View {
+    private func refresh() async {
+        if hasQuery {
+            await media.search(query)
+            return
+        }
+        async let activity: Void = media.refreshActivity()
+        async let requests: Void = media.refreshRequests()
+        async let arrivals: Void = media.refreshArrivals()
+        async let discovery: Void = media.refreshDiscovery()
+        _ = await (activity, arrivals, requests, discovery)
+    }
+
+    @ViewBuilder private var sections: some View {
         if session.displays("media.recently_added"), media.hasLibraryAccess { arrivalsSection }
         if session.displays("media.discovery") {
-            ForEach(media.shelves) { shelf in
-                VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
-                    SectionHeader(shelf.title)
-                    posterStrip(shelf.titles)
-                }
-            }
+            if let suggestions = media.suggestions, !suggestions.titles.isEmpty { suggestionsSection(suggestions) }
             if let failure = media.discoverFailure {
                 RequestFailure(message: failure) { await media.refreshDiscovery() }
             }
-            if media.discover == nil && media.discoverFailure == nil { browseSkeleton("Loading suggestions") }
-            ForEach(media.discover?.rows ?? []) { row in
-                if row.genres { genreSection(row) } else { titlesSection(row) }
+            if let discover = media.discover {
+                browseSection(discover)
+            } else if media.discoverFailure == nil {
+                browseSkeleton("Loading suggestions")
             }
         }
-        if session.displays("media.requests") { requestsLink }
     }
 
     private func browseSkeleton(_ label: String) -> some View {
@@ -136,80 +124,44 @@ struct MediaView: View {
         .skeleton(label)
     }
 
-    private var signInCard: some View {
-        Card {
-            VStack(alignment: .leading, spacing: 12) {
-                if let prompt = media.signInPrompt {
-                    Label(prompt.title, systemImage: prompt.symbol)
-                        .font(Typeface.headline)
-                        .foregroundStyle(palette.textPrimary)
-                    Text(prompt.message)
-                        .font(Typeface.caption)
-                        .foregroundStyle(palette.textSecondary)
-                    signInButton(prompt)
-                } else if media.failure == nil {
-                    SkeletonActionRow().skeleton("Loading sign-in")
-                } else {
-                    Button("Try again") { Task { await media.loadSignInPrompt() } }
-                        .buttonStyle(.homelabCompact)
-                }
-                if let failure = media.failure {
-                    Text(failure).font(Typeface.footnote).foregroundStyle(palette.negative)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func signInButton(_ prompt: SignInPrompt) -> some View {
-        if let grant = media.signInGrant {
-            Text(grant.waiting)
+    private func seeAll(_ destination: MediaDestination, label: String) -> some View {
+        NavigationLink(value: destination) {
+            Text("See all")
                 .font(Typeface.caption.weight(.semibold))
-                .foregroundStyle(palette.textPrimary)
-            Link(destination: grant.link.url) {
-                Label(grant.link.label, systemImage: grant.link.symbol)
-            }
-            .buttonStyle(.homelabProminent)
-        } else {
-            Button {
-                Task {
-                    if let url = await media.beginSignIn() { openURL(url) }
-                }
-            } label: {
-                Label(prompt.button, systemImage: "person.badge.key")
-            }
-            .buttonStyle(.homelabProminent)
+                .frame(minWidth: 44, minHeight: 44)
         }
+        .accessibilityLabel(label)
     }
+}
 
-    @ViewBuilder private var searchSection: some View {
-        if let failure = media.searchFailure {
-            RequestFailure(message: failure) { await media.search(query) }
-        } else if let page = media.searchPage, let first = page.groups.first {
-            let group = page.groups.first { $0.label == searchGroup } ?? first
-            VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
-                Picker("Media type", selection: Binding(get: { group.label }, set: { searchGroup = $0 })) {
-                    ForEach(page.groups) { Text($0.label).tag($0.label) }
-                }
-                .pickerStyle(.segmented)
-                if media.isSearching {
-                    SkeletonGrid().skeleton("Searching")
-                } else if group.titles.isEmpty {
-                    EmptyState(title: group.empty.title, message: group.empty.message, symbol: group.empty.symbol)
-                } else {
-                    LazyVGrid(columns: posterColumns(for: textSize), alignment: .leading, spacing: 20) {
-                        ForEach(group.titles) { title in
-                            Button { selection = title } label: { MediaPosterTile(title: title) }
-                                .buttonStyle(.plain)
+// MARK: Activity
+
+extension MediaView {
+    @ViewBuilder private var activitySection: some View {
+        if let activity = media.activity {
+            let rows = activity.rows.filter { session.displays($0.view) && MediaDestination(view: $0.view) != nil }
+            if !rows.isEmpty {
+                RowCard(dividerInset: Metrics.textInset(after: Metrics.iconBadge)) {
+                    ForEach(rows) { row in
+                        NavigationLink(value: MediaDestination(view: row.view)) {
+                            ValueRow(title: row.title, icon: row.symbol, iconTone: row.tone, value: row.detail,
+                                     valueTone: row.tone == "warning" ? row.tone : "")
                         }
+                        .buttonStyle(.plain)
                     }
                 }
             }
+        } else if let failure = media.activityFailure {
+            RequestFailure(message: failure) { await media.refreshActivity() }
         } else {
-            SkeletonGrid().skeleton("Searching")
+            SkeletonRows(count: 2).skeleton("Loading downloads and requests")
         }
     }
+}
 
+// MARK: Search
+
+extension MediaView {
     private var searchField: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
@@ -237,17 +189,39 @@ struct MediaView: View {
         .accessibilityElement(children: .contain)
     }
 
-    private var requestsLink: some View {
-        NavigationLink(value: MediaDestination.requests) {
-            DashboardLinkLabel(
-                title: "Your requests",
-                detail: media.requests.flatMap { $0.summary.empty ? nil : $0.summary.detail },
-                symbol: "list.bullet"
-            )
+    @ViewBuilder private var searchSection: some View {
+        if let failure = media.searchFailure {
+            RequestFailure(message: failure) { await media.search(query) }
+        } else if let page = media.searchPage, let first = page.groups.first {
+            let group = page.groups.first { $0.label == searchGroup } ?? first
+            VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
+                Picker("Media type", selection: Binding(get: { group.label }, set: { searchGroup = $0 })) {
+                    ForEach(page.groups) { Text($0.label).tag($0.label) }
+                }
+                .pickerStyle(.segmented)
+                if media.isSearching {
+                    searchSkeleton
+                } else if group.titles.isEmpty {
+                    EmptyState(title: group.empty.title, message: group.empty.message, symbol: group.empty.symbol)
+                } else {
+                    PosterGrid(items: group.titles, select: { selection = $0 }, tile: { title in
+                        MediaPosterTile(title: title, showsName: true)
+                    })
+                }
+            }
+        } else {
+            searchSkeleton
         }
-        .buttonStyle(.plain)
     }
 
+    private var searchSkeleton: some View {
+        SkeletonGrid(poster: SkeletonPoster(titleLines: 2)).skeleton("Searching")
+    }
+}
+
+// MARK: Posters and Browse
+
+extension MediaView {
     private var arrivalsSection: some View {
         VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
             SectionHeader("What’s New") {
@@ -256,111 +230,125 @@ struct MediaView: View {
                 }
             }
             if let failure = media.arrivalsFailure {
-                RequestFailure(message: failure) {
-                    await media.refreshArrivals()
-                }
+                RequestFailure(message: failure) { await media.refreshArrivals() }
             }
             if let arrivals = media.arrivals {
                 if arrivals.isEmpty {
-                    Text(media.noArrivals)
-                        .font(Typeface.caption)
-                        .foregroundStyle(palette.textSecondary)
+                    note(media.noArrivals)
                 } else {
-                    ScrollView(.horizontal) {
-                        LazyHStack(alignment: .top, spacing: 12) {
-                            ForEach(arrivals.prefix(session.options("media.recently_added")?.limit ?? Int.max)) { arrival in
-                                Button { arrivalSelection = arrival } label: {
-                                    PosterTile(title: arrival.title,
-                                               subtitle: arrival.subtitle) {
-                                        LibraryPoster(arrival: arrival)
-                                    }
-                                    .frame(width: 112)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-                    .fullWidthStrip()
+                    let limit = session.options("media.recently_added")?.limit ?? Int.max
+                    PosterStrip(items: Array(arrivals.prefix(limit)), select: { arrivalSelection = $0 }, tile: { arrival in
+                        ArrivalTile(arrival: arrival)
+                    })
                 }
             } else if media.arrivalsFailure == nil {
-                SkeletonStrip().skeleton("Loading recent additions")
+                SkeletonStrip(poster: SkeletonPoster(titleLines: 1)).skeleton("Loading recent additions")
             }
         }
     }
 
-    private func seeAll(_ destination: MediaDestination, label: String) -> some View {
-        NavigationLink(value: destination) {
-            Text("See all")
-                .font(Typeface.caption.weight(.semibold))
-                .frame(minWidth: 44, minHeight: 44)
-        }
-        .accessibilityLabel(label)
-    }
-
-    private func titlesSection(_ row: DiscoverPage.Row) -> some View {
+    private func suggestionsSection(_ page: SuggestionsPage) -> some View {
         VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
-            let titles = media.titles[row.path]?.titles
-            SectionHeader(row.title) {
-                if titles?.isEmpty == false { seeAll(.titles(row), label: "See all \(row.title.lowercased())") }
+            SectionHeader(page.title) { seeAll(.suggestions, label: "See all suggestions and their reasons") }
+            strip(page.titles)
+        }
+    }
+
+    @ViewBuilder
+    private func browseSection(_ page: DiscoverPage) -> some View {
+        if let section = page.sections.first(where: { $0.label == browsing }) ?? page.sections.first {
+            VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
+                SectionHeader(page.heading)
+                Picker(page.heading, selection: Binding(get: { section.label }, set: { browsing = $0 })) {
+                    ForEach(page.sections) { Text($0.label).tag($0.label) }
+                }
+                .pickerStyle(.segmented)
+                featured(section.featured)
+                RowCard {
+                    ForEach(section.rows) { row in
+                        NavigationLink(value: row.genres ? MediaDestination.genres(row) : .titles(row)) {
+                            ValueRow(title: row.label)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
             }
-            if let failure = media.rowFailures[row.path] {
-                RequestFailure(message: failure) { await media.refresh(row) }
-            }
-            if let titles {
-                if titles.isEmpty {
-                    Text("No suggestions available.")
+        }
+    }
+
+    @ViewBuilder
+    private func featured(_ path: String) -> some View {
+        if let titles = media.titles[path]?.titles {
+            if titles.isEmpty { note("No suggestions available.") } else { strip(titles) }
+        } else if let failure = media.pageFailures[path] {
+            RequestFailure(message: failure) { await media.refreshTitles(path) }
+        } else {
+            SkeletonStrip().skeleton("Loading titles")
+        }
+    }
+
+    private func strip(_ titles: [MediaTitle]) -> some View {
+        let limit = session.options("media.discovery")?.limit ?? Int.max
+        return PosterStrip(items: Array(titles.prefix(limit)), select: { selection = $0 }, tile: { title in
+            MediaPosterTile(title: title)
+        })
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(Typeface.caption).foregroundStyle(palette.textSecondary)
+    }
+}
+
+// MARK: Sign-in
+
+private struct MediaSignInCard: View {
+    @Environment(MediaStore.self) private var media
+    @Environment(\.palette) private var palette
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Card {
+            VStack(alignment: .leading, spacing: 12) {
+                if let prompt = media.signInPrompt {
+                    Label(prompt.title, systemImage: prompt.symbol)
+                        .font(Typeface.headline)
+                        .foregroundStyle(palette.textPrimary)
+                    Text(prompt.message)
                         .font(Typeface.caption)
                         .foregroundStyle(palette.textSecondary)
+                    button(prompt)
+                } else if media.failure == nil {
+                    SkeletonActionRow().skeleton("Loading sign-in")
                 } else {
-                    posterStrip(titles)
+                    Button("Try again") { Task { await media.loadSignInPrompt() } }
+                        .buttonStyle(.homelabCompact)
                 }
-            } else if media.rowFailures[row.path] == nil {
-                SkeletonStrip().skeleton("Loading suggestions")
+                if let failure = media.failure {
+                    Text(failure).font(Typeface.footnote).foregroundStyle(palette.negative)
+                }
             }
         }
     }
 
-    private func posterStrip(_ titles: [MediaTitle]) -> some View {
-        ScrollView(.horizontal) {
-            LazyHStack(alignment: .top, spacing: 12) {
-                ForEach(titles.prefix(session.options("media.discovery")?.limit ?? Int.max)) { title in
-                    Button { selection = title } label: {
-                        MediaPosterTile(title: title)
-                            .frame(width: 112)
-                    }
-                    .buttonStyle(.plain)
+    @ViewBuilder
+    private func button(_ prompt: SignInPrompt) -> some View {
+        if let grant = media.signInGrant {
+            Text(grant.waiting)
+                .font(Typeface.caption.weight(.semibold))
+                .foregroundStyle(palette.textPrimary)
+            Link(destination: grant.link.url) {
+                Label(grant.link.label, systemImage: grant.link.symbol)
+            }
+            .buttonStyle(.homelabProminent)
+        } else {
+            Button {
+                Task {
+                    if let url = await media.beginSignIn() { openURL(url) }
                 }
+            } label: {
+                Label(prompt.button, systemImage: "person.badge.key")
             }
-        }
-        .fullWidthStrip()
-    }
-
-    private func genreSection(_ row: DiscoverPage.Row) -> some View {
-        VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
-            let genres = media.genres[row.path]?.genres
-            SectionHeader(row.title) {
-                if genres?.isEmpty == false { seeAll(.genres(row), label: "See all \(row.title)") }
-            }
-            if let failure = media.rowFailures[row.path] {
-                RequestFailure(message: failure) { await media.refresh(row) }
-            }
-            if let genres {
-                ScrollView(.horizontal) {
-                    LazyHStack(alignment: .top, spacing: 12) {
-                        ForEach(genres) { genre in
-                            NavigationLink(value: MediaDestination.titles(genre.row)) {
-                                GenreTile(genre: genre)
-                                    .frame(width: 150)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-                .fullWidthStrip()
-            } else if media.rowFailures[row.path] == nil {
-                SkeletonStrip(poster: SkeletonPoster(aspectRatio: 16.0 / 9, titleLines: 1), width: 150)
-                    .skeleton("Loading genres")
-            }
+            .buttonStyle(.homelabProminent)
         }
     }
 }

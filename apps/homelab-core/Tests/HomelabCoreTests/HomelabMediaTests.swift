@@ -19,7 +19,7 @@ struct MediaSessionTests {
     @Test func keepsTheRenewedSession() async throws {
         let transport = FakeServerTransport(responses: [
             .init(statusCode: 204, headers: ["X-Homelab-Media": "first"], data: Data()),
-            .init(statusCode: 200, headers: ["x-homelab-media": "second"], data: Data(#"{"shelves":[]}"#.utf8)),
+            .init(statusCode: 200, headers: ["x-homelab-media": "second"], data: Data(#"{"title":"For you","titles":[],"shelves":[]}"#.utf8)),
         ])
         let tokens = InMemoryTokenStore()
         let screens = ScreenClient(transport: transport, session: tokens)
@@ -61,17 +61,24 @@ struct CatalogueTests {
 
     @Test func ordersEverySeasonUnlessSomeAreChosen() throws {
         var order = Order(form: try form("""
-        {"title":"Request title","button":"Request title","path":"media/titles/tv/8/request",
+        {"title":"Request","button":"Request","path":"media/titles/tv/8/request",
          "quality":{"heading":"Quality","options":[{"label":"Default"},{"value":4,"label":"HD"}]},
-         "seasons":{"heading":"Seasons","all":"All seasons","options":[{"number":2,"title":"Season 2"}],"selected":[]}}
+         "seasons":{"heading":"Seasons","all":"All seasons","options":[{"number":1,"title":"Season 1"},
+           {"number":2,"title":"Season 2"},{"number":3,"title":"Season 3"}],"selected":[]}}
         """))
         #expect(order.isComplete)
+        #expect(order.includes(2))
         #expect(try sent(order) == "{}")
-        order.everySeason = false
+        order.toggleEverySeason()
         #expect(!order.isComplete)
-        order.seasons = [3, 2]
+        order.toggleEverySeason()
+        order.toggle(1)
+        #expect(!order.everySeason)
+        #expect(!order.includes(1))
         order.quality = 4
         #expect(try sent(order) == #"{"quality":4,"seasons":[2,3]}"#)
+        order.toggle(1)
+        #expect(order.everySeason)
     }
 
     @Test func keepsWhatTheServerSelected() throws {
@@ -85,7 +92,7 @@ struct CatalogueTests {
 
     @Test func filmsHaveNoSeasons() throws {
         let order = Order(form: try form("""
-        {"title":"Request title","button":"Request title","path":"p","quality":{"heading":"Quality","options":[]}}
+        {"title":"Request","button":"Request","path":"p","quality":{"heading":"Quality","options":[]}}
         """))
         #expect(order.isComplete)
         #expect(try sent(order) == "{}")
@@ -96,10 +103,24 @@ struct CatalogueTests {
         {"title":"All requests","summary":{"count":"2","headline":"2 ready","detail":"2 ready","empty":false},
          "filters":[{"name":"scope","label":"Requests","selected":"all","options":[{"value":"all","label":"All"}]},
                     {"name":"status","label":"Status","menu":true,"selected":"all","options":[]}],
-         "requests":[],"empty":{"title":"None","message":"None","symbol":"tray"}}
+         "filtered":true,"sections":[],"empty":{"title":"None","message":"None","symbol":"tray"}}
         """.utf8))
         #expect(page.path(choosing: "ready", for: "status") == "media/requests?scope=all&status=ready")
         #expect(page.filters.map(\.isMenu) == [false, true])
+    }
+
+    @Test func joinsPagesOfRequests() throws {
+        func sections(_ waiting: String, _ ready: String) throws -> [RequestsPage.Section] {
+            try JSONDecoder().decode([RequestsPage.Section].self, from: Data("""
+            [{"heading":"On the way","requests":[\(waiting)]},{"heading":"Ready","requests":[\(ready)]}]
+            """.utf8))
+        }
+        let one = #"{"id":1,"title":"One"}"#
+        let two = #"{"id":2,"title":"Two"}"#
+        let three = #"{"id":3,"title":"Three"}"#
+        let joined = RequestsPage.join(try sections(one, ""), try sections(one + "," + two, three))
+        #expect(joined.map(\.heading) == ["On the way", "Ready"])
+        #expect(joined.map { $0.requests.map(\.id) } == [[1, 2], [3]])
     }
 
     @Test func followsASearchToItsEnd() async throws {
@@ -119,7 +140,7 @@ struct CatalogueTests {
     @Test func readsASeasonWithEpisodesThatHaveNotAired() throws {
         let page = try JSONDecoder().decode(SeasonCopiesPage.self, from: Data("""
         {"title":"Season 1","target":{"title":"Whole season","action":{"label":"Search","path":"p","disabled":true}},
-         "episodes":[{"title":"1. Soon","detail":"Airs 2 May 2027"}],
+         "episodes":[{"number":"1","title":"Soon","state":{"label":"2 May"}}],
          "empty":{"title":"No episodes yet","message":"Pull down to refresh.","symbol":"tv"}}
         """.utf8))
         #expect(page.target.action?.isDisabled == true)
@@ -128,11 +149,12 @@ struct CatalogueTests {
 
     @Test func asksBeforeTakingARejectedRelease() throws {
         let page = try JSONDecoder().decode(ReleasesPage.self, from: Data("""
-        {"title":"Releases","progress":{"message":"1 release."},"releases":[{"title":"Huge.Release","detail":"80 GB",
+        {"title":"Releases","progress":{"message":"1 release."},"releases":[],
+         "rejected":{"heading":"Turned down","count":"1","releases":[{"title":"Bluray 2160p","aside":"80 GB","name":"Huge.Release",
          "notes":["Too large"],"action":{"label":"Download","confirm":{"title":"Download anyway?","message":"Too large.",
-         "actions":[{"label":"Download anyway","path":"media/releases/movie/1/0"}]}}}]}
+         "actions":[{"label":"Download anyway","path":"media/releases/movie/1/0"}]}}}]}}
         """.utf8))
-        let release = try #require(page.releases.first)
+        let release = try #require(page.rejected?.releases.first)
         #expect(release.notes == ["Too large"])
         #expect(release.action?.path == nil)
         #expect(release.action?.confirm?.actions.first?.path == "media/releases/movie/1/0")
@@ -146,7 +168,7 @@ struct CatalogueTests {
     @Test func demoAnswersEveryScreen() async throws {
         let screens = ScreenClient(transport: DemoMediaTransport())
         let discover: DiscoverPage = try await screens.load(DiscoverPage.path)
-        for row in discover.rows {
+        for row in discover.sections.flatMap(\.rows) {
             if row.genres {
                 let page: GenresPage = try await screens.load(row.path)
                 let genre = try #require(page.genres.first)
@@ -158,9 +180,11 @@ struct CatalogueTests {
                 #expect(title.request != nil)
             }
         }
+        for section in discover.sections { let _: TitlesPage = try await screens.load(section.featured) }
+        let _: ActivityPage = try await screens.load(ActivityPage.path)
         let _: SuggestionsPage = try await screens.load(discover.suggestions)
         let _: SearchPage = try await screens.load(SearchPage.path(for: "film"))
         let requests: RequestsPage = try await screens.load(RequestsPage.path)
-        let _: MediaTitle = try await screens.load(try #require(requests.requests.first?.card))
+        let _: MediaTitle = try await screens.load(try #require(requests.sections.first?.requests.first?.card))
     }
 }

@@ -89,11 +89,13 @@ struct RowDivider: View {
     }
 }
 
-/// What a row does when tapped: a chevron stays in the app, an arrow leaves it.
+/// What a row does when tapped: a chevron opens a screen, one that points down shows more
+/// rows, and an arrow leaves the app.
 struct RowAccessory: View {
     enum Destination: String {
         case screen = "chevron.right"
         case external = "arrow.up.right"
+        case unfold = "chevron.down"
     }
 
     @Environment(\.palette) private var palette

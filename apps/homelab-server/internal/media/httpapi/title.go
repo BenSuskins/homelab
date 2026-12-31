@@ -271,7 +271,7 @@ func deleteAction(label, message, path string) screen.Action {
 
 func editForm(details media.TitleDetails, request media.Request) *orderForm {
 	form := &orderForm{
-		Title: "Edit title", Button: "Save", Path: requestPath(request.ID),
+		Title: "Edit request", Button: "Save", Path: requestPath(request.ID),
 		Quality: qualityChoice{Heading: "Quality profile", Options: []qualityOption{}, Selected: request.Quality},
 	}
 	if request.UltraHD {
