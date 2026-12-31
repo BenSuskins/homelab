@@ -88,31 +88,31 @@ struct HomeView: View {
                 summaryTile(
                     "Hosts", value: "\(health.snapshot.reportingCount)/\(health.snapshot.hosts.count)",
                     detail: stale ? "Last known" : health.snapshot.hostDetail,
-                    symbol: "server.rack", tint: hostsTint
+                    symbol: "server.rack", tint: palette.hosts, alert: hostsAlert
                 ) { navigation.openHealth() }
                 summaryTile(
                     "Services", value: health.snapshot.serviceCountLabel,
                     detail: serviceDetail(stale: stale),
                     symbol: "square.stack.3d.up",
-                    tint: health.snapshot.downCount > 0 ? palette.negative : palette.accent
+                    tint: palette.services, alert: health.snapshot.downCount > 0 ? palette.negative : nil
                 ) { navigation.openHealth() }
             }
             if session.displays("github.activity") {
                 summaryTile(
                     "Pull requests", value: runs == .unknown ? "—" : "\(state.snapshot.pullRequests.count)",
                     detail: runs == .current ? "\(state.mergeablePullRequests.count) ready" : fallback,
-                    symbol: "arrow.trianglehead.pull", tint: palette.accent
+                    symbol: "arrow.trianglehead.pull", tint: palette.pullRequests
                 ) { navigation.openDeployments() }
             }
             if showsMediaTile { mediaTile }
         }
     }
 
-    private var hostsTint: Color {
+    private var hostsAlert: Color? {
         let snapshot = health.snapshot
         if snapshot.strainedHosts.contains(where: { $0.severity == .critical }) { return palette.negative }
         let needsAttention = !snapshot.strainedHosts.isEmpty || snapshot.reportingCount < snapshot.hosts.count
-        return needsAttention ? palette.warning : palette.accent
+        return needsAttention ? palette.warning : nil
     }
 
     private func serviceDetail(stale: Bool) -> String {
@@ -209,10 +209,10 @@ struct HomeView: View {
 
     private func summaryTile(
         _ title: String, value: String, detail: String, symbol: String, tint: Color,
-        action: @escaping () -> Void
+        alert: Color? = nil, action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            DashboardTile(title: title, value: value, symbol: symbol, tint: tint, detail: detail)
+            DashboardTile(title: title, value: value, symbol: symbol, tint: tint, alert: alert, detail: detail)
         }
         .buttonStyle(.plain)
     }
@@ -273,7 +273,7 @@ struct HomeView: View {
     private var mediaTile: some View {
         summaryTile(
             "Media requests", value: media.requestCount ?? "—",
-            detail: mediaDetail, symbol: "list.bullet", tint: palette.accent
+            detail: mediaDetail, symbol: "list.bullet", tint: palette.mediaRequests
         ) {
             if media.isSignedIn { navigation.openMediaRequests() }
             else { navigation.selectedTab = .media }

@@ -62,7 +62,7 @@ Use the canvas, surface, and raised surface in that order. Use the text ramp for
 
 Use the accent for actions and selection. Use on-accent for text on a solid accent fill, because white is hard to read on the pale dark-mode accent. Use the status color with a symbol or a word. Show successes and healthy readings in green, failures in pink, warnings in amber, and queued or running work in violet. Use neutral text with an explicit label for unknown or missing readings.
 
-Tint dashboard tiles with the accent while all is well, and with a status color only when something needs attention.
+Give each dashboard tile the color of its subject on every screen: blue for hosts and CPU, violet for services and load, pink for pull requests and memory, and orange for media requests and disk. Tiles that sit together then differ. When a reading needs attention, pass `alert`. It swaps the symbol for a warning triangle as well as the color, because pink and orange look close to the failure and warning colors.
 
 ## Themes
 
