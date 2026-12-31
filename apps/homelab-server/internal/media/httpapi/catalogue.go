@@ -178,30 +178,57 @@ func presentBadge(badge *media.Badge) *addon.Component {
 }
 
 type discoverPage struct {
-	Search      string        `json:"search"`
-	Suggestions string        `json:"suggestions"`
-	Rows        []discoverRow `json:"rows"`
+	Search string `json:"search"`
+	// Suggestions is the path of a suggestionsPage.
+	Suggestions string `json:"suggestions"`
+	Heading     string `json:"heading"`
+	// Sections are alternatives, so the app shows one at a time.
+	Sections []discoverSection `json:"sections"`
 }
 
-// discoverRow points at a page of titles, or of genres.
+type discoverSection struct {
+	Label string `json:"label"`
+	// Featured is the path of the titles to show straight away.
+	Featured string        `json:"featured"`
+	Rows     []discoverRow `json:"rows"`
+}
+
+// discoverRow points at a page of titles, or of genres. Title is that page's own.
 type discoverRow struct {
+	Label  string `json:"label"`
 	Title  string `json:"title"`
 	Path   string `json:"path"`
 	Genres bool   `json:"genres"`
 }
 
 func (v visit) discover() (any, error) {
-	page := discoverPage{Search: "Search movies and TV", Suggestions: "media/discover/suggestions"}
-	for _, feed := range []media.Feed{media.Popular, media.Trending, media.Upcoming} {
-		for _, kind := range []media.Kind{media.Movie, media.Series} {
-			page.Rows = append(page.Rows, discoverRow{Title: feedTitle(feed, kind), Path: feedPath(feed, kind)})
-		}
+	page := discoverPage{
+		Search: "Search movies and TV", Suggestions: "media/discover/suggestions", Heading: "Browse",
 	}
 	for _, kind := range []media.Kind{media.Movie, media.Series} {
-		row := discoverRow{Title: genresTitle(kind), Path: "media/genres/" + string(kind), Genres: true}
-		page.Rows = append(page.Rows, row)
+		section := discoverSection{Label: kindName(kind), Featured: feedPath(media.Popular, kind)}
+		for _, feed := range []media.Feed{media.Popular, media.Trending, media.Upcoming} {
+			section.Rows = append(section.Rows, discoverRow{
+				Label: feedNames[feed], Title: feedTitle(feed, kind), Path: feedPath(feed, kind),
+			})
+		}
+		section.Rows = append(section.Rows, discoverRow{
+			Label: "Genres", Title: genresTitle(kind), Path: "media/genres/" + string(kind), Genres: true,
+		})
+		page.Sections = append(page.Sections, section)
 	}
 	return page, nil
+}
+
+func kindName(kind media.Kind) string {
+	if kind == media.Series {
+		return "TV shows"
+	}
+	return "Movies"
+}
+
+var feedNames = map[media.Feed]string{
+	media.Popular: "Popular", media.Trending: "Trending", media.Upcoming: "Upcoming",
 }
 
 func feedPath(feed media.Feed, kind media.Kind) string {
@@ -209,11 +236,10 @@ func feedPath(feed media.Feed, kind media.Kind) string {
 }
 
 func feedTitle(feed media.Feed, kind media.Kind) string {
-	names := map[media.Feed]string{media.Popular: "Popular", media.Trending: "Trending", media.Upcoming: "Upcoming"}
 	if kind == media.Series {
-		return names[feed] + " TV shows"
+		return feedNames[feed] + " TV shows"
 	}
-	return names[feed] + " movies"
+	return feedNames[feed] + " movies"
 }
 
 func genresTitle(kind media.Kind) string {
@@ -330,6 +356,13 @@ func (v visit) genre() (any, error) {
 	return result, nil
 }
 
+// suggestionsPage mixes every shelf into Titles, and gives the shelves with their reasons too.
+type suggestionsPage struct {
+	Title   string      `json:"title"`
+	Titles  []titleCard `json:"titles"`
+	Shelves []shelf     `json:"shelves"`
+}
+
 type shelf struct {
 	Title  string      `json:"title"`
 	Titles []titleCard `json:"titles"`
@@ -341,13 +374,27 @@ func (v visit) suggestions() (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows := make([]shelf, 0, len(shelves))
+	return presentSuggestions(shelves), nil
+}
+
+func presentSuggestions(shelves []media.Shelf) suggestionsPage {
+	page := suggestionsPage{Title: "For you", Titles: []titleCard{}, Shelves: make([]shelf, 0, len(shelves))}
+	longest := 0
 	for _, row := range shelves {
-		rows = append(rows, shelf{row.Name, presentTitles(row.Titles)})
+		page.Shelves = append(page.Shelves, shelf{row.Name, presentTitles(row.Titles)})
+		longest = max(longest, len(row.Titles))
 	}
-	return struct {
-		Shelves []shelf `json:"shelves"`
-	}{rows}, nil
+	// One from each shelf in turn, so that the first few titles have different reasons.
+	seen := map[media.TitleID]bool{}
+	for index := range longest {
+		for _, row := range shelves {
+			if index < len(row.Titles) && !seen[row.Titles[index].TitleID] {
+				seen[row.Titles[index].TitleID] = true
+				page.Titles = append(page.Titles, presentTitle(row.Titles[index]))
+			}
+		}
+	}
+	return page
 }
 
 type searchPage struct {

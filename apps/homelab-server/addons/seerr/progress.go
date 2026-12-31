@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/media"
 )
@@ -16,7 +17,6 @@ type queueItem struct {
 }
 
 type transfer struct {
-	Label     string
 	Stage     string
 	Fraction  *float64
 	Remaining string
@@ -33,8 +33,6 @@ type mediaRequest struct {
 
 	// The rest is worked out from the fields above.
 	Cover           *media.Badge      `json:"-"`
-	Badges          []media.Badge     `json:"-"`
-	Subtitle        string            `json:"-"`
 	Category        string            `json:"-"`
 	Transfer        *transfer         `json:"-"`
 	LibraryReadings map[string]string `json:"-"`
@@ -50,7 +48,11 @@ type title struct {
 	Service4K        *int `json:"serviceId4k"`
 	External         *int `json:"externalServiceId"`
 	External4K       *int `json:"externalServiceId4k"`
-	Requests         []struct {
+	// URL opens the title in the library's own app. AddedAt is when it got there.
+	URL      string `json:"mediaUrl"`
+	URL4K    string `json:"mediaUrl4k"`
+	AddedAt  string `json:"mediaAddedAt"`
+	Requests []struct {
 		ID     int
 		Is4K   *bool
 		Status int
@@ -186,46 +188,39 @@ func progress(items []queueItem) *transfer {
 }
 
 func (source *mediaRequest) decorate(availability int) {
-	approval, ok := requestBadges[source.Status]
-	if !ok {
-		approval = media.Badge{Symbol: "clock", Label: "Request status unknown", Tone: "warning"}
-	}
-	source.Badges = []media.Badge{approval}
-	if source.Transfer == nil || availability == 4 {
-		state, ok := availabilityBadges[availability]
-		if !ok {
-			state = media.Badge{Symbol: "clock", Label: "Availability unknown", Tone: "secondary"}
-		}
-		if availability == 2 {
-			state.Tone = "secondary"
-		}
-		source.Badges = append(source.Badges, state)
-	}
 	source.Cover = cover(availability, source.Status, true)
-	if source.Transfer != nil {
-		source.decorateTransfer()
+	if source.Transfer == nil {
+		return
 	}
-}
-
-func (source *mediaRequest) decorateTransfer() {
-	current := source.Transfer
-	symbol := map[string]string{"Download failed": "exclamationmark", "Downloaded": "arrow.down.to.line", "Paused": "pause.fill", "Downloading": "arrow.down"}[current.Stage]
+	symbol := map[string]string{
+		"Download failed": "exclamationmark", "Downloaded": "arrow.down.to.line",
+		"Paused": "pause.fill", "Downloading": "arrow.down",
+	}[source.Transfer.Stage]
 	if symbol == "" {
 		symbol = "clock"
 	}
-	source.Cover = &media.Badge{Symbol: symbol, Label: current.Stage, Tone: "progress"}
-	if current.Stage == "Download failed" {
+	source.Cover = &media.Badge{Symbol: symbol, Label: source.Transfer.Stage, Tone: "progress"}
+	if source.Transfer.Stage == "Download failed" {
 		source.Cover.Tone = "negative"
 	}
-	current.Label = current.Stage
-	if current.Fraction != nil {
-		current.Label += " · " + strconv.Itoa(int(*current.Fraction*100)) + "%"
+}
+
+// remaining reads "[days.]hours:minutes:seconds". It is zero for anything else.
+func remaining(text string) time.Duration {
+	if !durationFormat.MatchString(text) {
+		return 0
 	}
-	if current.Remaining != "" {
-		current.Label += " · " + current.Remaining + " left"
+	days, clock, found := strings.Cut(text, ".")
+	if !found {
+		days, clock = "0", text
 	}
-	source.Subtitle = current.Label
-	if source.ultra() {
-		source.Subtitle = "4K · " + source.Subtitle
+	var total time.Duration
+	for index, part := range append([]string{days}, strings.Split(clock, ":")...) {
+		value, err := strconv.Atoi(part)
+		if err != nil {
+			return 0
+		}
+		total += time.Duration(value) * []time.Duration{24 * time.Hour, time.Hour, time.Minute, time.Second}[index]
 	}
+	return total
 }
