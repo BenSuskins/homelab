@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"sync"
 )
 
@@ -155,7 +156,7 @@ type Queue struct {
 	mutex       sync.Mutex
 	stopped     bool
 	alternative bool
-	download    string
+	download    int
 }
 
 func (fake *Queue) ServeHTTP(response http.ResponseWriter, request *http.Request) {
@@ -189,12 +190,14 @@ func (fake *Queue) ServeHTTP(response http.ResponseWriter, request *http.Request
 	case "POST /api/v2/transfer/setSpeedLimitsMode":
 		fake.alternative = request.PostFormValue("mode") == "1"
 	case "POST /api/v2/transfer/setDownloadLimit":
-		fake.download = request.PostFormValue("limit")
-	case "GET /api/v2/transfer/downloadLimit":
-		if fake.download == "" {
-			fake.download = "0"
+		limit, err := strconv.Atoi(request.PostFormValue("limit"))
+		if err != nil {
+			response.WriteHeader(http.StatusBadRequest)
+			return
 		}
-		writeText(response, fake.download)
+		fake.download = limit
+	case "GET /api/v2/transfer/downloadLimit":
+		writeText(response, strconv.Itoa(fake.download))
 	case "GET /api/v2/transfer/uploadLimit":
 		writeText(response, "0")
 	default:
