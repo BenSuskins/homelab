@@ -12,6 +12,7 @@ import (
 )
 
 // Releases asks every indexer, which can take over a minute. The product puts the best first.
+// Indexers also answer with other episodes, films and series, which are left out.
 func (c Client) Releases(ctx context.Context, query url.Values) ([]media.Release, error) {
 	var found []struct {
 		GUID, Title, Indexer string
@@ -27,10 +28,13 @@ func (c Client) Releases(ctx context.Context, query url.Values) ([]media.Release
 	}
 	releases := make([]media.Release, 0, len(found))
 	for _, release := range found {
+		if slices.ContainsFunc(release.Rejections, unrelated.MatchString) {
+			continue
+		}
 		releases = append(releases, media.Release{
 			ID: release.GUID, Indexer: release.IndexerID, Name: release.Title, Source: release.Indexer,
 			Quality: release.Quality.Quality.Name, Bytes: release.Size, Days: release.Age, Seeders: release.Seeders,
-			Rejections: release.Rejections, Downloadable: release.DownloadAllowed,
+			Rejections: reasons(release.Rejections), Downloadable: release.DownloadAllowed,
 		})
 	}
 	return releases, nil
@@ -98,23 +102,16 @@ func (e queueEntry) download() Download {
 		progress := 1 - e.SizeLeft/e.Size
 		download.Progress = &progress
 	}
-	download.explain(e.ErrorMessage)
+	problems := []string{e.ErrorMessage}
 	for _, status := range e.StatusMessages {
 		if len(status.Messages) == 0 {
 			// Without messages, the title is the explanation. Otherwise it names a file.
-			download.explain(status.Title)
+			problems = append(problems, status.Title)
 		}
-		download.explain(status.Messages...)
+		problems = append(problems, status.Messages...)
 	}
+	download.Problems = reasons(problems)
 	return download
-}
-
-func (d *Download) explain(problems ...string) {
-	for _, problem := range problems {
-		if problem != "" && !slices.Contains(d.Problems, problem) {
-			d.Problems = append(d.Problems, problem)
-		}
-	}
 }
 
 func (c Client) Deliveries(ctx context.Context, query url.Values) ([]media.Delivery, error) {
