@@ -132,7 +132,7 @@ func (v visit) copies() (any, error) {
 	}
 	page := presentSearch(wanted.Kind, holding, searcher.Name())
 	for _, delivery := range deliveries {
-		page.Downloads = append(page.Downloads, presentDelivery(wanted.Kind, delivery))
+		page.Downloads = append(page.Downloads, presentDelivery(wanted.Kind, delivery, searcher.Name()))
 	}
 	return page, nil
 }

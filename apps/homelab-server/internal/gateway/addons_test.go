@@ -257,4 +257,9 @@ func exerciseReleases(check func(string, string, string, string, int, string), u
 	// Both episodes came from one release, so the whole season is searched again.
 	check(admin, "POST", "media/deliveries/tv/70/replace", "", 200, `"next":"media/search/tv/progress/2"`)
 	check(admin, "POST", "media/deliveries/tv/72/replace", "", 409, "")
+	// Nothing is deleted if no search can follow.
+	check(admin, "POST", "media/deliveries/tv/80/replace", "", 400, "")
+	check(admin, "GET", "media/downloads", "", 200, `"stuck":{"heading":"Not added to the library","rows":[{"title":"Odd.Release"`)
+	check(admin, "GET", "media/downloads", "", 200, `"notes":["Title mismatch","Sample",`)
+	check(user, "GET", "media/downloads", "", 200, `]},"items":[`)
 }

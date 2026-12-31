@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/media"
@@ -29,6 +30,7 @@ const (
 type downloads struct {
 	media     *media.Downloads
 	catalogue media.Catalogue
+	products  *media.Products
 }
 
 func downloadRoutes(products *media.Products) []addon.Operation {
@@ -39,7 +41,7 @@ func downloadRoutes(products *media.Products) []addon.Operation {
 				missing(response, "downloads")
 				return
 			}
-			serve(downloads{service, products.Catalogue()}, response, request)
+			serve(downloads{service, products.Catalogue(), products}, response, request)
 		}
 	}
 	const base = "/v1/media/downloads"
@@ -57,9 +59,18 @@ type downloadsPage struct {
 	Actions []screen.Action `json:"actions"`
 	Speeds  *speedControls  `json:"speeds,omitempty"`
 	// Notice stands in for the speed controls when they can't be read.
-	Notice string        `json:"notice,omitempty"`
-	Items  []downloadRow `json:"items"`
-	Empty  screen.Empty  `json:"empty"`
+	Notice string `json:"notice,omitempty"`
+	// Stuck is only for administrators. It is missing when everything was added to the library.
+	Stuck *stuckSection `json:"stuck,omitempty"`
+	Items []downloadRow `json:"items"`
+	Empty screen.Empty  `json:"empty"`
+}
+
+// stuckSection lists finished downloads that couldn't be added to the library.
+type stuckSection struct {
+	Heading string    `json:"heading"`
+	Notice  string    `json:"notice,omitempty"`
+	Rows    []copyRow `json:"rows"`
 }
 
 type speedControls struct {
@@ -96,6 +107,8 @@ func (d downloads) page(response http.ResponseWriter, request *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(request.Context(), extrasTimeout)
 	defer cancel()
+	var stuck sync.WaitGroup
+	stuck.Go(func() { page.Stuck = d.stuck(ctx) })
 	notes := d.notes(ctx, response, request)
 	for _, item := range items {
 		row := present(item)
@@ -109,7 +122,39 @@ func (d downloads) page(response http.ResponseWriter, request *http.Request) {
 	} else {
 		page.Speeds = presentSpeeds(speeds)
 	}
+	stuck.Wait()
 	write(response, http.StatusOK, page)
+}
+
+func (d downloads) stuck(ctx context.Context) *stuckSection {
+	if !addon.IsAdministrator(ctx) {
+		return nil
+	}
+	section := &stuckSection{Heading: "Not added to the library", Rows: []copyRow{}}
+	var unread []string
+	for _, kind := range []media.Kind{media.Movie, media.Series} {
+		searcher := d.products.Searcher(kind)
+		if searcher == nil {
+			continue
+		}
+		deliveries, err := searcher.Deliveries(ctx, 0)
+		if err != nil {
+			unread = append(unread, searcher.Name())
+			continue
+		}
+		for _, delivery := range deliveries {
+			if delivery.Stuck {
+				section.Rows = append(section.Rows, presentDelivery(kind, delivery, searcher.Name()))
+			}
+		}
+	}
+	if len(unread) > 0 {
+		section.Notice = "Could not check " + strings.Join(unread, " or ") + "."
+	}
+	if section.Notice == "" && len(section.Rows) == 0 {
+		return nil
+	}
+	return section
 }
 
 // notes is empty when the person isn't signed in to the catalogue, or when it is unavailable.

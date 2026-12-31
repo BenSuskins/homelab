@@ -237,7 +237,10 @@ func (Searcher) ServeHTTP(response http.ResponseWriter, request *http.Request) {
 	case route == "GET /api/v3/queue/details":
 		writeText(response, `[{"id":70,"movieId":5,"seriesId":5,"seasonNumber":1,"episodeId":11,"title":"Bad.Release",
 			"downloadId":"A","size":100,"sizeleft":50,"statusMessages":[{"messages":["Stalled"]}]},
-			{"id":71,"movieId":5,"seriesId":5,"seasonNumber":1,"episodeId":12,"title":"Bad.Release","downloadId":"A"}]`)
+			{"id":71,"movieId":5,"seriesId":5,"seasonNumber":1,"episodeId":12,"title":"Bad.Release","downloadId":"A"},
+			{"id":80,"title":"Odd.Release","downloadId":"B","status":"completed","trackedDownloadStatus":"warning",
+			"statusMessages":[{"title":"Title mismatch","messages":[]},{"title":"file.mkv","messages":["Sample"]}]},
+			{"id":81,"title":"Fine.Release","downloadId":"C","status":"completed","trackedDownloadStatus":"ok"}]`)
 	case route == "DELETE /api/v3/queue/70" && query.Get("blocklist") == "true" && query.Get("removeFromClient") == "true":
 		writeText(response, "{}")
 	case route == "POST /api/v3/command":

@@ -32,6 +32,10 @@ type Delivery struct {
 	// Progress runs from 0 to 1. It is nil when it isn't known.
 	Progress *float64
 	Problems []string
+	// Stuck means that it finished downloading but couldn't be put in the library.
+	Stuck bool
+	// Matched is false when the searcher doesn't know which title it is, so it can't be replaced.
+	Matched bool
 }
 
 const (

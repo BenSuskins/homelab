@@ -77,8 +77,9 @@ type Searcher interface {
 	Releases(ctx context.Context, target Target) ([]Release, error)
 	// Grab downloads one of the Releases. It returns ErrChanged when the searcher has forgotten it.
 	Grab(ctx context.Context, release Release) error
-	// Deliveries are the downloads for one film or series.
+	// Deliveries are the downloads for one film or series, or for all of them when record is 0.
 	Deliveries(ctx context.Context, record int) ([]Delivery, error)
 	// Replace deletes a delivery, blocks its release and searches again, like Search.
+	// It returns ErrInvalid for a delivery that isn't Matched.
 	Replace(ctx context.Context, delivery int) (int, error)
 }
