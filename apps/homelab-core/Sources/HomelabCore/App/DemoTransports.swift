@@ -76,70 +76,73 @@ public struct DemoEvents: HomeEventProviding {
 }
 
 public struct DemoMediaTransport: ServerTransport {
-    public static let discovery: [MediaRow] = [
-        MediaRow(source: "popular", kind: .movie, title: "Popular movies"),
-        MediaRow(source: "popular", kind: .tv, title: "Popular TV shows"),
-        MediaRow(source: "trending", kind: .movie, title: "Trending movies"),
-        MediaRow(source: "trending", kind: .tv, title: "Trending TV shows"),
-        MediaRow(source: "upcoming", kind: .movie, title: "Upcoming movies"),
-        MediaRow(source: "upcoming", kind: .tv, title: "Upcoming TV shows"),
-        MediaRow(source: "genres", kind: .movie, title: "Movie genres"),
-        MediaRow(source: "genres", kind: .tv, title: "TV genres"),
-    ]
-
     public init() {}
-    private func presentationJSON(path: String) async throws -> String {
-        guard let detailsURL = URL(string: path.replacingOccurrences(of: "/presentation/", with: "/")) else {
-            throw URLError(.badURL)
+
+    private static let rows = [("popular", "Popular"), ("trending", "Trending"), ("upcoming", "Upcoming")]
+
+    private static let film = #"{"path":"media/titles/movie/1","title":"Example film","overview":"A sample title."}"#
+    private static let train = #"{"path":"media/titles/movie/2","title":"Night Train","overview":"A sample film."}"#
+    private static let series = #"{"path":"media/titles/tv/3","title":"Example series","overview":"A sample series."}"#
+    private static let notes = #"{"path":"media/titles/tv/4","title":"Field Notes","overview":"A sample series."}"#
+    private static let empty = #""empty":{"title":"No titles found","message":"Nothing here.","symbol":"film"}"#
+
+    public func send(_ request: URLRequest) async throws -> ServerResponse {
+        ServerResponse(statusCode: 200, headers: [:], data: Data(json(for: request.url?.path ?? "").utf8))
+    }
+
+    private func json(for path: String) -> String {
+        if path.hasPrefix("/media/titles/") { return path.hasSuffix("/card") ? Self.film : title(path) }
+        if path.hasPrefix("/media/genres/") {
+            return path.split(separator: "/").count == 3 ? genres(path) : titles("Science Fiction", [Self.train])
         }
-        let details = try await send(URLRequest(url: detailsURL))
+        if path.hasPrefix("/media/discover/") { return discovery(path) }
+        switch path {
+        case "/media/discover": return discover
+        case "/media/requests": return requests
+        case "/media/search":
+            return #"{"groups":[{"label":"All","titles":[\#(Self.film)],\#(Self.empty)}]}"#
+        default: return "{}"
+        }
+    }
+
+    private var discover: String {
+        let feeds = Self.rows.flatMap { source, name in
+            [#"{"title":"\#(name) movies","path":"media/discover/\#(source)/movie","genres":false}"#,
+             #"{"title":"\#(name) TV shows","path":"media/discover/\#(source)/tv","genres":false}"#]
+        }
+        let genres = [#"{"title":"Movie genres","path":"media/genres/movie","genres":true}"#,
+                      #"{"title":"TV genres","path":"media/genres/tv","genres":true}"#]
+        let rows = (feeds + genres).joined(separator: ",")
+        return #"{"search":"Search movies and TV","suggestions":"media/discover/suggestions","rows":[\#(rows)]}"#
+    }
+
+    private func discovery(_ path: String) -> String {
+        if path.hasSuffix("suggestions") { return #"{"shelves":[]}"# }
+        return titles("Titles", path.hasSuffix("tv") ? [Self.series, Self.notes] : [Self.film, Self.train])
+    }
+
+    private func titles(_ title: String, _ titles: [String]) -> String {
+        #"{"title":"\#(title)","titles":[\#(titles.joined(separator: ","))],\#(Self.empty)}"#
+    }
+
+    private func genres(_ path: String) -> String {
+        let base = path.dropFirst()
+        return #"{"title":"Genres","genres":[{"path":"\#(base)/878","title":"Science Fiction"},{"path":"\#(base)/18","title":"Drama"}]}"#
+    }
+
+    private func title(_ path: String) -> String {
+        let name = ["2": "Night Train", "3": "Example series", "4": "Field Notes"][String(path.suffix(1))] ?? "Example film"
         return """
-        {"details":\(String(decoding: details.data, as: UTF8.self)),"requested":[],"remaining":[],"editSeasons":[],
-         "seasonHeading":"Requested seasons","profiles":[],"quality":"","defaultLabel":"Service default",
-         "requestLabel":"Request title","more":false,"edit":false,"deleteRequest":false,"summary":"Demo"}
+        {"path":"\(path.dropFirst())","title":"\(name)","overview":"A sample title.","summary":"Demo","genres":"","cast":[],
+         "request":{"title":"Request title","button":"Request title","path":"","quality":{"heading":"Quality","options":[]}}}
         """
     }
 
-    public func send(_ request: URLRequest) async throws -> ServerResponse {
-        let path = request.url?.path ?? ""
-        let json: String
-        if path.contains("/presentation/") {
-            json = try await presentationJSON(path: path)
-        } else if let discovery = discoveryJSON(for: request, path: path) {
-            json = discovery
-        } else if path.hasSuffix("request") { json = "{\"viewer\":{\"canManageRequests\":false},\"summary\":\"1 processing\",\"nextOffset\":1,\"hasMore\":false,\"results\":[{\"id\":1,\"status\":2,\"category\":\"processing\",\"media\":{\"tmdbId\":1,\"mediaType\":\"movie\",\"title\":\"Example film\",\"status\":3}}]}" }
-        else if path.hasSuffix("discover/tv/upcoming") {
-            json = #"{"totalPages":1,"results":[{"id":4,"name":"Field Notes","firstAirDate":"2026-12-20"}]}"#
-        } else if path.hasSuffix("discover/genreslider/movie") || path.hasSuffix("discover/genreslider/tv") {
-            json = #"[{"id":878,"name":"Science Fiction","backdrops":["/sample-backdrop.jpg"]},{"id":18,"name":"Drama","backdrops":["/sample-drama.jpg"]}]"#
-        } else if path.contains("discover/movies/genre/") || path.contains("discover/tv/genre/") {
-            json = #"{"totalPages":1,"results":[{"id":2,"title":"Night Train","releaseDate":"2024-08-19"}]}"#
-        } else if path.hasSuffix("movie/2") {
-            json = #"{"id":2,"title":"Night Train","overview":"A sample film."}"#
-        } else if path.hasSuffix("tv/3") {
-            json = #"{"id":3,"name":"Example series","overview":"A sample series.","seasons":[{"seasonNumber":1}]}"#
-        } else if path.hasSuffix("tv/4") {
-            json = #"{"id":4,"name":"Field Notes","overview":"A sample series.","seasons":[{"seasonNumber":1}]}"#
-        }
-        else if path.hasSuffix("search") { json = "{\"results\":[{\"id\":1,\"mediaType\":\"movie\",\"title\":\"Example film\",\"overview\":\"A sample title.\"}]}" }
-        else { json = "{\"id\":1,\"title\":\"Example film\",\"overview\":\"A sample title.\"}" }
-        return ServerResponse(statusCode: 200, headers: [:], data: Data(json.utf8))
-    }
-
-    private func discoveryJSON(for request: URLRequest, path: String) -> String? {
-        if path.hasSuffix("discover/movies/upcoming") {
-            return #"{"totalPages":1,"results":[{"id":2,"title":"Night Train","releaseDate":"2026-12-20"}]}"#
-        }
-        if path.hasSuffix("discover/movies") {
-            return #"{"results":[{"id":1,"title":"Example film","releaseDate":"2025-04-12"},{"id":2,"title":"Night Train","releaseDate":"2024-08-19"}]}"#
-        }
-        if path.hasSuffix("discover/tv") {
-            return #"{"results":[{"id":3,"name":"Example series","firstAirDate":"2025-06-01"},{"id":4,"name":"Field Notes","firstAirDate":"2026-02-05"}]}"#
-        }
-        guard path.hasSuffix("discover/trending"), let url = request.url else { return nil }
-        let mediaType = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "mediaType" })?.value
-        return mediaType == "tv"
-            ? #"{"totalPages":1,"results":[{"id":3,"mediaType":"tv","name":"Example series"}]}"#
-            : #"{"totalPages":1,"results":[{"id":1,"mediaType":"movie","title":"Example film"}]}"#
+    private var requests: String {
+        """
+        {"title":"Your requests","summary":{"count":"1","headline":"1 processing","detail":"1 processing","empty":false},
+         "filters":[],"requests":[{"id":1,"title":"Example film","path":"media/titles/movie/1","card":"media/titles/movie/1/card",
+         "badge":{"symbol":"arrow.down","label":"Downloading","tone":"accent"},"status":{"badges":[]}}],\(Self.empty)}
+        """
     }
 }

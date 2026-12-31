@@ -12,23 +12,11 @@ enum HealthDestination: Hashable {
     case logs(String?)
 }
 
-enum MediaDiscoveryFeed: Hashable {
-    case row(MediaRow)
-    case genre(SeerrMediaType, SeerrGenre)
-
-    var title: String {
-        switch self {
-        case .row(let row): row.title
-        case .genre(let type, let genre): "\(genre.name) \(type == .movie ? "movies" : "TV shows")"
-        }
-    }
-}
-
 enum MediaDestination: Hashable {
     case requests
-    case discovery(MediaDiscoveryFeed)
+    case titles(DiscoverPage.Row)
     case arrivals
-    case genres(SeerrMediaType)
+    case genres(DiscoverPage.Row)
 }
 
 @Observable @MainActor
@@ -229,9 +217,9 @@ private struct SignedInView: View {
     private func mediaScreen(for destination: MediaDestination) -> some View {
         switch destination {
         case .requests: MediaRequestsView()
-        case .discovery(let feed): MediaDiscoveryView(feed: feed)
+        case .titles(let row): MediaTitlesView(row: row)
         case .arrivals: MediaArrivalsView()
-        case .genres(let type): MediaGenresView(type: type)
+        case .genres(let row): MediaGenresView(row: row)
         }
     }
 

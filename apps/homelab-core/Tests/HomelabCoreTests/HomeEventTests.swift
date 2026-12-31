@@ -42,7 +42,7 @@ struct HomeEventTests {
         """.utf8)
         let backend = try JSONDecoder().decode(Backend.self, from: data)
         let url = try #require(URL(string: "/events?before=17-2"))
-        let request = try backend.routed(URLRequest(url: url), service: .homelab)
+        let request = try backend.routed(URLRequest(url: url))
         #expect(request.url?.absoluteString == "https://lab.example.org/v1/events?before=17-2")
         #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer app-session")
     }

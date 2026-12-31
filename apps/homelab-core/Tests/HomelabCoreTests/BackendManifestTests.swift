@@ -81,17 +81,12 @@ extension BackendManifestTests {
         var search = URLRequest(url: URL(string: "/search?query=a%2Bb")!)
         search.setValue("provider-cookie", forHTTPHeaderField: "Cookie")
         search.setValue("media-session", forHTTPHeaderField: "X-Homelab-Media")
-        let request = try backend.routed(search, service: .seerr)
-        #expect(request.url?.absoluteString == "https://lab.example.org/v1/addons/seerr/search?query=a%2Bb")
+        let request = try backend.routed(search)
+        #expect(request.url?.absoluteString == "https://lab.example.org/v1/search?query=a%2Bb")
         #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer app-session")
         #expect(request.value(forHTTPHeaderField: "Cookie") == nil)
         #expect(request.value(forHTTPHeaderField: "X-Homelab-Media") == "media-session")
-        let shared = try backend.routed(search, service: .homelab)
-        #expect(shared.url?.absoluteString == "https://lab.example.org/v1/search?query=a%2Bb")
-        let disabled = Data(String(decoding: data, as: UTF8.self).replacingOccurrences(of: "seerr", with: "loki").utf8)
-        let without = try JSONDecoder().decode(Backend.self, from: disabled)
-        #expect(throws: URLError.self) { try without.routed(search, service: .seerr) }
         let external = URLRequest(url: URL(string: "https://provider.example.org/search")!)
-        #expect(throws: URLError.self) { try backend.routed(external, service: .seerr) }
+        #expect(throws: URLError.self) { try backend.routed(external) }
     }
 }

@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/media"
@@ -21,11 +22,14 @@ const (
 	normalSpeeds      = "normal"
 	alternativeSpeeds = "alternative"
 	bytesPerKiB       = 1024
-	// speedsTimeout stops slow speed limits from holding up the queue.
-	speedsTimeout = 3 * time.Second
+	// extrasTimeout stops slow speed limits and library readings from holding up the queue.
+	extrasTimeout = 3 * time.Second
 )
 
-type downloads struct{ media *media.Downloads }
+type downloads struct {
+	media     *media.Downloads
+	catalogue media.Catalogue
+}
 
 func downloadRoutes(products *media.Products) []addon.Operation {
 	handle := func(serve func(downloads, http.ResponseWriter, *http.Request)) http.HandlerFunc {
@@ -35,7 +39,7 @@ func downloadRoutes(products *media.Products) []addon.Operation {
 				missing(response, "downloads")
 				return
 			}
-			serve(downloads{service}, response, request)
+			serve(downloads{service, products.Catalogue()}, response, request)
 		}
 	}
 	const base = "/v1/media/downloads"
@@ -64,9 +68,11 @@ type speedControls struct {
 }
 
 type downloadRow struct {
-	ID       string          `json:"id"`
-	Title    string          `json:"title"`
-	Detail   string          `json:"detail"`
+	ID     string `json:"id"`
+	Title  string `json:"title"`
+	Detail string `json:"detail"`
+	// Note says how the download is getting on in the library.
+	Note     string          `json:"note,omitempty"`
 	Progress float64         `json:"progress"`
 	Tone     string          `json:"tone"`
 	Actions  []screen.Action `json:"actions"`
@@ -88,17 +94,37 @@ func (d downloads) page(response http.ResponseWriter, request *http.Request) {
 			Symbol:  "arrow.down.circle",
 		},
 	}
-	for _, item := range items {
-		page.Items = append(page.Items, present(item))
-	}
-	ctx, cancel := context.WithTimeout(request.Context(), speedsTimeout)
+	ctx, cancel := context.WithTimeout(request.Context(), extrasTimeout)
 	defer cancel()
+	notes := d.notes(ctx, response, request)
+	for _, item := range items {
+		row := present(item)
+		if note := notes[strings.ToLower(item.ID)]; note != "" {
+			row.Note = "Library: " + note
+		}
+		page.Items = append(page.Items, row)
+	}
 	if speeds, err := d.media.Speeds(ctx); err != nil {
 		page.Notice = "Speed limits unavailable. Pull to refresh."
 	} else {
 		page.Speeds = presentSpeeds(speeds)
 	}
 	write(response, http.StatusOK, page)
+}
+
+// notes is empty when the person isn't signed in to the catalogue, or when it is unavailable.
+func (d downloads) notes(ctx context.Context, response http.ResponseWriter, request *http.Request) map[string]string {
+	session := &media.Session{Token: request.Header.Get(sessionHeader)}
+	if d.catalogue == nil || session.Token == "" {
+		return nil
+	}
+	notes, err := d.catalogue.Imports(ctx, session)
+	response.Header().Set(sessionHeader, session.Token)
+	if err != nil {
+		slog.Warn("library readings for downloads unavailable")
+		return nil
+	}
+	return notes
 }
 
 func queueActions(items []media.Download) []screen.Action {

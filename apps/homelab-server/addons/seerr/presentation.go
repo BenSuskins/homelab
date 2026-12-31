@@ -9,8 +9,6 @@ import (
 	"sort"
 	"strconv"
 	"sync"
-
-	"github.com/BenSuskins/homelab/apps/homelab-server/internal/upstream"
 )
 
 type season struct {
@@ -256,12 +254,10 @@ func matchesService(entry service, explicit *int) bool {
 	return entry.IsDefault
 }
 
-func (session *session) loadTitle(request *http.Request) (loadedTitle, error) {
+func (session *session) loadTitle(ctx context.Context, kind string, titleID int) (loadedTitle, error) {
 	var loaded loadedTitle
-	ctx := request.Context()
-	kind := request.PathValue("kind")
-	path := upstream.NumericPath(request, "{id}")
-	if (kind != "tv" && kind != "movie") || path == "" {
+	path := strconv.Itoa(titleID)
+	if (kind != "tv" && kind != "movie") || titleID < 0 {
 		return loaded, rejection{status: http.StatusBadRequest}
 	}
 	loaded.kind = kind
@@ -271,7 +267,7 @@ func (session *session) loadTitle(request *http.Request) (loadedTitle, error) {
 	if err := session.get(ctx, kind+"/"+path, &loaded.raw); err != nil {
 		return loaded, err
 	}
-	if json.Unmarshal(loaded.raw, &loaded.detail) != nil || strconv.Itoa(loaded.detail.ID) != path {
+	if json.Unmarshal(loaded.raw, &loaded.detail) != nil || loaded.detail.ID != titleID {
 		return loaded, errors.New("unexpected title")
 	}
 	servicePath := "service/radarr"
@@ -289,15 +285,12 @@ func (session *session) loadTitle(request *http.Request) (loadedTitle, error) {
 	return loaded, nil
 }
 
-func (provider client) present(response http.ResponseWriter, request *http.Request) {
-	session := provider.session(response, request)
-	loaded, err := session.loadTitle(request)
+func (session *session) present(ctx context.Context, kind string, id, selected int) (presentation, error) {
+	loaded, err := session.loadTitle(ctx, kind, id)
 	if err != nil {
-		writeFailure(response, err)
-		return
+		return presentation{}, err
 	}
-	ctx := request.Context()
-	viewer, detail, kind := loaded.viewer, loaded.detail, loaded.kind
+	viewer, detail := loaded.viewer, loaded.detail
 	plan := presentation{
 		Details:     loaded.raw,
 		Requested:   []season{},
@@ -307,21 +300,14 @@ func (provider client) present(response http.ResponseWriter, request *http.Reque
 	}
 	plan.DeleteTitle, _ = loaded.deletion()
 	plan.Summary = detail.summary(kind)
-	record := detail.MediaInfo
-	selected, err := strconv.Atoi(request.URL.Query().Get("selected"))
-	if request.URL.Query().Has("selected") && (err != nil || selected < 1) {
-		response.WriteHeader(400)
-		return
-	}
-	ids := titleRequestIDs(record, selected)
+	ids := titleRequestIDs(detail.MediaInfo, selected)
 	items := session.titleRequests(ctx, ids, detail.ID, kind)
 	sortTitleRequests(items, selected)
 	if len(items) > 0 {
 		plan.Current = &items[0]
 	}
 	if selected > 0 && (plan.Current == nil || plan.Current.ID != selected) {
-		response.WriteHeader(409)
-		return
+		return presentation{}, rejection{status: http.StatusConflict}
 	}
 	plan.seasons(kind, detail.Seasons, items, len(ids) > len(items))
 	if item := plan.Current; item != nil {
@@ -329,7 +315,7 @@ func (provider client) present(response http.ResponseWriter, request *http.Reque
 		plan.DeleteRequest = plan.DeleteTitle == nil && item.removable(viewer)
 	}
 	session.quality(ctx, &plan, loaded)
-	send(response, plan)
+	return plan, nil
 }
 
 func titleRequestIDs(record *title, selected int) []int {
@@ -373,11 +359,7 @@ func (session *session) titleRequests(ctx context.Context, ids []int, titleID in
 		if item.ID != id || item.Media == nil || item.Media.TMDB == nil || *item.Media.TMDB != titleID {
 			continue
 		}
-		actual := item.Media.Type
-		if actual == "" {
-			actual = item.Type
-		}
-		if actual != kind {
+		if item.kind() != kind {
 			continue
 		}
 		item.prepare()
@@ -386,28 +368,20 @@ func (session *session) titleRequests(ctx context.Context, ids []int, titleID in
 	return items
 }
 
-func (provider client) deleteTitle(response http.ResponseWriter, request *http.Request) {
-	session := provider.session(response, request)
-	loaded, err := session.loadTitle(request)
+func (session *session) deleteTitle(ctx context.Context, kind string, title, record int) error {
+	loaded, err := session.loadTitle(ctx, kind, title)
 	if err != nil {
-		writeFailure(response, err)
-		return
+		return err
 	}
 	id, copies := loaded.deletion()
-	if id == nil || strconv.Itoa(*id) != request.URL.Query().Get("record") {
-		response.WriteHeader(http.StatusConflict)
-		return
+	if id == nil || *id != record {
+		return rejection{status: http.StatusConflict}
 	}
 	route := "media/" + strconv.Itoa(*id)
 	for _, ultra := range copies {
-		if err := session.call(request.Context(), "DELETE", route+"/file?is4k="+strconv.FormatBool(ultra), nil, nil); err != nil {
-			writeFailure(response, err)
-			return
+		if err := session.call(ctx, "DELETE", route+"/file?is4k="+strconv.FormatBool(ultra), nil, nil); err != nil {
+			return err
 		}
 	}
-	if err := session.call(request.Context(), "DELETE", route, nil, nil); err != nil {
-		writeFailure(response, err)
-		return
-	}
-	response.WriteHeader(http.StatusNoContent)
+	return session.call(ctx, "DELETE", route, nil, nil)
 }

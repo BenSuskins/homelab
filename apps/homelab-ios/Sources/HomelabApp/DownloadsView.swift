@@ -16,7 +16,7 @@ struct DownloadsView: View {
     @State private var confirmation = PendingConfirmation()
     @State private var editing: ScreenNumberField?
 
-    private let client = ScreenClient()
+    private var client: ScreenClient { media.screens }
 
     private struct Change {
         let path: String
@@ -131,8 +131,8 @@ struct DownloadsView: View {
                 }
                 ProgressView(value: item.progress).tint(palette.color(forTone: item.tone))
                 Text(item.detail).font(Typeface.caption).foregroundStyle(palette.textSecondary)
-                if let status = item.libraryStatus(in: media.requestSummaryRequests ?? []) {
-                    Text("Last library reading · \(status)").font(Typeface.footnote)
+                if let note = item.note {
+                    Text(note).font(Typeface.footnote)
                 }
             }
         }

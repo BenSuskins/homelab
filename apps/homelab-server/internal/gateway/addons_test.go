@@ -160,6 +160,7 @@ func exerciseAddons(check func(string, string, string, string, int, string), use
 	check(user, "GET", "seerr/request?kind=all&status=all&offset=0&scope=all", "", 403, "")
 	exerciseDownloads(check, user, widget)
 	exerciseLibrary(check, user, widget)
+	exerciseCatalogue(check, user, widget)
 	const commands = "qbittorrent/commands"
 	check(user, "GET", "qbittorrent/queue", "", 200, "Stalled")
 	check(user, "POST", commands, `{"action":"pause","all":true}`, 204, "")
@@ -227,4 +228,24 @@ func exerciseLibrary(check func(string, string, string, string, int, string), us
 	check(user, "GET", "media/sign-in/42", "", 200, `"token":"library"`)
 	check(user, "GET", "media/sign-in/43", "", 410, "expired")
 	check(user, "GET", "media/sign-in/x", "", 400, "Start again")
+}
+
+func exerciseCatalogue(check func(string, string, string, string, int, string), user, widget string) {
+	check(widget, "GET", "media/requests", "", 403, "")
+	check(user, "GET", "media/discover", "", 200, `"path":"media/discover/popular/movie"`)
+	check(user, "GET", "media/search?query=arrival", "", 200, `"path":"media/titles/movie/42"`)
+	check(user, "GET", "media/match/movie?name=ARRIVAL", "", 200, `"path":"media/titles/movie/42"`)
+	check(user, "GET", "media/match/tv?name=Arrival", "", 200, "{}")
+	check(user, "GET", "media/library", "", 200, `"match":"media/match/movie?name=Arrival"`)
+	check(user, "GET", "media/titles/movie/42", "", 200, `"path":"media/titles/movie/42/request"`)
+	check(user, "GET", "media/titles/movie/42/card", "", 200, `"title":"Arrival"`)
+	check(user, "GET", "media/titles/person/42", "", 400, "")
+	check(user, "GET", "media/titles/movie/0", "", 400, "")
+	check(user, "POST", "media/titles/movie/42/request", `{"seasons":[]}`, 400, "")
+	check(user, "POST", "media/titles/movie/42/request", `{}`, 204, "")
+	check(user, "GET", "media/requests", "", 200, `"path":"media/titles/movie/42?request=1"`)
+	check(user, "GET", "media/requests?scope=all", "", 403, "permission")
+	check(user, "GET", "media/requests?status=unknown", "", 400, "")
+	check(user, "POST", "media/session", `{"token":"library"}`, 204, "")
+	check(user, "POST", "media/session", `{}`, 400, "")
 }

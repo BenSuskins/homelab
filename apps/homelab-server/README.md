@@ -172,12 +172,14 @@ layout:
         options: {limit: 5, show_duration: false}
       - view: prometheus.summary
         options: {refresh_interval: 30s}
+      - view: media.my_requests
+        options: {limit: 4, hide_when_empty: true}
       - view: seerr.my_requests
         options: {limit: 4, hide_when_empty: true}
       - view: homelab.events
     deployments: [github.workflows, github.run_history, github.pull_requests]
     health: [prometheus.services, prometheus.hosts, loki.logs]
-    media: [seerr.discovery, seerr.requests, media.recently_added, plex.recently_added, media.downloads, qbittorrent.downloads]
+    media: [media.discovery, media.requests, seerr.discovery, seerr.requests, media.recently_added, plex.recently_added, media.downloads, qbittorrent.downloads]
   widgets: [github.status, github.pull_requests, prometheus.health]
 ```
 
@@ -188,9 +190,9 @@ Without it, Home features one workflow and Deployments retains its existing
 cards. The optional refresh interval applies while Home is open, from 10s to
 1h. Invalid options, unavailable views and duplicate placements fail startup.
 
-`media.downloads` replaces `qbittorrent.downloads`, and `media.recently_added`
-replaces `plex.recently_added`. A custom layout needs both of each until every
-phone has an app built after this change.
+The `media` views replace `qbittorrent.downloads`, `plex.recently_added` and the
+three `seerr` views. A custom layout needs both of each until every phone has an app
+built after this change.
 
 ## Home feed
 
@@ -303,23 +305,32 @@ Each media addon hands its adapter to `media.Products` when it is mounted, and
 shares one `addon.Area` that owns the routes. A route whose product is not
 enabled returns 404.
 
-### Media responses
+### Catalogue and requests
 
-The Seerr addon publishes its discovery row order and headings in the
-manifest. Under `/v1/addons/seerr`, `GET /picks` returns ranked shelves
-ready to render. It uses up to three seeds per source from recent Plex
-history and the viewer's 100 most recent requests. The server removes
+`GET /v1/media/discover` lists the rows on the Media tab, each with the path that
+fills it. `/search`, `/genres` and `/match` return titles the same way.
+`GET /v1/media/titles/{kind}/{id}` returns a whole title page: details, the state of
+a request, the form for making one and the actions for managing it. Both forms post
+`{quality, seasons}` to the path they carry. `GET /v1/media/requests` returns a page
+of requests with its filters and a summary for the Home tile.
+
+`POST /v1/media/session` swaps a sign-in token for a catalogue session. The phone
+keeps the session and sends it as `X-Homelab-Media`. The server returns the header
+again whenever the session is renewed. A 401 with `signIn` set means that the person
+has to sign in to media again, not to Homelab.
+
+`GET /v1/media/discover/suggestions` uses up to three seeds each from recent watch
+history and from the viewer's 100 most recent requests. The server removes
 duplicates, watched titles, requests and titles already in either quality.
 It reserves up to eight less widely reviewed titles for Hidden gems when
-at least three qualify. Without Plex, personal requests still supply picks.
+at least three qualify. Without a library, requests still supply suggestions.
 
-`GET /match` matches library titles by type and normalized name.
-`GET /presentation/{kind}/{id}` returns title details, selected request,
-available seasons, profile choices and management actions. The optional
-`selected` parameter identifies a specific request. The server rechecks
-access on writes. Deleting a title requires its current record ID and
-removes linked files before clearing the record. Upgrade the server and
-refresh the app manifest before using this version of the iOS client.
+The server rechecks access on writes. Deleting a title requires its current record ID
+and removes linked files before clearing the record.
+
+`/v1/addons/seerr` and the `discovery` setting in the manifest serve existing app
+builds until they are removed. `addons/seerr/legacy.go` holds those routes. The
+webhook address `/v1/events/seerr` stays.
 
 ### Testing addons
 

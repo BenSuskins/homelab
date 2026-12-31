@@ -30,7 +30,7 @@ public enum QueryEncoding {
         }
     }
 
-    private static func escape(_ value: String) -> String {
+    static func escape(_ value: String) -> String {
         value.addingPercentEncoding(withAllowedCharacters: valueAllowed) ?? value
     }
 }

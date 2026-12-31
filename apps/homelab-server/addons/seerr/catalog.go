@@ -1,14 +1,7 @@
 package seerr
 
 import (
-	"net/http"
-	"net/url"
-	"strings"
-	"unicode"
-
-	"github.com/BenSuskins/homelab/apps/homelab-server/internal/upstream"
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
-	"golang.org/x/text/unicode/norm"
 )
 
 var availabilityBadges = map[int]addon.Component{
@@ -112,85 +105,4 @@ func priority(status int) int {
 type catalogPage struct {
 	Results    []candidate
 	TotalPages int
-}
-
-func normalized(name string) string {
-	return strings.Map(func(letter rune) rune {
-		if unicode.Is(unicode.Mn, letter) {
-			return -1
-		}
-		return unicode.ToLower(letter)
-	}, norm.NFD.String(strings.TrimSpace(name)))
-}
-
-func (provider client) catalog(path string) http.HandlerFunc {
-	return func(response http.ResponseWriter, request *http.Request) {
-		session := provider.session(response, request)
-		ctx := request.Context()
-		route := upstream.NumericPath(request, path)
-		if route == "" {
-			response.WriteHeader(400)
-			return
-		}
-		query := upstream.Params(request, "query", "page", "timeWindow", "mediaType")
-		kind := ""
-		switch {
-		case strings.HasPrefix(route, "discover/movies"):
-			kind = "movie"
-		case strings.HasPrefix(route, "discover/tv"):
-			kind = "tv"
-		case route == "discover/trending":
-			kind = query.Get("mediaType")
-		}
-		match := route == "match"
-		if match {
-			route = "search"
-			query = url.Values{"query": {request.URL.Query().Get("title")}}
-		}
-		// Seerr rejects "+" as a space. Encode has already escaped literal pluses.
-		encoded := strings.ReplaceAll(query.Encode(), "+", "%20")
-		var page catalogPage
-		if err := session.get(ctx, route+"?"+encoded, &page); err != nil {
-			writeFailure(response, err)
-			return
-		}
-		items := catalogCards(page.Results, kind, match, request.URL.Query().Has("series"), query.Get("query"))
-		send(response, map[string]any{"results": items, "totalPages": page.TotalPages})
-	}
-}
-
-func catalogCards(results []candidate, kind string, match, series bool, query string) []card {
-	items := []card{}
-	for _, entry := range results {
-		item := entry.ready(kind)
-		if item.Kind != "movie" && item.Kind != "tv" {
-			continue
-		}
-		if match {
-			if series != (item.Kind == "tv") || normalized(item.Title) != normalized(query) {
-				continue
-			}
-			items = append(items, item)
-			break
-		}
-		items = append(items, item)
-	}
-	return items
-}
-
-type discoveryRow struct {
-	Source string `json:"source"`
-	Kind   string `json:"kind"`
-	Title  string `json:"title"`
-}
-
-var discovery = []discoveryRow{
-	{"popular", "movie", "Popular movies"},
-	{"popular", "tv", "Popular TV shows"},
-	{"trending", "movie", "Trending movies"},
-	{"trending", "tv", "Trending TV shows"},
-	{"upcoming", "movie", "Upcoming movies"},
-	{"upcoming", "tv", "Upcoming TV shows"},
-	{"genres", "movie", "Movie genres"},
-	{"genres", "tv", "TV genres"},
 }

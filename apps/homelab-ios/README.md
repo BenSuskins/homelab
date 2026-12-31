@@ -124,13 +124,13 @@ what is shown, and the counts on the chips say what it is narrowing from.
 ### Request progress
 
 Pull to refresh Media, the request list or an individual requested title.
-When Seerr includes queue data, request posters and details show the transfer
+When the catalogue includes queue data, request posters and details show the transfer
 stage and, where sizes are known, the percentage of queued bytes downloaded.
 The figure covers the current queue for the requested quality and seasons.
 A downloaded file can still be waiting for library import. Only a single
 downloading item with a reported time remaining gets an ETA.
 
-This uses the existing Seerr session. No additional server, API keys or
+This uses the existing media sign-in. No additional server, API keys or
 background polling are required. Without queue data, request and availability
 badges remain available.
 
@@ -144,7 +144,7 @@ If an action fails, check the
 queue before trying again. The queue includes all torrents visible to the
 signed-in qBittorrent account, including other users' downloads.
 
-The queue refreshes every eight seconds while visible. A Seerr label reflects
+The queue refreshes every eight seconds while visible. A library label reflects
 the last matching personal request reading, not proof of a successful import.
 Retry asks stalled trackers to reannounce or rechecks files on errors.
 Removing a torrent keeps files unless you separately confirm deletion.

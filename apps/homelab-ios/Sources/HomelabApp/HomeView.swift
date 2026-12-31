@@ -76,8 +76,8 @@ struct HomeView: View {
     }
 
     private func refreshRequests() async {
-        guard session.displays("seerr.my_requests") else { return }
-        await media.refreshRequests(all: false)
+        guard session.displays("media.my_requests") else { return }
+        await media.refreshRequests()
     }
 
     private func summaryGrid(stale: Bool, runs: ReadingFreshness) -> some View {
@@ -219,7 +219,7 @@ struct HomeView: View {
 
     private var displaysSummary: Bool {
         session.displays("prometheus.summary") || session.displays("github.activity")
-            || session.displays("seerr.my_requests")
+            || session.displays("media.my_requests")
     }
 
     private var displaysEvents: Bool { session.displays("homelab.events") }
@@ -265,14 +265,14 @@ struct HomeView: View {
     }
 
     private var showsMediaTile: Bool {
-        guard session.displays("seerr.my_requests") else { return false }
-        let hidesWhenEmpty = session.options("seerr.my_requests")?.hide_when_empty == true
-        return !hidesWhenEmpty || media.requestSummaryRequests?.isEmpty != true
+        guard session.displays("media.my_requests") else { return false }
+        let hidesWhenEmpty = session.options("media.my_requests")?.hide_when_empty == true
+        return !hidesWhenEmpty || media.requests?.summary.empty != true
     }
 
     private var mediaTile: some View {
         summaryTile(
-            "Media requests", value: media.requestCount ?? "—",
+            "Media requests", value: media.requests?.summary.count ?? "—",
             detail: mediaDetail, symbol: "list.bullet", tint: palette.mediaRequests
         ) {
             if media.isSignedIn { navigation.openMediaRequests() }
@@ -283,11 +283,11 @@ struct HomeView: View {
     private var mediaDetail: String {
         if media.isRestoring { return "Checking sign-in" }
         guard media.isSignedIn else { return "Not connected" }
-        guard let requests = media.requestSummaryRequests else {
+        guard let requests = media.requests else {
             return media.requestsFailure == nil ? "Loading…" : "Unavailable"
         }
         if media.requestsFailure != nil { return "Last known" }
-        return requests.isEmpty ? "None yet" : media.requestHeadline ?? ""
+        return requests.summary.headline
     }
 
     @ViewBuilder private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
