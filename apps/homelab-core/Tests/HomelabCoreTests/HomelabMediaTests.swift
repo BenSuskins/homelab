@@ -118,12 +118,12 @@ struct CatalogueTests {
 
     @Test func readsASeasonWithEpisodesThatHaveNotAired() throws {
         let page = try JSONDecoder().decode(SeasonCopiesPage.self, from: Data("""
-        {"title":"Season 1","target":{"title":"Whole season","search":{"label":"Search","path":"p","disabled":true}},
+        {"title":"Season 1","target":{"title":"Whole season","action":{"label":"Search","path":"p","disabled":true}},
          "episodes":[{"title":"1. Soon","detail":"Airs 2 May 2027"}],
          "empty":{"title":"No episodes yet","message":"Pull down to refresh.","symbol":"tv"}}
         """.utf8))
-        #expect(page.target.search?.isDisabled == true)
-        #expect(page.episodes.first?.search == nil)
+        #expect(page.target.action?.isDisabled == true)
+        #expect(page.episodes.first?.action == nil)
     }
 
     @Test func escapesTheSearch() {

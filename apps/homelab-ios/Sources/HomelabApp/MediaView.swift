@@ -1462,7 +1462,7 @@ private struct CopiesSection: View {
                 if let notice = page.notice {
                     Text(notice).font(Typeface.caption).foregroundStyle(palette.textSecondary)
                 }
-                if let target = page.target { SearchTargetRow(target: target, media: media) }
+                if let target = page.target { CopyRowView(row: target, media: media) }
                 ForEach(page.seasons) { season in
                     NavigationLink { SeasonCopiesView(season: season, media: media) } label: { label(season) }
                         .buttonStyle(.plain)
@@ -1515,9 +1515,9 @@ private struct SeasonCopiesView: View {
                     if page.episodes.isEmpty {
                         EmptyState(title: page.empty.title, message: page.empty.message, symbol: page.empty.symbol)
                     } else {
-                        SearchTargetRow(target: page.target, media: media)
+                        CopyRowView(row: page.target, media: media)
                         ForEach(Array(page.episodes.enumerated()), id: \.offset) { _, episode in
-                            SearchTargetRow(target: episode, media: media)
+                            CopyRowView(row: episode, media: media)
                         }
                     }
                 } else if failure == nil {
@@ -1542,25 +1542,25 @@ private struct SeasonCopiesView: View {
 }
 
 /// One thing to search for, and what came of it.
-private struct SearchTargetRow: View {
+private struct CopyRowView: View {
     @Environment(\.palette) private var palette
     @State private var progress: ScreenProgress?
     @State private var failure: String?
     @State private var isSearching = false
-    let target: SearchTarget
+    let row: CopyRow
     let media: MediaStore
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(target.title).font(Typeface.headline).foregroundStyle(palette.textPrimary)
-                    if let detail = target.detail {
+                    Text(row.title).font(Typeface.headline).foregroundStyle(palette.textPrimary)
+                    if let detail = row.detail {
                         Text(detail).font(Typeface.caption).foregroundStyle(palette.textSecondary)
                     }
                 }
                 Spacer(minLength: 8)
-                if let action = target.search { button(action) }
+                if let action = row.action { button(action) }
             }
             .frame(minHeight: 44)
             if let failure {
@@ -1584,7 +1584,7 @@ private struct SearchTargetRow: View {
         }
         .buttonStyle(.homelabCompact)
         .disabled(action.isDisabled || isSearching)
-        .accessibilityLabel("\(action.label), \(target.title)")
+        .accessibilityLabel("\(action.label), \(row.title)")
     }
 
     private func search(_ action: ScreenAction) async {

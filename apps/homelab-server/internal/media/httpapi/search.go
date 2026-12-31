@@ -16,15 +16,15 @@ import (
 type copiesPage struct {
 	Heading string         `json:"heading"`
 	Notice  string         `json:"notice,omitempty"`
-	Target  *searchTarget  `json:"target,omitempty"`
+	Target  *copyRow       `json:"target,omitempty"`
 	Seasons []searchSeason `json:"seasons"`
 }
 
-// searchTarget is one thing to look for, with the button that starts it.
-type searchTarget struct {
+// copyRow is something to look for, with the button that starts the search.
+type copyRow struct {
 	Title  string         `json:"title"`
 	Detail string         `json:"detail,omitempty"`
-	Search *screen.Action `json:"search,omitempty"`
+	Action *screen.Action `json:"action,omitempty"`
 }
 
 // searchSeason opens a searchSeasonPage.
@@ -35,11 +35,11 @@ type searchSeason struct {
 }
 
 type searchSeasonPage struct {
-	Title    string         `json:"title"`
-	Notice   string         `json:"notice,omitempty"`
-	Target   searchTarget   `json:"target"`
-	Episodes []searchTarget `json:"episodes"`
-	Empty    screen.Empty   `json:"empty"`
+	Title    string       `json:"title"`
+	Notice   string       `json:"notice,omitempty"`
+	Target   copyRow      `json:"target"`
+	Episodes []copyRow    `json:"episodes"`
+	Empty    screen.Empty `json:"empty"`
 }
 
 // hunt is one administrator's call to a searcher.
@@ -122,9 +122,9 @@ func presentSearch(kind media.Kind, holding *media.Holding, product string) copi
 	}
 	target := media.Target{Kind: kind, Record: holding.Record}
 	if kind == media.Movie {
-		page.Target = &searchTarget{Title: "Not downloaded yet", Search: searchAction(target, true)}
+		page.Target = &copyRow{Title: "Not downloaded yet", Action: searchAction(target, true)}
 		if holding.Downloaded {
-			page.Target.Title, page.Target.Search.Label = "Downloaded", "Look for a better copy"
+			page.Target.Title, page.Target.Action.Label = "Downloaded", "Look for a better copy"
 		}
 		return page
 	}
@@ -143,9 +143,9 @@ func presentSearch(kind media.Kind, holding *media.Holding, product string) copi
 		path := targetPath(media.Target{Kind: kind, Record: holding.Record, Season: &number})
 		page.Seasons = append(page.Seasons, searchSeason{Title: seasonName(number), Detail: detail, Path: path})
 	}
-	page.Target = &searchTarget{
+	page.Target = &copyRow{
 		Title: "Whole series", Detail: episodesDownloaded(downloaded, aired),
-		Search: searchAction(target, holding.Monitored),
+		Action: searchAction(target, holding.Monitored),
 	}
 	return page
 }
@@ -209,7 +209,7 @@ func (h hunt) season() (any, error) {
 
 func presentSeason(target media.Target, holding media.SeasonHolding, product string, now time.Time) searchSeasonPage {
 	page := searchSeasonPage{
-		Title: seasonName(*target.Season), Episodes: make([]searchTarget, 0, len(holding.Episodes)),
+		Title: seasonName(*target.Season), Episodes: make([]copyRow, 0, len(holding.Episodes)),
 		Empty: screen.Empty{Title: "No episodes yet", Message: "Pull down to refresh.", Symbol: "tv"},
 	}
 	if !holding.Monitored && len(holding.Episodes) > 0 {
@@ -225,15 +225,15 @@ func presentSeason(target media.Target, holding media.SeasonHolding, product str
 		}
 		page.Episodes = append(page.Episodes, presentEpisode(target, episode, now))
 	}
-	page.Target = searchTarget{
+	page.Target = copyRow{
 		Title: "Whole season", Detail: episodesDownloaded(downloaded, max(aired, downloaded)),
-		Search: searchAction(target, holding.Monitored),
+		Action: searchAction(target, holding.Monitored),
 	}
 	return page
 }
 
-func presentEpisode(season media.Target, episode media.Episode, now time.Time) searchTarget {
-	row := searchTarget{Title: strconv.Itoa(episode.Number) + ". " + episode.Name}
+func presentEpisode(season media.Target, episode media.Episode, now time.Time) copyRow {
+	row := copyRow{Title: strconv.Itoa(episode.Number) + ". " + episode.Name}
 	switch {
 	case episode.Downloaded:
 		row.Detail = "Downloaded"
@@ -249,7 +249,7 @@ func presentEpisode(season media.Target, episode media.Episode, now time.Time) s
 	}
 	if episode.Downloaded || episode.Aired(now) {
 		target := media.Target{Kind: season.Kind, Record: season.Record, Episode: episode.ID}
-		row.Search = searchAction(target, true)
+		row.Action = searchAction(target, true)
 	}
 	return row
 }

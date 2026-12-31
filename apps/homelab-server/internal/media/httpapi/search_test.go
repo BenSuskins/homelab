@@ -14,7 +14,7 @@ func TestSearchPageExplainsWhatItCannotDo(test *testing.T) {
 	page := presentSearch(media.Series, &media.Holding{Record: 5, Seasons: []media.HeldSeason{
 		{Number: 0}, {Number: 1, Monitored: true, Aired: 3, Downloaded: 2},
 	}}, "Finder")
-	if page.Notice == "" || !page.Target.Search.Disabled || page.Target.Detail != "2 of 3 episodes downloaded" {
+	if page.Notice == "" || !page.Target.Action.Disabled || page.Target.Detail != "2 of 3 episodes downloaded" {
 		test.Errorf("%+v %+v", page, page.Target)
 	}
 	if page.Seasons[0].Title != "Specials" || page.Seasons[0].Detail != notMonitored ||
@@ -33,14 +33,14 @@ func TestSeasonPageOnlySearchesForAiredEpisodes(test *testing.T) {
 			{ID: 11, Number: 3, Name: "TBA", Monitored: true},
 		},
 	}, "Finder", now)
-	if page.Notice == "" || !page.Target.Search.Disabled || page.Target.Detail != "0 of 1 episodes downloaded" {
+	if page.Notice == "" || !page.Target.Action.Disabled || page.Target.Detail != "0 of 1 episodes downloaded" {
 		test.Errorf("%+v", page)
 	}
 	out, soon, unknown := page.Episodes[0], page.Episodes[1], page.Episodes[2]
-	if out.Detail != "Missing · not monitored" || out.Search.Path != "media/search/tv/5/episodes/9" || out.Search.Disabled {
-		test.Errorf("%+v %+v", out, out.Search)
+	if out.Detail != "Missing · not monitored" || out.Action.Path != "media/search/tv/5/episodes/9" || out.Action.Disabled {
+		test.Errorf("%+v %+v", out, out.Action)
 	}
-	if soon.Detail != "Airs 2 May 2026" || soon.Search != nil || unknown.Search != nil {
+	if soon.Detail != "Airs 2 May 2026" || soon.Action != nil || unknown.Action != nil {
 		test.Errorf("%+v %+v", soon, unknown)
 	}
 }
