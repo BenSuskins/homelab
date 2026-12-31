@@ -2,16 +2,16 @@ package qbittorrent
 
 import (
 	"context"
-	"encoding/json"
-	"log/slog"
-	"net/http"
+	"math"
 	"net/url"
 	"strconv"
 	"strings"
+
+	"github.com/BenSuskins/homelab/apps/homelab-server/internal/media"
 )
 
-func (provider client) setting(ctx context.Context, name string) (int, error) {
-	data, err := provider.call(ctx, "transfer/"+name, nil)
+func (c *client) setting(ctx context.Context, name string) (int, error) {
+	data, err := c.call(ctx, "transfer/"+name, nil)
 	if err != nil {
 		return 0, err
 	}
@@ -22,69 +22,39 @@ func (provider client) setting(ctx context.Context, name string) (int, error) {
 	return value, nil
 }
 
-func (provider client) alternative(ctx context.Context) (bool, error) {
-	mode, err := provider.setting(ctx, "speedLimitsMode")
-	if err != nil || mode < 0 || mode > 1 {
-		return false, errUpstream
+func (c *client) Speeds(ctx context.Context) (media.Speeds, error) {
+	mode, err := c.setting(ctx, "speedLimitsMode")
+	if err != nil {
+		return media.Speeds{}, err
 	}
-	return mode == 1, nil
+	if mode != 0 && mode != 1 {
+		return media.Speeds{}, errUpstream
+	}
+	download, err := c.setting(ctx, "downloadLimit")
+	if err != nil {
+		return media.Speeds{}, err
+	}
+	upload, err := c.setting(ctx, "uploadLimit")
+	if err != nil {
+		return media.Speeds{}, err
+	}
+	return media.Speeds{Alternative: mode == 1, Download: download, Upload: upload, Maximum: math.MaxInt32}, nil
 }
 
-func (provider client) limits(response http.ResponseWriter, request *http.Request) {
-	ctx := request.Context()
-	turtle, err := provider.alternative(ctx)
-	if err != nil {
-		response.WriteHeader(http.StatusBadGateway)
-		return
+func (c *client) UseAlternativeSpeeds(ctx context.Context, enabled bool) error {
+	mode := "0"
+	if enabled {
+		mode = "1"
 	}
-	download, err := provider.setting(ctx, "downloadLimit")
-	if err != nil {
-		response.WriteHeader(http.StatusBadGateway)
-		return
-	}
-	upload, err := provider.setting(ctx, "uploadLimit")
-	if err != nil {
-		response.WriteHeader(http.StatusBadGateway)
-		return
-	}
-	response.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(response).
-		Encode(map[string]any{"turtle": turtle, "download": download, "upload": upload, "maximumKiB": maximumKiB}); err != nil {
-		slog.Error("Failed to write JSON response")
-	}
+	_, err := c.call(ctx, "transfer/setSpeedLimitsMode", url.Values{"mode": {mode}})
+	return err
 }
 
-const maximumKiB = 2147483647 / 1024
-
-func (provider client) setLimit(ctx context.Context, input command) error {
-	if input.Action == "setMode" {
-		if input.Direction != "" || input.KiB != nil {
-			return errInput
-		}
-		mode := "0"
-		if *input.Turtle {
-			mode = "1"
-		}
-		_, err := provider.call(ctx, "transfer/setSpeedLimitsMode", url.Values{"mode": {mode}})
-		return err
-	}
-	if input.Direction != "upload" && input.Direction != "download" {
-		return errInput
-	}
-	if input.KiB == nil || *input.KiB < 0 || *input.KiB > maximumKiB {
-		return errInput
-	}
-	active, err := provider.alternative(ctx)
-	if err != nil {
-		return err
-	}
-	if active != *input.Turtle {
-		return errModeChanged
-	}
+func (c *client) SetSpeed(ctx context.Context, direction media.Direction, bytes int) error {
 	path := "transfer/setDownloadLimit"
-	if input.Direction == "upload" {
+	if direction == media.Outgoing {
 		path = "transfer/setUploadLimit"
 	}
-	_, err = provider.call(ctx, path, url.Values{"limit": {strconv.Itoa(*input.KiB * 1024)}})
+	_, err := c.call(ctx, path, url.Values{"limit": {strconv.Itoa(bytes)}})
 	return err
 }

@@ -47,7 +47,7 @@ func (instance Instance) withComponents(
 			operations = instance.integration.Operations(connection)
 		}
 		for _, view := range instance.definition.Views {
-			id := instance.ID + "." + view.Name
+			id := view.Identifier(instance.ID)
 			placement, visible := placements[id]
 			if visible && view.Components != nil {
 				operations = append(operations, view.ComponentOperation(id, connection, placement.Options))

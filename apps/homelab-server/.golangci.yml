@@ -41,6 +41,21 @@ linters:
               desc: Dependencies point inwards. Adapters depend on sessions and access rules.
             - pkg: github.com/BenSuskins/homelab/apps/homelab-server/addons
               desc: Sessions and access rules must not know about addons.
+        media:
+          files:
+            - "**/internal/media/*.go"
+            - "!$test"
+          deny:
+            - pkg: net/http
+              desc: Media rules must not know about transport. Use a port.
+            - pkg: encoding/json
+              desc: Keep JSON encoding in adapters.
+            - pkg: github.com/BenSuskins/homelab/apps/homelab-server/addons
+              desc: Dependencies point inwards. Products are adapters behind a port.
+            - pkg: github.com/BenSuskins/homelab/apps/homelab-server/internal/media/httpapi
+              desc: Dependencies point inwards. Media rules must not know about transport.
+            - pkg: github.com/BenSuskins/homelab/apps/homelab-server/sdk
+              desc: Media rules must not know how they are mounted or drawn.
         sdk:
           files:
             - "**/sdk/**"

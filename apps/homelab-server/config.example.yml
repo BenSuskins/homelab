@@ -35,5 +35,5 @@ layout:
     home: [github.activity, prometheus.summary, seerr.my_requests, homelab.events]
     deployments: [github.workflows, github.run_history, github.pull_requests]
     health: [prometheus.services, prometheus.hosts, loki.logs]
-    media: [qbittorrent.downloads, plex.recently_added, seerr.discovery, seerr.requests]
+    media: [media.downloads, qbittorrent.downloads, plex.recently_added, seerr.discovery, seerr.requests]
   widgets: [github.status, github.pull_requests, prometheus.health]

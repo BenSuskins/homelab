@@ -581,16 +581,68 @@ struct BackendImage<Content: View, Placeholder: View>: View {
     }
 }
 
-extension AddonComponent {
-    func tint(_ palette: Palette) -> Color {
+extension Palette {
+    /// The colour for a tone named by the server.
+    func color(forTone tone: String) -> Color {
         switch tone {
-        case "accent": palette.accent
-        case "positive": palette.positive
-        case "negative": palette.negative
-        case "warning": palette.warning
-        case "progress": palette.inProgress
-        default: palette.textSecondary
+        case "accent": accent
+        case "positive": positive
+        case "negative": negative
+        case "warning": warning
+        case "progress": inProgress
+        default: textSecondary
         }
+    }
+}
+
+extension AddonComponent {
+    func tint(_ palette: Palette) -> Color { palette.color(forTone: tone) }
+}
+
+/// The server's questions waiting for an answer. A choice can lead to one more
+/// question, which needs its own slot because SwiftUI clears the first on dismissal.
+struct PendingConfirmation {
+    var first: ScreenAction?
+    var second: ScreenAction?
+
+    var isActive: Bool { first != nil || second != nil }
+}
+
+extension View {
+    /// Asks the server's questions, then passes on the action that was chosen.
+    func confirms(_ pending: Binding<PendingConfirmation>, perform: @escaping (ScreenAction) -> Void) -> some View {
+        modifier(ConfirmationModifier(pending: pending, perform: perform))
+    }
+}
+
+private struct ConfirmationModifier: ViewModifier {
+    @Binding var pending: PendingConfirmation
+    let perform: (ScreenAction) -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .confirmationDialog(pending.first?.confirm?.title ?? "", isPresented: presented($pending.first),
+                                titleVisibility: .visible, presenting: pending.first?.confirm) { confirm in
+                choices(confirm)
+            } message: { Text($0.message) }
+            .alert(pending.second?.confirm?.title ?? "", isPresented: presented($pending.second),
+                   presenting: pending.second?.confirm) { confirm in
+                choices(confirm)
+            } message: { Text($0.message) }
+    }
+
+    @ViewBuilder
+    private func choices(_ confirm: ScreenAction.Confirmation) -> some View {
+        ForEach(confirm.actions) { action in
+            Button(action.label, role: action.isDestructive ? .destructive : nil) {
+                if action.confirm == nil { perform(action) } else { pending.second = action }
+            }
+        }
+        Button("Cancel", role: .cancel) {}
+    }
+
+    private func presented(_ question: Binding<ScreenAction?>) -> Binding<Bool> {
+        Binding(get: { question.wrappedValue != nil }, set: { if !$0 { question.wrappedValue = nil } })
     }
 }
 

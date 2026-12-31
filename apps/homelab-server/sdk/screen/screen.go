@@ -1,0 +1,56 @@
+// Package screen describes controls that the app draws exactly as the server sends them.
+package screen
+
+// Action is a button. The app posts to Path, or shows Confirm first when it is set.
+type Action struct {
+	Label       string `json:"label"`
+	Symbol      string `json:"symbol,omitempty"`
+	Destructive bool   `json:"destructive,omitempty"`
+	Disabled    bool   `json:"disabled,omitempty"`
+	// Path is relative to /v1.
+	Path    string   `json:"path,omitempty"`
+	Confirm *Confirm `json:"confirm,omitempty"`
+}
+
+// Confirm asks before acting. The app adds its own Cancel button.
+type Confirm struct {
+	Title   string   `json:"title"`
+	Message string   `json:"message"`
+	Actions []Action `json:"actions"`
+}
+
+// Toggle is a switch. The app posts to Path to flip it.
+type Toggle struct {
+	Label  string `json:"label"`
+	Symbol string `json:"symbol"`
+	Detail string `json:"detail"`
+	On     bool   `json:"on"`
+	Path   string `json:"path"`
+}
+
+// NumberField edits a whole number from 0 to Maximum. The app posts {"value": n} to Path.
+type NumberField struct {
+	Label   string `json:"label"`
+	Value   string `json:"value"`
+	Title   string `json:"title"`
+	Heading string `json:"heading"`
+	Detail  string `json:"detail"`
+	Prompt  string `json:"prompt"`
+	Unit    string `json:"unit"`
+	Note    string `json:"note"`
+	Invalid string `json:"invalid"`
+	Maximum int    `json:"maximum"`
+	Path    string `json:"path"`
+}
+
+// Empty fills a list that has no rows.
+type Empty struct {
+	Title   string `json:"title"`
+	Message string `json:"message"`
+	Symbol  string `json:"symbol"`
+}
+
+// Failure explains a request that did not work.
+type Failure struct {
+	Message string `json:"message"`
+}

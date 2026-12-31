@@ -22,10 +22,21 @@ type Component struct {
 
 // View identifies a native presentation. A view may also supply a widget.
 type View struct {
-	Name, Tab  string
+	Name, Tab string
+	// Area replaces the addon ID in the view's identifier, for views that describe a
+	// subject, such as media, rather than the product behind it.
+	Area       string
 	Components func(ctx context.Context, connection Connection, options map[string]any) ([]Component, error)
 	Widget     bool
 	Options    Options
+}
+
+// Identifier names the view in layouts and in the manifest.
+func (view View) Identifier(addon string) string {
+	if view.Area != "" {
+		addon = view.Area
+	}
+	return addon + "." + view.Name
 }
 
 type Connection struct {
@@ -104,14 +115,15 @@ func cloneViews(views []View) []View {
 func validateViews(definition Definition) error {
 	seen := map[string]bool{}
 	for _, view := range definition.Views {
-		if view.Name == "" || seen[view.Name] || view.Tab == "" && !view.Widget {
+		identifier := view.Identifier(definition.ID)
+		if view.Name == "" || seen[identifier] || view.Tab == "" && !view.Widget {
 			return fmt.Errorf("invalid view on %q", definition.ID)
 		}
 		if !slices.Contains([]string{"", "home", "deployments", "health", "media"}, view.Tab) &&
 			view.Components == nil {
 			return fmt.Errorf("custom tab %q requires components", view.Tab)
 		}
-		seen[view.Name] = true
+		seen[identifier] = true
 	}
 	return nil
 }

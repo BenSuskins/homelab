@@ -1,9 +1,9 @@
+// Package qbittorrent adapts qBittorrent to the media download port.
 package qbittorrent
 
 import (
 	"context"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -12,38 +12,36 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/BenSuskins/homelab/apps/homelab-server/internal/media"
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
 )
 
-func Definition() addon.Definition {
+const name = "qBittorrent"
+
+// Routes offers a download client to the app. It receives the product's display name.
+type Routes func(name string, downloads *media.Downloads) []addon.Operation
+
+func Definition(routes Routes) addon.Definition {
 	return addon.Definition{
 		ID: "qbittorrent",
 		Views: []addon.View{
+			{Area: "media", Name: "downloads", Tab: "media"},
+			// For apps that predate the media routes. See legacy.go.
 			{Name: "downloads", Tab: "media"},
 		},
 		SecretEnv: "QBITTORRENT_API_KEY",
-		Configure: addon.Service(operations),
+		Configure: addon.Service(func(connection addon.Connection) []addon.Operation {
+			downloads := media.NewDownloads(&client{connection})
+			return append(routes(name, downloads), legacyRoutes(downloads)...)
+		}),
 	}
 }
 
 type client struct{ addon.Connection }
 
-func operations(connection addon.Connection) []addon.Operation {
-	provider := client{connection}
-	return []addon.Operation{
-		{Pattern: "GET /v1/addons/qbittorrent/queue", Audience: addon.Members, Handle: provider.queue},
-		{Pattern: "GET /v1/addons/qbittorrent/limits", Audience: addon.Members, Handle: provider.limits},
-		{Pattern: "POST /v1/addons/qbittorrent/commands", Audience: addon.Members, Handle: provider.command},
-	}
-}
+var errUpstream = errors.New("qBittorrent unavailable")
 
-var (
-	errModeChanged = errors.New("speed profile changed")
-	errInput       = errors.New("invalid queue command")
-	errUpstream    = errors.New("qBittorrent unavailable")
-)
-
-func (provider client) call(ctx context.Context, path string, fields url.Values) ([]byte, error) {
+func (c *client) call(ctx context.Context, path string, fields url.Values) ([]byte, error) {
 	method := http.MethodGet
 	if fields != nil {
 		method = http.MethodPost
@@ -51,18 +49,18 @@ func (provider client) call(ctx context.Context, path string, fields url.Values)
 	request, err := http.NewRequestWithContext(
 		ctx,
 		method,
-		provider.Origin+"/api/v2/"+path,
+		c.Origin+"/api/v2/"+path,
 		strings.NewReader(fields.Encode()),
 	)
 	if err != nil {
 		return nil, err
 	}
-	request.Header.Set("Origin", provider.Origin)
-	request.Header.Set("X-API-Key", provider.Secret)
+	request.Header.Set("Origin", c.Origin)
+	request.Header.Set("X-API-Key", c.Secret)
 	if fields != nil {
 		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
-	result, err := provider.Transport.RoundTrip(request)
+	result, err := c.Transport.RoundTrip(request)
 	if err != nil {
 		return nil, err
 	}
@@ -77,91 +75,36 @@ func (provider client) call(ctx context.Context, path string, fields url.Values)
 	return io.ReadAll(io.LimitReader(result.Body, 16<<20))
 }
 
-type command struct {
-	Action    string `json:"action"`
-	Direction string `json:"direction"`
-	All       bool   `json:"all"`
-	ID        string `json:"id"`
-	Turtle    *bool  `json:"turtle"`
-	KiB       *int   `json:"kib"`
-}
-
-func (provider client) command(response http.ResponseWriter, request *http.Request) {
-	var input command
-	decoder := json.NewDecoder(request.Body)
-	decoder.DisallowUnknownFields()
-	if decoder.Decode(&input) != nil || decoder.Decode(new(any)) != io.EOF {
-		response.WriteHeader(http.StatusBadRequest)
-		return
+// Apply rejects anything but a torrent hash, because qBittorrent treats "all" as every torrent.
+func (c *client) Apply(ctx context.Context, action media.DownloadAction, hash string) error {
+	if len(hash) != 40 && len(hash) != 64 {
+		return media.ErrInvalid
 	}
-	err := provider.execute(request.Context(), input)
-	switch {
-	case err == nil:
-		response.WriteHeader(http.StatusNoContent)
-	case errors.Is(err, errModeChanged):
-		response.WriteHeader(http.StatusConflict)
-	case errors.Is(err, errInput):
-		response.WriteHeader(http.StatusBadRequest)
-	default:
-		response.WriteHeader(http.StatusBadGateway)
+	if _, err := hex.DecodeString(hash); err != nil {
+		return media.ErrInvalid
 	}
-}
-
-func (provider client) execute(ctx context.Context, input command) error {
-	if input.Action == "setMode" || input.Action == "setLimit" {
-		if input.ID != "" || input.All || input.Turtle == nil {
-			return errInput
-		}
-		return provider.setLimit(ctx, input)
-	}
-	if input.Turtle != nil || input.KiB != nil || input.Direction != "" {
-		return errInput
-	}
-	if input.All {
-		if input.ID != "" || (input.Action != "pause" && input.Action != "resume") {
-			return errInput
-		}
-		return provider.changeQueue(ctx, input.Action, "all")
-	}
-	if len(input.ID) != 40 && len(input.ID) != 64 {
-		return errInput
-	}
-	if _, err := hex.DecodeString(input.ID); err != nil {
-		return errInput
-	}
-	return provider.executeTorrent(ctx, input)
-}
-
-func (provider client) executeTorrent(ctx context.Context, input command) error {
-	switch input.Action {
-	case "pause", "resume":
-		return provider.changeQueue(ctx, input.Action, input.ID)
-	case "remove", "deleteFiles":
-		_, err := provider.call(
-			ctx,
-			"torrents/delete",
-			url.Values{
-				"hashes":      {input.ID},
-				"deleteFiles": {strconv.FormatBool(input.Action == "deleteFiles")},
-			},
-		)
+	switch action {
+	case media.Pause, media.Resume:
+		return c.changeQueue(ctx, action, hash)
+	case media.Retry:
+		return c.retry(ctx, hash)
+	case media.Remove, media.RemoveWithFiles:
+		_, err := c.call(ctx, "torrents/delete", url.Values{
+			"hashes":      {hash},
+			"deleteFiles": {strconv.FormatBool(action == media.RemoveWithFiles)},
+		})
 		return err
-	case "retry":
-		items, err := provider.torrents(ctx)
-		if err != nil {
-			return err
-		}
-		for _, item := range items {
-			if item.Hash == input.ID {
-				return provider.retry(ctx, item)
-			}
-		}
+	default:
+		return media.ErrInvalid
 	}
-	return errInput
 }
 
-func (provider client) changeQueue(ctx context.Context, operation, hash string) error {
-	data, err := provider.call(ctx, "app/version", nil)
+func (c *client) ApplyToAll(ctx context.Context, action media.DownloadAction) error {
+	return c.changeQueue(ctx, action, "all")
+}
+
+func (c *client) changeQueue(ctx context.Context, action media.DownloadAction, hash string) error {
+	data, err := c.call(ctx, "app/version", nil)
 	if err != nil {
 		return err
 	}
@@ -170,13 +113,14 @@ func (provider client) changeQueue(ctx context.Context, operation, hash string) 
 	if err != nil {
 		return errUpstream
 	}
+	operation := string(action)
+	// Version 5 renamed both operations.
 	if version >= 5 {
-		if operation == "pause" {
+		operation = "start"
+		if action == media.Pause {
 			operation = "stop"
-		} else {
-			operation = "start"
 		}
 	}
-	_, err = provider.call(ctx, "torrents/"+operation, url.Values{"hashes": {hash}})
+	_, err = c.call(ctx, "torrents/"+operation, url.Values{"hashes": {hash}})
 	return err
 }

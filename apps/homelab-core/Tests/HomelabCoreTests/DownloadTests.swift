@@ -3,39 +3,38 @@ import Testing
 @testable import HomelabCore
 
 struct DownloadTests {
-    @Test func queueCommands() async throws {
-        let queue = Data("""
-        [{"id":"abc","name":"Example","status":"Stalled","retryTitle":"Resume",
-          "stopped":false,"progress":0.5,"size":1024}]
-        """.utf8)
-        let transport = FakeServerTransport(responses: [
-            .init(statusCode: 200, headers: [:], data: queue),
-            .init(statusCode: 204, headers: [:], data: Data()),
-        ])
-        let downloads = HomelabDownloads(transport: transport)
-        let items = try await downloads.list()
-        let item = try #require(items.first)
-        #expect(item.retryTitle == "Resume")
-        try await downloads.perform(.retry, on: item)
+    @Test func drawsWhatTheServerSends() async throws {
+        let transport = FakeServerTransport(responses: [.init(statusCode: 200, headers: [:], data: Data("""
+        {"heading":"Client","notice":"Speed limits unavailable.",
+         "actions":[{"label":"Pause all","symbol":"pause.fill","disabled":true}],
+         "empty":{"title":"No downloads","message":"Nothing here.","symbol":"tray"},
+         "items":[{"id":"abc","title":"Example","detail":"50% · Stalled","tone":"warning","progress":0.5,
+           "actions":[{"label":"Remove…","destructive":true,"confirm":{"title":"Remove?","message":"Example",
+             "actions":[{"label":"Remove and keep files","path":"media/downloads/items/abc/remove"}]}}]}]}
+        """.utf8))])
+        let page: DownloadsPage = try await ScreenClient(transport: transport).load(DownloadsPage.path)
+        #expect(page.speeds == nil)
+        #expect(page.actions.first?.isDisabled == true)
+        let remove = try #require(page.items.first?.actions.first)
+        #expect(remove.isDestructive)
+        #expect(remove.path == nil)
+        #expect(remove.confirm?.actions.first?.path == "media/downloads/items/abc/remove")
         let sent = await transport.requests
-        #expect(sent.map { $0.url?.relativeString } == ["/queue", "/commands"])
-        let body = try #require(sent.last?.httpBody)
-        let fields = try JSONDecoder().decode([String:String].self, from: body)
-        #expect(fields == ["action":"retry", "id":"abc"])
+        #expect(sent.map { $0.url?.relativeString } == ["/media/downloads"])
     }
 
-    @Test func staleLimitDoesNotRetry() async throws {
-        let transport = FakeServerTransport(responses: [.init(statusCode: 409, headers: [:], data: Data())])
-        let downloads = HomelabDownloads(transport: transport)
-        await #expect(throws: HomelabDownloads.Failure.modeChanged) {
-            try await downloads.setLimit(.download, kib: 100, turtle: false)
+    @Test func postsOnceAndKeepsTheServersExplanation() async throws {
+        let transport = FakeServerTransport(responses: [
+            .init(statusCode: 409, headers: [:], data: Data(#"{"message":"Speed mode changed."}"#.utf8)),
+        ])
+        let error = await #expect(throws: ScreenFailure.self) {
+            try await ScreenClient(transport: transport).post("media/downloads/speeds/normal/download", value: 100)
         }
+        #expect(error?.message == "Speed mode changed.")
         let sent = await transport.requests
         #expect(sent.count == 1)
+        #expect(sent.first?.httpMethod == "POST")
         let body = try #require(sent.first?.httpBody)
-        let fields = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
-        #expect(fields["action"] as? String == "setLimit")
-        #expect(fields["direction"] as? String == "download")
-        #expect(fields["turtle"] as? Bool == false)
+        #expect(try JSONDecoder().decode([String: Int].self, from: body) == ["value": 100])
     }
 }

@@ -23,7 +23,7 @@ public protocol ServerTransport: Sendable {
 /// Relative API operations are always resolved against the signed-in Homelab origin.
 public struct HomelabTransport: ServerTransport {
     public enum Service: String, Sendable {
-        case seerr, plex, qbittorrent
+        case seerr, plex
         /// The server's own operations, which belong to no addon.
         case homelab
     }

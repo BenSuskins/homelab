@@ -453,9 +453,9 @@ struct MediaView: View {
                         .foregroundStyle(palette.negative)
                 }
                 if media.isSignedIn && session.displays("seerr.discovery") { searchField }
-                if !media.isDemo && session.displays("qbittorrent.downloads") && query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if !media.isDemo && session.displays("media.downloads") && query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     NavigationLink { DownloadsView() } label: {
-                        DashboardLinkLabel(title: "Downloads", detail: "Manage qBittorrent", symbol: "arrow.down.circle")
+                        DashboardLinkLabel(title: "Downloads", detail: "Queue and speed limits", symbol: "arrow.down.circle")
                     }
                     .buttonStyle(.plain)
                 }

@@ -92,7 +92,7 @@ func TestAddonContracts(test *testing.T) {
 func addonChecker(test *testing.T, handler http.Handler) func(string, string, string, string, int, string) {
 	return func(key, method, path, body string, status int, contains string) {
 		test.Helper()
-		incoming := httptest.NewRequest(method, "/v1/addons/"+path, strings.NewReader(body))
+		incoming := httptest.NewRequest(method, route(path), strings.NewReader(body))
 		incoming.Header.Set("Authorization", "Bearer "+key)
 		incoming.Header.Set("X-Homelab-Media", "session")
 		incoming.Header.Set("X-Homelab-Library", "library")
@@ -111,6 +111,14 @@ func addonChecker(test *testing.T, handler http.Handler) func(string, string, st
 			)
 		}
 	}
+}
+
+// route leaves subjects alone and puts product paths under their addon.
+func route(path string) string {
+	if strings.HasPrefix(path, "media/") {
+		return "/v1/" + path
+	}
+	return "/v1/addons/" + path
 }
 
 func connectProviders(test *testing.T, providers map[string]http.Handler, switches map[string]*addontest.Switch) {
@@ -150,6 +158,7 @@ func exerciseAddons(check func(string, string, string, string, int, string), use
 	check(user, "POST", "seerr/request", `{"kind":"movie","id":42}`, 200, "pending")
 	check(user, "GET", "seerr/request?kind=all&status=all&offset=0&scope=mine", "", 200, "pending")
 	check(user, "GET", "seerr/request?kind=all&status=all&offset=0&scope=all", "", 403, "")
+	exerciseDownloads(check, user, widget)
 	const commands = "qbittorrent/commands"
 	check(user, "GET", "qbittorrent/queue", "", 200, "Stalled")
 	check(user, "POST", commands, `{"action":"pause","all":true}`, 204, "")
@@ -178,4 +187,28 @@ func exerciseAddons(check func(string, string, string, string, int, string), use
 	check(user, "GET", "qbittorrent/limits", "", 200, "20480")
 	check(user, "POST", commands, `{"action":"resume","all":true}`, 204, "")
 	check(user, "POST", commands, `{"action":"setMode","turtle":false}`, 204, "")
+}
+
+func exerciseDownloads(check func(string, string, string, string, int, string), user, widget string) {
+	const page = "media/downloads"
+	const item = page + "/items/0123456789012345678901234567890123456789"
+	check(widget, "GET", page, "", 403, "")
+	check(widget, "POST", page+"/all/pause", "", 403, "")
+	check(user, "GET", page, "", 200, `"heading":"qBittorrent"`)
+	check(user, "GET", page, "", 200, `"label":"Retry tracker","path":"`+item+`/retry"`)
+	check(user, "POST", page+"/all/pause", "", 204, "")
+	check(user, "GET", page, "", 200, `"label":"Resume","path":"`+item+`/resume"`)
+	check(user, "POST", item+"/retry", "", 400, "no longer possible")
+	for _, path := range []string{"/all/remove", "/all/remove-with-files", "/items/all/remove-with-files", "/items/all/pause", "/speeds/fast"} {
+		check(user, "POST", page+path, "", 400, "message")
+	}
+	check(user, "POST", page+"/speeds/alternative", "", 204, "")
+	check(user, "POST", page+"/speeds/normal/download", `{"value":20}`, 409, "Speed mode changed")
+	check(user, "POST", page+"/speeds/alternative/download", `{}`, 400, "")
+	check(user, "POST", page+"/speeds/alternative/download", `{"value":-1}`, 400, "")
+	check(user, "POST", page+"/speeds/alternative/download", `{"value":2097152}`, 400, "")
+	check(user, "POST", page+"/speeds/alternative/download", `{"value":30}`, 204, "")
+	check(user, "GET", page, "", 200, "Current limit · 30 KiB/s")
+	check(user, "POST", page+"/all/resume", "", 204, "")
+	check(user, "POST", page+"/speeds/normal", "", 204, "")
 }

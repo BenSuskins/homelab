@@ -45,7 +45,10 @@ func resolveLayout(config Config, tabs map[string][]Placement, widgets []Placeme
 	views := map[string]addon.View{}
 	for _, instance := range config.Addons {
 		for _, view := range instance.definition.Views {
-			identifier := instance.ID + "." + view.Name
+			identifier := view.Identifier(instance.ID)
+			if _, taken := views[identifier]; taken {
+				return layout, fmt.Errorf("more than one enabled addon provides %q", identifier)
+			}
 			views[identifier] = view
 			layout.placeByDefault(identifier, view, tabs == nil, widgets == nil)
 		}
