@@ -53,8 +53,14 @@ public struct ScreenProgress: Decodable, Sendable {
 }
 
 public struct ScreenFilter: Decodable, Identifiable, Sendable {
-    public struct Option: Decodable, Sendable {
+    public struct Option: Decodable, Hashable, Identifiable, Sendable {
         public let value, label: String
+        let spoken: String?
+
+        public var id: String { value }
+
+        /// What VoiceOver says, for a label that is too short to say aloud.
+        public var spokenLabel: String { spoken ?? label }
     }
 
     public let name, label, selected: String

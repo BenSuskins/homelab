@@ -91,4 +91,28 @@ type Filter struct {
 type Option struct {
 	Value string `json:"value"`
 	Label string `json:"label"`
+	// Spoken replaces a short label for people who use VoiceOver.
+	Spoken string `json:"spoken,omitempty"`
+}
+
+// Tile shows one reading. Tone names its subject. Alert replaces it when the reading needs attention.
+type Tile struct {
+	Title  string `json:"title"`
+	Value  string `json:"value"`
+	Symbol string `json:"symbol"`
+	Tone   string `json:"tone"`
+	Alert  string `json:"alert,omitempty"`
+	Trend  *Trend `json:"trend,omitempty"`
+}
+
+// Trend is a small chart, oldest point first. Empty replaces it when there are too few points.
+type Trend struct {
+	Points []Point `json:"points"`
+	Empty  string  `json:"empty"`
+}
+
+// Point is a reading at a time in Unix seconds.
+type Point struct {
+	Date  float64 `json:"date"`
+	Value float64 `json:"value"`
 }

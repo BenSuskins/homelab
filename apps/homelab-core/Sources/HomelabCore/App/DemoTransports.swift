@@ -56,6 +56,58 @@ struct DemoMonitoring: HealthProviding, LogsProviding {
     }
 }
 
+public struct DemoHealthTransport: ServerTransport {
+    public init() {}
+
+    public func send(_ request: URLRequest) async throws -> ServerResponse {
+        let path = request.url?.path ?? ""
+        let range = request.url?.query?.replacingOccurrences(of: "window=", with: "") ?? "sixHours"
+        let page = path.hasPrefix("/health/hosts/") ? host(request.url?.lastPathComponent ?? "") : overview(range)
+        return ServerResponse(statusCode: 200, headers: [:], data: Data(page.utf8))
+    }
+
+    private var now: Int { Int(Date().timeIntervalSince1970) }
+
+    private var points: String {
+        #"[{"date":\#(now - 3_600),"value":0.3},{"date":\#(now),"value":0.5}]"#
+    }
+
+    private func tile(_ title: String, _ value: String, _ symbol: String, _ tone: String, trend: Bool = false) -> String {
+        let chart = trend ? #","trend":{"points":\#(points),"empty":"No history for this range"}"# : ""
+        return #"{"title":"\#(title)","value":"\#(value)","symbol":"\#(symbol)","tone":"\#(tone)"\#(chart)}"#
+    }
+
+    private func overview(_ range: String) -> String {
+        let options = [("hour", "1h"), ("sixHours", "6h"), ("day", "24h"), ("week", "7d")]
+            .map { #"{"value":"\#($0)","label":"\#($1)"}"# }.joined(separator: ",")
+        let tiles = [tile("Services up", "2/2", "square.stack.3d.up", "services"),
+                     tile("Hosts reporting", "2/2", "server.rack", "hosts"),
+                     tile("Peak memory", "50%", "memorychip", "memory"),
+                     tile("Peak disk", "50%", "internaldrive", "disk")].joined(separator: ",")
+        let rows = ["Docker", "Media"].map {
+            #"{"name":"\#($0)","detail":"CPU 50% · Memory 50%","status":{"label":"Healthy","tone":"positive"},"trend":\#(points)}"#
+        }.joined(separator: ",")
+        return """
+        {"range":{"name":"window","label":"Range","selected":"\(range)","options":[\(options)]},
+         "updated":\(now),"tiles":[\(tiles)],"hosts":{"heading":"Hosts","rows":[\(rows)]}}
+        """
+    }
+
+    private func host(_ name: String) -> String {
+        let tiles = [tile("CPU", "50%", "cpu", "cpu", trend: true),
+                     tile("Memory", "50%", "memorychip", "memory", trend: true),
+                     tile("Disk", "50%", "internaldrive", "disk", trend: true),
+                     tile("Load", "0.50", "gauge.with.dots.needle.50percent", "load", trend: true)].joined(separator: ",")
+        let service = name == "Media" ? "plex" : "grafana"
+        return """
+        {"summary":{"title":"Host healthy","detail":"Reporting now","tone":"positive"},
+         "history":{"heading":"Resource history","detail":"Current","tiles":[\(tiles)]},
+         "services":{"heading":"Services","title":"\(name)","status":{"label":"All up","tone":"positive"},
+           "rows":[{"name":"\(service)","status":{"label":"Up","tone":"positive"}}]}}
+        """
+    }
+}
+
 public struct DemoEvents: HomeEventProviding {
     public init() {}
 

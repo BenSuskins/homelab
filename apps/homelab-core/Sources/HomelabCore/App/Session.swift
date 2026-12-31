@@ -24,6 +24,9 @@ public final class Session {
     /// the profile button falls back to a glyph, so nothing waits on it.
     public private(set) var viewer: GitHubViewer?
     public private(set) var healthMonitor: HealthMonitor
+    /// The Health screens on iOS. Home and macOS still read `healthMonitor`.
+    public private(set) var healthScreens = HealthScreens()
+    private static let healthPage = ScreenCache(name: "health")
     public private(set) var logMonitor: LogMonitor
 
     public let configuration: HomelabConfiguration
@@ -37,6 +40,7 @@ public final class Session {
         self.cache = cache
         self.writeAuthorisation = writeAuthorisation
         healthMonitor = HealthMonitor(cache: HealthCache(appGroup: HomelabConfiguration.iOS.appGroup ?? ""))
+        healthScreens = HealthScreens(cache: Self.healthPage)
         logMonitor = LogMonitor()
     }
 #else
@@ -109,6 +113,7 @@ public final class Session {
     public func useBackend(_ connection: Backend) {
         backend = connection
         healthMonitor = HealthMonitor(provider: connection, cache: HealthCache(appGroup: configuration.appGroup ?? ""))
+        healthScreens = HealthScreens(client: ScreenClient(), cache: Self.healthPage)
         logMonitor.stopTail()
         logMonitor = LogMonitor(provider: connection)
         let manifest = connection.manifest
@@ -189,6 +194,9 @@ public final class Session {
         liveLogMonitor = logMonitor
         healthMonitor = HealthMonitor(provider: DemoMonitoring())
         logMonitor = LogMonitor(provider: DemoMonitoring())
+#if os(iOS)
+        healthScreens = HealthScreens(client: ScreenClient(transport: DemoHealthTransport()))
+#endif
         let client = GitHubClient(transport: DemoGitHubTransport())
         appState = AppState(client: client, cache: SnapshotCache(fileURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)), writeAuthorisation: AlwaysAuthorised())
         phase = .signedIn
@@ -207,6 +215,9 @@ public final class Session {
             if let liveLogMonitor { logMonitor = liveLogMonitor }
             liveHealthMonitor = nil
             liveLogMonitor = nil
+#if os(iOS)
+            healthScreens = HealthScreens(cache: Self.healthPage)
+#endif
             isDemo = false
         } else {
 #if os(iOS)
@@ -221,6 +232,8 @@ public final class Session {
             health.clear()
             health.servicesOnly.clear()
             healthMonitor = HealthMonitor(cache: health)
+            Self.healthPage.clear()
+            healthScreens = HealthScreens()
             logMonitor = LogMonitor()
 #else
             try? await tokens.clear()

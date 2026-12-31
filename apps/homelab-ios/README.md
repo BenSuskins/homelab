@@ -97,9 +97,10 @@ The backend queries the configured Prometheus origin. Service state comes from
 alert rule uses — and the host charts from `node_*`.
 
 Charts retain older samples when a host stops reporting.
-The app sends the chosen time window to Homelab. The server picks the
-sampling step and rate interval, groups readings by host and returns the
-chart series and current snapshot. The widget fetches only service health.
+The app sends the chosen time window to `GET /v1/health` and draws the page
+that comes back. The server decides the wording, the thresholds, the numbers
+and the tones, in `internal/health`. Home and the widget still work out their
+own summary from the older `/v1/addons/prometheus` readings.
 
 ## Logs under Health
 

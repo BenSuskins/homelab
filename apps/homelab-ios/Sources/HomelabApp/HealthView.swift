@@ -4,38 +4,15 @@ import SwiftUI
 struct HealthView: View {
     @Environment(Session.self) private var session
     @Environment(\.palette) private var palette
-    @Environment(\.dynamicTypeSize) private var textSize
 
     @State private var isShowingProfile = false
 
-    private var monitor: HealthMonitor { session.healthMonitor }
+    private var health: HealthScreens { session.healthScreens }
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
-                if session.displays("prometheus.services") || session.displays("prometheus.hosts") {
-                    windowPicker
-                    if let failure = monitor.failure {
-                        RequestFailure(message: failure.displayMessage) { await monitor.refresh() }
-                        if !monitor.snapshot.isEmpty {
-                            OffTailnetNotice(detail: "Showing the last successful reading")
-                        }
-                    }
-                    if !monitor.snapshot.isEmpty { statusStrip }
-                    if let issue = monitor.snapshot.serviceReadIssue {
-                        Label(issue.message, systemImage: "exclamationmark.circle")
-                            .font(Typeface.caption)
-                            .foregroundStyle(palette.textSecondary)
-                    }
-                    if monitor.snapshot.isEmpty {
-                        if monitor.isRefreshing { LoadingRow("Loading health…") }
-                        else if monitor.failure == nil && monitor.snapshot.serviceReadIssue == nil {
-                            EmptyState(title: "No health data", message: "Prometheus reports no hosts or services.")
-                        }
-                    } else if session.displays("prometheus.hosts") {
-                        section("Hosts") { hosts }
-                    }
-                }
+                if session.displays("prometheus.services") || session.displays("prometheus.hosts") { readings }
                 if session.displays("loki.logs") {
                     section("Logs") {
                         NavigationLink(value: HealthDestination.logs(nil)) {
@@ -56,145 +33,83 @@ struct HealthView: View {
         .pinnedHeader {
             ScreenHeader(title: "Health", profileAction: { isShowingProfile = true })
         }
-        .refreshable {
-            await monitor.refresh()
-        }
-        .task {
-            await monitor.refresh()
-        }
+        .refreshable { await health.refresh() }
+        .task { await health.refresh() }
         .sheet(isPresented: $isShowingProfile) { ProfileView() }
     }
 
-    // MARK: Status
+    @ViewBuilder private var readings: some View {
+        if let page = health.page { rangeAndAge(page) }
+        if let failure = health.failure {
+            RequestFailure(message: screenMessage(failure)) { await health.refresh() }
+            if health.page != nil { OffTailnetNotice(detail: "Showing the last successful reading") }
+        }
+        if let page = health.page {
+            if !page.tiles.isEmpty { TileGrid(tiles: page.tiles) }
+            if let notice = page.notice {
+                Label(notice, systemImage: "exclamationmark.circle")
+                    .font(Typeface.caption)
+                    .foregroundStyle(palette.textSecondary)
+            }
+            if let empty = page.empty {
+                EmptyState(title: empty.title, message: empty.message, symbol: empty.symbol)
+            }
+            if let hosts = page.hosts, session.displays("prometheus.hosts") {
+                section(hosts.heading) { hostList(hosts.rows) }
+            }
+        } else if health.isRefreshing {
+            LoadingRow("Loading health…")
+        }
+    }
 
-    private var windowPicker: some View {
+    private func rangeAndAge(_ page: HealthPage) -> some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
-                rangePicker
+                rangePicker(page.range)
                 Spacer(minLength: 0)
-                readAge
+                readAge(page)
             }
             VStack(alignment: .leading, spacing: 8) {
-                rangePicker
-                readAge
+                rangePicker(page.range)
+                readAge(page)
             }
         }
     }
 
-    private var rangePicker: some View {
-        RangePicker(
-            values: MetricWindow.allCases,
-            selection: monitor.window,
-            label: \.label,
-            accessibilityLabel: \.longLabel
-        ) { window in
-            Task { await monitor.select(window) }
+    @ViewBuilder private func rangePicker(_ range: ScreenFilter) -> some View {
+        if let selected = range.options.first(where: { $0.value == health.selectedRange }) {
+            RangePicker(
+                values: range.options, selection: selected, label: \.label, accessibilityLabel: \.spokenLabel
+            ) { option in
+                Task { await health.select(option) }
+            }
         }
     }
 
-    @ViewBuilder
-    private var readAge: some View {
-        if monitor.isRefreshing {
+    @ViewBuilder private func readAge(_ page: HealthPage) -> some View {
+        if health.isRefreshing {
             ProgressView().controlSize(.mini).tint(palette.textTertiary)
-        } else if let refreshed = monitor.snapshot.lastRefreshedAt {
-            Text(RelativeTime.ago(refreshed))
+        } else {
+            Text(RelativeTime.ago(page.updatedAt))
                 .font(Typeface.footnote)
                 .foregroundStyle(palette.textSecondary)
         }
     }
 
-    @ViewBuilder
-    private var statusStrip: some View {
-        if textSize.isAccessibilitySize {
-            VStack(spacing: Metrics.cardSpacing) {
-                serviceTile
-                reportingTile
-                memoryTile
-                diskTile
-            }
-        } else {
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .top, spacing: Metrics.cardSpacing) {
-                    serviceTile.frame(minWidth: 100)
-                    reportingTile.frame(minWidth: 100)
-                    memoryTile.frame(minWidth: 100)
-                    diskTile.frame(minWidth: 100)
-                }
-                LazyVGrid(
-                    columns: Array(repeating: GridItem(.flexible(), spacing: Metrics.cardSpacing), count: 2),
-                    spacing: Metrics.cardSpacing
-                ) {
-                    serviceTile
-                    reportingTile
-                    memoryTile
-                    diskTile
-                }
-            }
-        }
-    }
-
-    private var serviceTile: some View {
-        DashboardTile(
-            title: monitor.snapshot.services.isEmpty ? "Services unavailable" : "Services up",
-            value: monitor.snapshot.serviceCountLabel,
-            symbol: "square.stack.3d.up",
-            tint: palette.services,
-            alert: monitor.snapshot.downCount > 0 ? palette.negative : nil
-        )
-    }
-
-    private var reportingTile: some View {
-        DashboardTile(
-            title: "Hosts reporting",
-            value: "\(monitor.snapshot.reportingCount)/\(monitor.snapshot.hosts.count)",
-            symbol: "server.rack",
-            tint: palette.hosts,
-            alert: monitor.snapshot.strainedHosts.isEmpty ? nil : palette.warning
-        )
-    }
-
-    private var memoryTile: some View {
-        peakTile("Peak memory", kind: .memory, symbol: "memorychip")
-    }
-
-    private var diskTile: some View {
-        peakTile("Peak disk", kind: .disk, symbol: "internaldrive")
-    }
-
-    /// The highest current reading on any host.
-    private func peakTile(_ title: String, kind: MetricKind, symbol: String) -> some View {
-        let peak = monitor.history.peak(kind)
-        let severity = peak.map { kind.severity(for: $0.value) } ?? .nominal
-        return DashboardTile(
-            title: title,
-            value: peak.map { kind.format($0.value) } ?? "—",
-            symbol: symbol,
-            tint: palette.color(for: kind),
-            alert: severity == .nominal ? nil : palette.color(for: severity)
-        )
-    }
-
-    // MARK: Sections
-
-    private var hosts: some View {
+    private func hostList(_ rows: [HealthPage.Row]) -> some View {
         Card(padding: 0) {
             VStack(spacing: 0) {
-                ForEach(Array(monitor.snapshot.hosts.prefix(session.options("prometheus.hosts")?.limit ?? Int.max).enumerated()), id: \.element.id) { index, host in
+                let limit = session.options("prometheus.hosts")?.limit ?? Int.max
+                ForEach(Array(rows.prefix(limit).enumerated()), id: \.element.id) { index, row in
                     if index > 0 { RowDivider(leading: Metrics.textInset(after: Metrics.iconBadge)) }
-                    NavigationLink(value: HealthDestination.host(host.host)) {
-                        HostCard(host: host, history: monitor.history)
-                    }
-                    .buttonStyle(.plain)
+                    NavigationLink(value: HealthDestination.host(row.name)) { HostRow(row: row) }
+                        .buttonStyle(.plain)
                 }
             }
         }
     }
 
-    @ViewBuilder
-    private func section<Content: View>(
-        _ title: String,
-        @ViewBuilder content: () -> Content
-    ) -> some View {
+    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
             SectionHeader(title)
             content()
@@ -202,35 +117,47 @@ struct HealthView: View {
     }
 }
 
-private struct HostCard: View {
-    let host: HostHealth
-    let history: HealthHistory
+/// As many tiles side by side as fit, or one column at accessibility text sizes.
+private struct TileGrid: View {
     @Environment(\.palette) private var palette
+    @Environment(\.dynamicTypeSize) private var textSize
+    let tiles: [ScreenTile]
 
     var body: some View {
-        let tint = host.isReporting ? palette.color(for: host.severity) : palette.textTertiary
-        return HStack(alignment: .center, spacing: 12) {
-            DashboardIcon(symbol: "server.rack", tint: tint)
+        let width: GridItem.Size = textSize.isAccessibilitySize ? .flexible() : .adaptive(minimum: 140)
+        LazyVGrid(columns: [GridItem(width, spacing: Metrics.cardSpacing)], spacing: Metrics.cardSpacing) {
+            ForEach(tiles) { DashboardTile($0, palette: palette) }
+        }
+    }
+}
+
+private struct HostRow: View {
+    @Environment(\.palette) private var palette
+    let row: HealthPage.Row
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            DashboardIcon(symbol: "server.rack", tint: palette.color(forTone: row.status.tone))
             VStack(alignment: .leading, spacing: 4) {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) {
                         name
                         Spacer(minLength: 0)
-                        Pill(text: statusLabel, tint: tint)
+                        StatusPill(status: row.status)
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         name
-                        Pill(text: statusLabel, tint: tint)
+                        StatusPill(status: row.status)
                     }
                 }
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: Metrics.rowSpacing) {
-                        readings
+                        detail
                         Spacer(minLength: 0)
                         trend
                     }
                     VStack(alignment: .leading, spacing: 4) {
-                        readings
+                        detail
                         trend
                     }
                 }
@@ -246,77 +173,44 @@ private struct HostCard: View {
     }
 
     private var name: some View {
-        Text(host.host)
+        Text(row.name)
             .font(Typeface.headline)
             .foregroundStyle(palette.textPrimary)
     }
 
-    private var readings: some View {
-        Text(host.severity == .nominal
-             ? "CPU \(host.reading(.cpu).map(MetricKind.cpu.format) ?? "—") · Memory \(host.reading(.memory).map(MetricKind.memory.format) ?? "—")"
-             : host.pressureDetail)
+    private var detail: some View {
+        Text(row.detail)
             .font(Typeface.footnote.monospacedDigit())
             .foregroundStyle(palette.textSecondary)
     }
 
     private var trend: some View {
-        Sparkline(points: history.series(.cpu, host: host.host)?.points ?? [], tint: palette.accent, height: 18)
+        Sparkline(points: row.line, tint: palette.accent, height: 18)
             .frame(width: 44, height: 18)
             .accessibilityLabel("CPU trend")
     }
+}
 
-    private var statusLabel: String {
-        guard host.isReporting else { return "No data" }
-        return host.severity == .nominal ? "Healthy" : host.severity.rawValue.capitalized
-    }
+private struct StatusPill: View {
+    @Environment(\.palette) private var palette
+    let status: ScreenStatus
+
+    var body: some View { Pill(text: status.label, tint: palette.color(forTone: status.tone)) }
 }
 
 struct HostDetailView: View {
     let hostName: String
     @Environment(Session.self) private var session
     @Environment(\.palette) private var palette
-    @Environment(\.dynamicTypeSize) private var textSize
+    @State private var page: HostPage?
+    @State private var failure: String?
     @State private var isShowingProfile = false
-
-    private var monitor: HealthMonitor { session.healthMonitor }
-    private var host: HostHealth? { monitor.snapshot.hosts.first { $0.host == hostName } }
-    private var hostServices: [ServiceHealth] { monitor.snapshot.services.filter { $0.host == hostName }.sorted { $0.name < $1.name } }
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
-                if let host {
-                    hostStatus(host)
-                    VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
-                        SectionHeader("Resource history") {
-                            Text("\(monitor.window.label) · current")
-                                .font(Typeface.footnote)
-                                .foregroundStyle(palette.textTertiary)
-                        }
-                        LazyVGrid(
-                            columns: Array(repeating: GridItem(.flexible(), spacing: Metrics.cardSpacing), count: textSize.isAccessibilitySize ? 1 : 2),
-                            spacing: Metrics.cardSpacing
-                        ) {
-                            ForEach(MetricKind.allCases) { kind in
-                                ResourceMetricTile(
-                                    kind: kind,
-                                    value: host.reading(kind),
-                                    points: monitor.history.series(kind, host: hostName)?.points ?? []
-                                )
-                            }
-                        }
-                    }
-                    VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
-                        SectionHeader("Services")
-                        if let issue = monitor.snapshot.serviceReadIssue {
-                            EmptyState(title: "Service readings unavailable", message: issue.message)
-                        } else {
-                            ServiceGroupCard(host: hostName, services: hostServices)
-                        }
-                    }
-                } else {
-                    EmptyState(title: "Host unavailable", message: "No current health data is available for \(hostName).")
-                }
+                if let failure { RequestFailure(message: failure) { await load() } }
+                if let page { content(page) } else if failure == nil { LoadingRow("Loading host…") }
                 NavigationLink(value: HealthDestination.logs(hostName)) {
                     DashboardLinkLabel(
                         title: "View this host’s logs",
@@ -329,30 +223,56 @@ struct HostDetailView: View {
         }
         .scrollIndicators(.hidden)
         .pushedScreen(hostName, profileAction: { isShowingProfile = true })
-        .task { await monitor.refresh() }
-        .refreshable { await monitor.refresh() }
+        .task { await load() }
+        .refreshable { await load() }
         .sheet(isPresented: $isShowingProfile) { ProfileView() }
     }
 
-    private func hostStatus(_ host: HostHealth) -> some View {
-        let tint = host.isReporting ? palette.color(for: host.severity) : palette.textTertiary
-        let title: String = if host.isReporting {
-            switch host.severity {
-            case .nominal: "Host healthy"
-            case .warning: "Resource warning"
-            case .critical: "Critical readings"
-            }
-        } else {
-            "No readings available"
+    private func load() async {
+        do {
+            page = try await session.healthScreens.host(hostName) ?? page
+            failure = nil
+        } catch {
+            if !Task.isCancelled { failure = screenMessage(error) }
         }
-        return Card {
+    }
+
+    @ViewBuilder private func content(_ page: HostPage) -> some View {
+        if let empty = page.empty {
+            EmptyState(title: empty.title, message: empty.message, symbol: empty.symbol)
+        }
+        if let summary = page.summary { summaryCard(summary) }
+        if let history = page.history {
+            VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
+                SectionHeader(history.heading) {
+                    Text(history.detail)
+                        .font(Typeface.footnote)
+                        .foregroundStyle(palette.textTertiary)
+                }
+                TileGrid(tiles: history.tiles)
+            }
+        }
+        if let services = page.services {
+            VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
+                SectionHeader(services.heading)
+                if let empty = services.empty {
+                    EmptyState(title: empty.title, message: empty.message, symbol: empty.symbol)
+                } else {
+                    ServiceCard(services: services)
+                }
+            }
+        }
+    }
+
+    private func summaryCard(_ summary: HostPage.Summary) -> some View {
+        Card {
             HStack(spacing: 12) {
-                DashboardIcon(symbol: "server.rack", tint: tint)
+                DashboardIcon(symbol: "server.rack", tint: palette.color(forTone: summary.tone))
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(title)
+                    Text(summary.title)
                         .font(Typeface.headline)
                         .foregroundStyle(palette.textPrimary)
-                    Text(hostStatusDetail(host))
+                    Text(summary.detail)
                         .font(Typeface.caption)
                         .foregroundStyle(palette.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -361,50 +281,13 @@ struct HostDetailView: View {
             .frame(minHeight: 44)
         }
     }
-
-    private func hostStatusDetail(_ host: HostHealth) -> String {
-        guard host.isReporting else { return "Waiting for host metrics" }
-        return host.severity == .nominal ? "Reporting now" : host.pressureDetail
-    }
-
-}
-
-private struct ResourceMetricTile: View {
-    let kind: MetricKind
-    let value: Double?
-    let points: [MetricPoint]
-
-    @Environment(\.palette) private var palette
-
-    var body: some View {
-        let severity = value.map(kind.severity(for:)) ?? .nominal
-        return DashboardTile(
-            title: kind.title,
-            value: value.map(kind.format) ?? "—",
-            symbol: symbol,
-            tint: palette.color(for: kind),
-            alert: severity == .nominal ? nil : palette.color(for: severity),
-            trend: points
-        )
-    }
-
-    private var symbol: String {
-        switch kind {
-        case .cpu: "cpu"
-        case .memory: "memorychip"
-        case .disk: "internaldrive"
-        case .load: "gauge.with.dots.needle.50percent"
-        }
-    }
 }
 
 /// The services on one host, as a dense grid of dots. Twenty-five services in
 /// a list is four screens; as a grid it is one glance.
-private struct ServiceGroupCard: View {
-    let host: String
-    let services: [ServiceHealth]
-
+private struct ServiceCard: View {
     @Environment(\.palette) private var palette
+    let services: HostPage.Services
 
     private let columns = [GridItem(.adaptive(minimum: 240), spacing: 12)]
 
@@ -412,46 +295,29 @@ private struct ServiceGroupCard: View {
         Card {
             VStack(alignment: .leading, spacing: Metrics.rowSpacing) {
                 HStack {
-                    Text(host)
+                    Text(services.title)
                         .font(Typeface.headline)
                         .foregroundStyle(palette.textPrimary)
                     Spacer()
-                    Pill(
-                        text: statusText,
-                        tint: statusTint
-                    )
+                    StatusPill(status: services.status)
                 }
-
                 LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
-                    ForEach(services) { service in
+                    ForEach(services.rows) { service in
+                        let tint = palette.color(forTone: service.status.tone)
                         HStack(spacing: 8) {
-                            StatusDot(colour: palette.color(isUp: service.isUp), size: 8)
+                            StatusDot(colour: tint, size: 8)
                             Text(service.name)
                                 .font(Typeface.caption)
-                                .foregroundStyle(
-                                    service.isUp ? palette.textSecondary : palette.textPrimary
-                                )
+                                .foregroundStyle(palette.textPrimary)
                             Spacer(minLength: 0)
-                            Text(service.isUp ? "Up" : "Down")
+                            Text(service.status.label)
                                 .font(Typeface.footnote)
-                                .foregroundStyle(palette.color(isUp: service.isUp))
+                                .foregroundStyle(tint)
                         }
                         .accessibilityElement(children: .combine)
                     }
                 }
             }
         }
-    }
-
-    private var downCount: Int { services.filter { !$0.isUp }.count }
-
-    private var statusText: String {
-        if services.isEmpty { return "No readings" }
-        return downCount == 0 ? "All up" : "\(downCount) down"
-    }
-
-    private var statusTint: Color {
-        if services.isEmpty { return palette.textSecondary }
-        return downCount == 0 ? palette.positive : palette.negative
     }
 }
