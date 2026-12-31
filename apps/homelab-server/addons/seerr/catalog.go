@@ -106,3 +106,14 @@ type catalogPage struct {
 	Results    []candidate
 	TotalPages int
 }
+
+// catalogCards leaves out the people that Seerr mixes into its results.
+func catalogCards(results []candidate, kind string) []card {
+	items := []card{}
+	for _, entry := range results {
+		if item := entry.ready(kind); item.Kind == "movie" || item.Kind == "tv" {
+			items = append(items, item)
+		}
+	}
+	return items
+}

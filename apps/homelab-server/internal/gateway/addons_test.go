@@ -69,7 +69,7 @@ func TestAddonContracts(test *testing.T) {
 	if err := switches["plex"].Swap(addontest.InMemory{Service: library}); err != nil {
 		test.Fatal(err)
 	}
-	check(user, "GET", "seerr/picks", "", 200, "[]")
+	check(user, "GET", "media/discover/suggestions", "", 200, `"shelves":[]`)
 	if !historyRead {
 		test.Fatal("Plex swap did not reach personal picks")
 	}
@@ -144,51 +144,9 @@ func exerciseAddons(check func(string, string, string, string, int, string), use
 	check(user, "GET", "prometheus/dashboard/hour", "", 200, "0.25")
 	check(user, "GET", "loki/logs?seconds=3600", "", 200, "hello")
 	check(widget, "GET", "loki/logs?seconds=3600", "", 403, "")
-	check(user, "POST", "plex/login", "", 200, "code=sample")
-	check(user, "GET", "plex/login/42", "", 200, `"token":"library"`)
-	check(user, "GET", "plex/arrivals", "", 200, "Arrival")
-	check(
-		user,
-		"GET",
-		"seerr/request?kind=all&status=all&offset=0&scope=mine",
-		"",
-		200,
-		`"canManageRequests":false`,
-	)
-	check(user, "POST", "seerr/request", `{"kind":"movie","id":42}`, 200, "pending")
-	check(user, "GET", "seerr/request?kind=all&status=all&offset=0&scope=mine", "", 200, "pending")
-	check(user, "GET", "seerr/request?kind=all&status=all&offset=0&scope=all", "", 403, "")
 	exerciseDownloads(check, user, widget)
 	exerciseLibrary(check, user, widget)
 	exerciseCatalogue(check, user, widget)
-	const commands = "qbittorrent/commands"
-	check(user, "GET", "qbittorrent/queue", "", 200, "Stalled")
-	check(user, "POST", commands, `{"action":"pause","all":true}`, 204, "")
-	check(user, "GET", "qbittorrent/queue", "", 200, `"stopped":true`)
-	check(user, "POST", commands, `{"action":"deleteFiles","id":"all"}`, 400, "")
-	check(user, "POST", commands, `{"action":"deleteFiles","all":true}`, 400, "")
-	check(user, "POST", commands, `{"action":"pause"}`, 400, "")
-	check(user, "POST", commands, `{"action":"setLimit","kib":20,"turtle":false}`, 400, "")
-	check(user, "POST", commands, `{"action":"setMode","turtle":true}`, 204, "")
-	check(
-		user,
-		"POST",
-		commands,
-		`{"action":"setLimit","direction":"download","kib":20,"turtle":false}`,
-		409,
-		"",
-	)
-	check(
-		user,
-		"POST",
-		commands,
-		`{"action":"setLimit","direction":"download","kib":20,"turtle":true}`,
-		204,
-		"",
-	)
-	check(user, "GET", "qbittorrent/limits", "", 200, "20480")
-	check(user, "POST", commands, `{"action":"resume","all":true}`, 204, "")
-	check(user, "POST", commands, `{"action":"setMode","turtle":false}`, 204, "")
 }
 
 func exerciseDownloads(check func(string, string, string, string, int, string), user, widget string) {
@@ -248,4 +206,7 @@ func exerciseCatalogue(check func(string, string, string, string, int, string), 
 	check(user, "GET", "media/requests?status=unknown", "", 400, "")
 	check(user, "POST", "media/session", `{"token":"library"}`, 204, "")
 	check(user, "POST", "media/session", `{}`, 400, "")
+	for _, path := range []string{"seerr/request", "plex/arrivals", "qbittorrent/queue"} {
+		check(user, "GET", path, "", 403, "")
+	}
 }

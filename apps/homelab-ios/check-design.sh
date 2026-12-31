@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Finds sizes and colours that bypass the design system in DESIGN.md.
+# Finds sizes and colours that bypass the design system in DESIGN.md, and product names in the app.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -29,5 +29,13 @@ check 'Use a Typeface or WidgetTypeface style, so text follows the text size set
   '\.font\(\.system\(' 'Sources/HomelabApp/(Components|HomeView|ProfileView)\.swift'
 check 'Use a palette colour, so light and dark stay in step.' \
   'foregroundStyle\(\.(secondary|primary|red|green)\)|Color\.accentColor' 'Sources/HomelabWidget/'
+
+# Products belong behind the server's media ports. The Keychain names stay, to keep people signed in.
+products=$(grep -rniE '(^|[^a-z])(seerr|plex|qbittorrent|sonarr|radarr)' Sources/HomelabApp ../homelab-core/Sources \
+  | grep -vE '(plex-library|seerr-session|plex\.clientIdentifier)|DemoTransports\.swift|LogRecord\.swift' || true)
+if [ -n "$products" ]; then
+  printf 'Name the subject, such as media or downloads, and not the product behind it.\n%s\n\n' "$products"
+  failed=1
+fi
 
 exit "$failed"

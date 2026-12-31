@@ -26,23 +26,23 @@ type service struct {
 	ActiveProfileID *int
 }
 type presentation struct {
-	RequestProfile *int            `json:"requestProfile,omitempty"`
-	Summary        string          `json:"summary"`
-	Details        json.RawMessage `json:"details"`
-	Current        *mediaRequest   `json:"current,omitempty"`
-	Requested      []season        `json:"requested"`
-	Remaining      []season        `json:"remaining"`
-	EditSeasons    []int           `json:"editSeasons"`
-	SeasonHeading  string          `json:"seasonHeading"`
-	RequestLabel   string          `json:"requestLabel,omitempty"`
-	More           bool            `json:"more"`
-	Notice         string          `json:"notice,omitempty"`
-	Quality        string          `json:"quality"`
-	Profiles       []profile       `json:"profiles"`
-	DefaultLabel   string          `json:"defaultLabel"`
-	Edit           bool            `json:"edit"`
-	DeleteRequest  bool            `json:"deleteRequest"`
-	DeleteTitle    *int            `json:"deleteTitle,omitempty"`
+	RequestProfile *int
+	Summary        string
+	Details        json.RawMessage
+	Current        *mediaRequest
+	Requested      []season
+	Remaining      []season
+	EditSeasons    []int
+	SeasonHeading  string
+	RequestLabel   string
+	More           bool
+	Notice         string
+	Quality        string
+	Profiles       []profile
+	DefaultLabel   string
+	Edit           bool
+	DeleteRequest  bool
+	DeleteTitle    *int
 }
 
 func (item mediaRequest) ultra() bool { return item.Is4K != nil && *item.Is4K }

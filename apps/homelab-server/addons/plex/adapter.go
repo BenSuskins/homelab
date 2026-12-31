@@ -37,23 +37,15 @@ func (l Library) open(ctx context.Context, access media.LibraryAccess, prefix st
 	return client, identifier, nil
 }
 
-func (l Library) recent(ctx context.Context, access media.LibraryAccess) ([]metadata, string, error) {
+func (l Library) Arrivals(ctx context.Context, access media.LibraryAccess) ([]media.Arrival, error) {
 	client, server, err := l.open(ctx, access, "")
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	items, err := client.arrivals(ctx)
 	if err != nil {
 		logFailure(ctx, "arrivals", err)
-		return nil, "", media.ErrUnavailable
-	}
-	return items, server, nil
-}
-
-func (l Library) Arrivals(ctx context.Context, access media.LibraryAccess) ([]media.Arrival, error) {
-	items, server, err := l.recent(ctx, access)
-	if err != nil {
-		return nil, err
+		return nil, media.ErrUnavailable
 	}
 	arrivals := make([]media.Arrival, 0, len(items))
 	for _, item := range items {

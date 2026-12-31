@@ -1,12 +1,9 @@
 package seerr
 
 import (
-	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
@@ -42,26 +39,36 @@ func (fake *mediaFake) ServeHTTP(response http.ResponseWriter, request *http.Req
 	}
 }
 
-func (fake *mediaFake) run(test *testing.T, method, path string, status int, target any) {
-	test.Helper()
+func (fake *mediaFake) session() *session {
 	connection := addon.Connection{Origin: "https://media.test", Transport: addontest.InMemory{Service: fake}}
-	routes := http.NewServeMux()
-	for _, operation := range legacyRoutes(connection, func(context.Context, media.LibraryAccess) []media.TitleID {
-		return []media.TitleID{{Kind: media.Movie, ID: 10}}
-	}) {
-		routes.HandleFunc(operation.Pattern, operation.Handle)
+	return client{connection}.visit(&media.Session{})
+}
+
+func (fake *mediaFake) picks(test *testing.T) []shelf {
+	test.Helper()
+	rows, err := fake.session().picks(test.Context(), []media.TitleID{{Kind: media.Movie, ID: 10}})
+	if err != nil {
+		test.Fatal(err)
 	}
-	request := httptest.NewRequest(method, "/v1/addons/seerr/"+path, nil)
-	request.Header.Set("X-Homelab-Library", "viewer")
-	response := httptest.NewRecorder()
-	routes.ServeHTTP(response, request)
-	if response.Code != status {
-		test.Fatalf("%s: got %d, want %d (%s)", path, response.Code, status, response.Body)
+	return rows
+}
+
+func (fake *mediaFake) present(test *testing.T, selected int) presentation {
+	test.Helper()
+	plan, err := fake.session().present(test.Context(), "tv", 8, selected)
+	if err != nil {
+		test.Fatal(err)
 	}
-	if target != nil {
-		if err := json.Unmarshal(response.Body.Bytes(), target); err != nil {
-			test.Fatal(err)
-		}
+	return plan
+}
+
+// remove expects Seerr's answer to have the given status, or 0 for success.
+func (fake *mediaFake) remove(test *testing.T, kind string, title, record, status int) {
+	test.Helper()
+	err := fake.session().deleteTitle(test.Context(), kind, title, record)
+	var failure rejection
+	if err != nil && !errors.As(err, &failure) || failure.status != status {
+		test.Fatalf("deleting %d got %v, want status %d", record, err, status)
 	}
 }
 
@@ -80,8 +87,7 @@ func TestRankedPicks(test *testing.T) {
 		"discover/movies/genre/18": `{"results":[{"id":1,"title":"Taken","mediaInfo":{"requests":[{"status":1}]}},
         {"id":10,"title":"Watched"},{"id":11,"title":"Genre"}]}`,
 	}}
-	var rows []shelf
-	fake.run(test, "GET", "picks", 200, &rows)
+	rows := fake.picks(test)
 	var labels []string
 	var ids []int
 	for _, row := range rows {
@@ -103,7 +109,7 @@ func TestRankedPicks(test *testing.T) {
 		test.Fatalf("%v %v", labels, ids)
 	}
 	delete(fake.routes, "movie/10")
-	fake.run(test, "GET", "picks", 200, &rows)
+	rows = fake.picks(test)
 	if len(rows) == 0 || rows[0].ID != "requested" {
 		test.Fatalf("lost request fallback: %v", rows)
 	}
@@ -114,14 +120,15 @@ func TestArrivalMatchAndBadges(test *testing.T) {
     {"mediaType":"person","id":4,"name":"Dune"},
     {"mediaType":"movie","id":1,"title":"Dune","mediaInfo":{"status":5}},
     {"mediaType":"tv","id":2,"name":"Dúne","mediaInfo":{"requests":[{"status":3},{"status":1}]}}]}`}}
-	var page struct{ Results []card }
-	fake.run(test, "GET", "match?title=DUNE&series=1", 200, &page)
-	if len(page.Results) != 1 || page.Results[0].ID != 2 || page.Results[0].Badge.Label != "Pending" {
-		test.Fatalf("%+v", page)
+	connection := addon.Connection{Origin: "https://media.test", Transport: addontest.InMemory{Service: &fake}}
+	catalogue := Catalogue{client{connection}}
+	match, err := media.Match(test.Context(), catalogue, &media.Session{}, "DUNE", media.Series)
+	if err != nil || match == nil || match.ID != 2 || match.Badge.Label != "Pending" {
+		test.Fatalf("%+v %v", match, err)
 	}
-	fake.run(test, "GET", "search?query=Dune", 200, &page)
-	if len(page.Results) != 2 || page.Results[0].Badge.Label != "Available" {
-		test.Fatalf("%+v", page)
+	titles, err := catalogue.Search(test.Context(), &media.Session{}, "Dune")
+	if err != nil || len(titles) != 2 || titles[0].Badge.Label != "Available" {
+		test.Fatalf("%+v %v", titles, err)
 	}
 }
 
@@ -133,22 +140,13 @@ func TestSearchEncodesReservedCharacters(test *testing.T) {
 			test.Error(err)
 		}
 	})
-	provider := client{
+	catalogue := Catalogue{client{
 		addon.Connection{Origin: "https://media.test", Transport: addontest.InMemory{Service: service}},
+	}}
+	if _, err := catalogue.Search(test.Context(), &media.Session{}, "The legend of Zelda + more"); err != nil {
+		test.Fatal(err)
 	}
-	for path, target := range map[string]string{
-		"search": "/?query=The%20legend%20of%20Zelda%20%2B%20more",
-		"match":  "/?title=The%20legend%20of%20Zelda%20%2B%20more",
-	} {
-		request := httptest.NewRequest("GET", target, nil)
-		response := httptest.NewRecorder()
-		provider.catalog(path)(response, request)
-		if response.Code != 200 {
-			test.Fatalf("%s: got %d", path, response.Code)
-		}
-	}
-	const expected = "query=The%20legend%20of%20Zelda%20%2B%20more"
-	if !reflect.DeepEqual(sent, []string{expected, expected}) {
+	if !reflect.DeepEqual(sent, []string{"query=The%20legend%20of%20Zelda%20%2B%20more"}) {
 		test.Fatal(sent)
 	}
 }
@@ -166,8 +164,7 @@ func TestPresentationAndRevalidation(test *testing.T) {
 		"service/sonarr/4": `{"profiles":[{"id":5,"name":"HD"}]}`,
 		"media/99/file":    "", "media/99": "",
 	}}
-	var plan presentation
-	fake.run(test, "GET", "presentation/tv/8", 200, &plan)
+	plan := fake.present(test, 0)
 	if plan.Current.ID != 1 || !plan.More || !plan.Edit || plan.DeleteRequest || *plan.DeleteTitle != 99 ||
 		len(
 			plan.Remaining,
@@ -175,23 +172,20 @@ func TestPresentationAndRevalidation(test *testing.T) {
 		plan.Summary != "TV series · 2025 · 42 min per episode" {
 		test.Fatalf("%+v", plan)
 	}
-	var selected presentation
-	fake.run(test, "GET", "presentation/tv/8?selected=2", 200, &selected)
+	selected := fake.present(test, 2)
 	if selected.Current.ID != 2 || selected.Edit {
 		test.Fatalf("%+v", selected)
 	}
-	const deletion = "presentation/tv/8?record=99"
 	fake.routes["auth/me"] = `{"id":7,"permissions":0}`
-	fake.run(test, "DELETE", deletion, 409, nil)
-	var owner presentation
-	fake.run(test, "GET", "presentation/tv/8", 200, &owner)
+	fake.remove(test, "tv", 8, 99, http.StatusConflict)
+	owner := fake.present(test, 0)
 	if !owner.Edit || !owner.DeleteRequest || owner.DeleteTitle != nil || len(owner.Profiles) > 0 {
 		test.Fatalf("%+v", owner)
 	}
 	fake.routes["auth/me"] = `{"id":7,"permissions":2}`
-	fake.run(test, "DELETE", "presentation/tv/8?record=12", 409, nil)
+	fake.remove(test, "tv", 8, 12, http.StatusConflict)
 	fake.reads = nil
-	fake.run(test, "DELETE", deletion, 204, nil)
+	fake.remove(test, "tv", 8, 99, 0)
 	if !reflect.DeepEqual(fake.reads, []string{"/api/v1/auth/me", "/api/v1/tv/8"}) {
 		test.Fatal(fake.reads)
 	}
@@ -223,18 +217,17 @@ func TestDeleteRequiresUnambiguousDefault(test *testing.T) {
 		"movie/1":      `{"id":1,"mediaInfo":{"id":9,"serviceId":0,"status":5}}`,
 		"media/9/file": "", "media/9": "",
 	}}
-	const path = "presentation/movie/1?record=9"
-	fake.run(test, "DELETE", path, 409, nil)
+	fake.remove(test, "movie", 1, 9, http.StatusConflict)
 	fake.routes["service/radarr"] = `[{"id":0,"isDefault":true,"is4k":true}]`
-	fake.run(test, "DELETE", path, 409, nil)
+	fake.remove(test, "movie", 1, 9, http.StatusConflict)
 	if len(fake.deletes) > 0 {
 		test.Fatal(fake.deletes)
 	}
 	fake.routes["service/radarr"] = `[{"id":0,"isDefault":true}]`
-	fake.run(test, "DELETE", path, 204, nil)
+	fake.remove(test, "movie", 1, 9, 0)
 }
 
-func TestOptionalLookupRotatesCookieWithoutCommittingResponse(test *testing.T) {
+func TestOptionalLookupRotatesCookie(test *testing.T) {
 	service := http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		if request.Header.Get("Authorization") != "" {
 			test.Error("forwarded app credential")
@@ -259,20 +252,10 @@ func TestOptionalLookupRotatesCookieWithoutCommittingResponse(test *testing.T) {
 	provider := client{
 		addon.Connection{Origin: "https://media.test", Transport: addontest.InMemory{Service: service}},
 	}
-	request := httptest.NewRequest("GET", "/", nil)
-	request.Header.Set("Authorization", "Bearer app-session")
-	response := httptest.NewRecorder()
-	provider.picks(
-		response,
-		request,
-		func(context.Context, media.LibraryAccess) []media.TitleID {
-			return []media.TitleID{{Kind: media.Movie, ID: 10}}
-		},
-	)
-	if response.Code != 200 || response.Result().Header.Get("X-Homelab-Media") != "rotated" ||
-		!json.Valid(response.Body.Bytes()) ||
-		!strings.Contains(response.Body.String(), "Contact") {
-		test.Fatal(response.Code, response.Header(), response.Body)
+	visitor := media.Session{Token: "first"}
+	rows, err := provider.visit(&visitor).picks(test.Context(), []media.TitleID{{Kind: media.Movie, ID: 10}})
+	if err != nil || visitor.Token != "rotated" || len(rows) != 1 || rows[0].Titles[0].Title != "Contact" {
+		test.Fatalf("%+v %+v %v", visitor, rows, err)
 	}
 }
 
