@@ -162,7 +162,7 @@ func (fake *Seerr) ServeHTTP(response http.ResponseWriter, request *http.Request
 	case "GET /api/v1/movie/42":
 		writeText(response, `{"id":42,"title":"Arrival","runtime":116,"genres":[{"id":1,"name":"Drama"}]}`)
 	case "GET /api/v1/tv/8":
-		writeText(response, `{"id":8,"name":"Show","externalIds":{"tvdbId":77}}`)
+		writeText(response, `{"id":8,"name":"Show","externalIds":{"tvdbId":77},"mediaInfo":{"id":3,"status":5}}`)
 	case "POST /api/v1/auth/plex":
 		http.SetCookie(response, &http.Cookie{Name: "connect.sid", Value: "signed-in", Secure: true, HttpOnly: true})
 		writeText(response, `{"id":7}`)

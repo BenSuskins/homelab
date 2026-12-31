@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/media"
 )
@@ -157,6 +158,9 @@ func (c Catalogue) Details(
 		Qualities: plan.Profiles,
 		CanEdit:   plan.Edit, CanDeleteRequest: plan.DeleteRequest, Record: plan.DeleteTitle,
 	}
+	if info := page.MediaInfo; info != nil {
+		details.Link = libraryLink(info.URL, info.URL4K)
+	}
 	for _, entry := range page.Genres {
 		details.Genres = append(details.Genres, entry.Name)
 	}
@@ -170,6 +174,16 @@ func (c Catalogue) Details(
 		details.Request, details.QualityName = &current, plan.Quality
 	}
 	return details, nil
+}
+
+// libraryLink picks the first web address. Anything else can't be opened from the app.
+func libraryLink(addresses ...string) string {
+	for _, address := range addresses {
+		if strings.HasPrefix(address, "https://") {
+			return address
+		}
+	}
+	return ""
 }
 
 func (c Catalogue) Delete(ctx context.Context, visitor *media.Session, title media.TitleID, record int) error {
@@ -281,19 +295,39 @@ func explain(err error) error {
 func requestFrom(item mediaRequest) media.Request {
 	request := media.Request{
 		ID: item.ID, Title: media.TitleID{Kind: item.kind()}, UltraHD: item.ultra(),
-		Subtitle: item.Subtitle, Cover: item.Cover, Badges: item.Badges, Quality: item.ProfileID,
+		Status: requestStatus(item.Category), Cover: item.Cover, Quality: item.ProfileID,
 	}
 	if item.Media != nil {
 		request.Name = firstName(item.Media.Title, item.Media.Name)
 		if item.Media.TMDB != nil {
 			request.Title.ID = *item.Media.TMDB
 		}
+		// The date of a series is the date of its first episode, whatever was requested later.
+		added, err := time.Parse(time.RFC3339, item.Media.AddedAt)
+		if err == nil && item.kind() == media.Movie {
+			request.Added = added
+		}
 	}
 	for _, entry := range item.Seasons {
 		request.Seasons = append(request.Seasons, entry.Number)
 	}
 	if item.Transfer != nil {
-		request.Transfer = &media.Transfer{Label: item.Transfer.Label, Fraction: item.Transfer.Fraction}
+		request.Transfer = &media.Transfer{
+			Stage: item.Transfer.Stage, Fraction: item.Transfer.Fraction, Remaining: remaining(item.Transfer.Remaining),
+		}
 	}
 	return request
+}
+
+func requestStatus(category string) media.RequestStatus {
+	switch category {
+	case "issue":
+		return media.Issues
+	case "pending":
+		return media.Pending
+	case "ready":
+		return media.Ready
+	default:
+		return media.Processing
+	}
 }

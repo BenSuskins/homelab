@@ -16,6 +16,14 @@ type releasesPage struct {
 	Title    string          `json:"title"`
 	Progress screen.Progress `json:"progress"`
 	Releases []copyRow       `json:"releases"`
+	// Rejected holds the releases that the searcher wouldn't choose.
+	Rejected *rejectedReleases `json:"rejected,omitempty"`
+}
+
+type rejectedReleases struct {
+	Heading  string    `json:"heading"`
+	Count    string    `json:"count"`
+	Releases []copyRow `json:"releases"`
 }
 
 // shownReleases keeps the page readable. The searcher puts the best first.
@@ -72,25 +80,34 @@ func presentReleases(number int, search media.ReleaseSearch, product string) rel
 	default:
 		page.Progress = screen.Progress{Message: strconv.Itoa(count) + " releases, best first."}
 	}
+	rejected := rejectedReleases{Heading: "Turned down"}
 	for index, release := range search.Releases[:min(len(search.Releases), shownReleases)] {
-		page.Releases = append(page.Releases, presentRelease(release, path+"/"+strconv.Itoa(index)))
+		row := presentRelease(release, path+"/"+strconv.Itoa(index))
+		if len(release.Rejections) > 0 {
+			rejected.Releases = append(rejected.Releases, row)
+		} else {
+			page.Releases = append(page.Releases, row)
+		}
+	}
+	if len(rejected.Releases) > 0 {
+		rejected.Count = strconv.Itoa(len(rejected.Releases))
+		page.Rejected = &rejected
 	}
 	return page
 }
 
 func presentRelease(release media.Release, path string) copyRow {
-	facts := []string{fileSize(release.Bytes)}
-	if release.Quality != "" {
-		facts = append(facts, release.Quality)
-	}
+	facts := []string{counted(release.Days, "day") + " old"}
 	if release.Seeders != nil {
-		facts = append(facts, counted(*release.Seeders, "seeder"))
+		facts = append([]string{counted(*release.Seeders, "seeder")}, facts...)
 	}
-	facts = append(facts, counted(release.Days, "day")+" old")
+	row := copyRow{
+		Title: qualityName(release.Quality), Aside: fileSize(release.Bytes), Name: release.Name,
+		Detail: strings.Join(facts, " · "), Notes: release.Rejections,
+	}
 	if release.Source != "" {
-		facts = append(facts, release.Source)
+		row.More = "From " + release.Source
 	}
-	row := copyRow{Title: release.Name, Detail: strings.Join(facts, " · "), Notes: release.Rejections}
 	row.Action = &screen.Action{Label: "Download", Symbol: "arrow.down.to.line", Path: path}
 	switch {
 	case !release.Downloadable:
@@ -103,6 +120,18 @@ func presentRelease(release media.Release, path string) copyRow {
 		}
 	}
 	return row
+}
+
+// qualityName turns "WEBDL-1080p" into "Web 1080p".
+func qualityName(quality string) string {
+	if quality == "" {
+		return "Unknown quality"
+	}
+	source, size, _ := strings.Cut(quality, "-")
+	if source == "WEBDL" {
+		source = "Web"
+	}
+	return strings.TrimSpace(source + " " + size)
 }
 
 func counted(count int, noun string) string {
@@ -160,12 +189,14 @@ func presentGrab(job media.Job, path string) screen.Progress {
 
 func presentDelivery(kind media.Kind, delivery media.Delivery, product string) copyRow {
 	const label = "Block and search again"
-	row := copyRow{Title: delivery.Release, Detail: "In the queue", Notes: delivery.Problems}
+	row := copyRow{
+		Title: media.ReadableName(delivery.Release), Name: delivery.Release, Detail: "In the queue", Notes: delivery.Problems,
+	}
 	if delivery.Progress != nil {
 		row.Detail = strconv.Itoa(int(*delivery.Progress*100)) + "% downloaded"
 	}
 	if delivery.Stuck {
-		row.Detail = "Downloaded, but not added to the library"
+		row.Detail = "Couldn’t be added to the library"
 	}
 	if !delivery.Matched {
 		row.Notes = append(slices.Clone(row.Notes), product+" doesn't know which title this is. Import it there.")

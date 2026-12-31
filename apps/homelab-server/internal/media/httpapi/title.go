@@ -14,10 +14,11 @@ type titlePage struct {
 	titleCard
 	Backdrop string       `json:"backdrop,omitempty"`
 	Summary  string       `json:"summary"`
-	Genres   string       `json:"genres"`
 	Trailer  *screen.Link `json:"trailer,omitempty"`
 	Cast     []castMember `json:"cast"`
 
+	// Library is the main button. It is missing until the title can be played.
+	Library *screen.Link   `json:"library,omitempty"`
 	Status  *requestStatus `json:"status,omitempty"`
 	Seasons *seasonList    `json:"seasons,omitempty"`
 	Quality string         `json:"quality,omitempty"`
@@ -30,15 +31,14 @@ type titlePage struct {
 }
 
 type castMember struct {
-	Name      string `json:"name"`
-	Character string `json:"character,omitempty"`
-	Photo     string `json:"photo,omitempty"`
+	Name  string `json:"name"`
+	Photo string `json:"photo,omitempty"`
 }
 
+// requestStatus says in one line how a request is getting on.
 type requestStatus struct {
-	Badges   []addon.Component `json:"badges"`
-	Transfer string            `json:"transfer,omitempty"`
-	Progress *float64          `json:"progress,omitempty"`
+	addon.Component
+	Progress *float64 `json:"progress,omitempty"`
 }
 
 type seasonList struct {
@@ -116,7 +116,12 @@ func (v visit) title() (any, error) {
 		return nil, err
 	}
 	page := presentDetails(details, v.Name())
-	if v.searchable(title.Kind) {
+	if library := v.products.Library(); library != nil && details.Link != "" {
+		button := libraryButton(library.Name(), details.Link)
+		page.Library = &button
+	}
+	// Nobody has asked for a title without a badge, so no searcher knows it.
+	if v.searchable(title.Kind) && (details.Badge != nil || details.Request != nil) {
 		page.Search = titlePath(title) + "/search"
 	}
 	return page, nil
@@ -124,19 +129,25 @@ func (v visit) title() (any, error) {
 
 func presentDetails(details media.TitleDetails, product string) titlePage {
 	page := titlePage{
-		titleCard: presentTitle(details.Title), Backdrop: details.Backdrop, Summary: details.Summary,
-		Genres: strings.Join(details.Genres, " · "), Notice: details.Notice,
-		Cast: make([]castMember, 0, len(details.Cast)), Manage: presentManagement(details, product),
+		titleCard: presentTitle(details.Title), Backdrop: details.Backdrop, Notice: details.Notice,
+		Summary: details.Summary,
+		Cast:    make([]castMember, 0, len(details.Cast)), Manage: presentManagement(details, product),
+	}
+	if genres := details.Genres[:min(len(details.Genres), 2)]; len(genres) > 0 {
+		page.Summary += " · " + strings.Join(genres, ", ")
 	}
 	if details.Trailer != "" {
-		page.Trailer = &screen.Link{Label: "Watch trailer", Symbol: "play.fill", URL: details.Trailer}
+		page.Trailer = &screen.Link{Label: "Trailer", Symbol: "play.fill", URL: details.Trailer}
 	}
 	for _, member := range details.Cast {
-		page.Cast = append(page.Cast, castMember(member))
+		page.Cast = append(page.Cast, castMember{member.Name, member.Photo})
 	}
 	if details.Request != nil {
-		status := presentStatus(*details.Request)
-		page.Status, page.Quality = &status, details.QualityName
+		page.Quality = details.QualityName
+		// The button that plays it says that it is ready.
+		if details.Request.Status != media.Ready {
+			page.Status = presentStatus(*details.Request)
+		}
 	}
 	if len(details.Requested) > 0 {
 		page.Seasons = &seasonList{Heading: details.SeasonsHeading, Rows: seasonRows(details.Requested)}
@@ -147,15 +158,30 @@ func presentDetails(details media.TitleDetails, product string) titlePage {
 	return page
 }
 
-func presentStatus(request media.Request) requestStatus {
-	status := requestStatus{Badges: make([]addon.Component, 0, len(request.Badges))}
-	for index := range request.Badges {
-		status.Badges = append(status.Badges, *presentBadge(&request.Badges[index]))
+func presentStatus(request media.Request) *requestStatus {
+	if request.Cover == nil {
+		return nil
 	}
+	status := &requestStatus{Component: *presentBadge(request.Cover)}
 	if request.Transfer != nil {
-		status.Transfer, status.Progress = request.Transfer.Label, request.Transfer.Fraction
+		status.Detail, status.Progress = transferDetail(*request.Transfer), request.Transfer.Fraction
+	}
+	if request.UltraHD {
+		status.Label = "4K · " + status.Label
 	}
 	return status
+}
+
+// transferDetail reads like "64% · 12 min left".
+func transferDetail(transfer media.Transfer) string {
+	var parts []string
+	if transfer.Fraction != nil {
+		parts = append(parts, percent(*transfer.Fraction))
+	}
+	if transfer.Remaining > 0 {
+		parts = append(parts, timeLeft(transfer.Remaining))
+	}
+	return strings.Join(parts, " · ")
 }
 
 func seasonRows(seasons []media.Season) []seasonRow {
@@ -185,7 +211,7 @@ func seasonName(number int) string {
 
 func requestForm(details media.TitleDetails) *orderForm {
 	form := &orderForm{
-		Title: details.RequestLabel, Button: details.RequestLabel, Path: titlePath(details.TitleID) + "/request",
+		Title: details.RequestLabel, Button: "Request", Path: titlePath(details.TitleID) + "/request",
 		Quality: qualityChoice{Heading: "Quality", Options: []qualityOption{}, Selected: details.RequestQuality},
 	}
 	if details.Request == nil && len(details.Qualities) > 0 {

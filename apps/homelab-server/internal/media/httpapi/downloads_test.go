@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -39,8 +40,11 @@ func TestPageWithoutSpeedsStillShowsTheQueue(test *testing.T) {
 	if page.Speeds != nil || page.Notice == "" {
 		test.Errorf("speeds %v, notice %q", page.Speeds, page.Notice)
 	}
-	if len(page.Items) != 2 || page.Items[0].ID != "a" || page.Items[0].Tone != "warning" {
-		test.Fatalf("unfinished downloads should come first: %+v", page.Items)
+	if len(page.Active.Items) != 1 || page.Active.Items[0].ID != "a" || page.Active.Items[0].Tone != "warning" {
+		test.Fatalf("only unfinished downloads should be active: %+v", page.Active)
+	}
+	if page.Finished == nil || page.Finished.Count != "1" || page.Finished.Items[0].Tone != "positive" {
+		test.Fatalf("%+v", page.Finished)
 	}
 	if page.Actions[0].Disabled || !page.Actions[1].Disabled {
 		test.Error("nothing is stopped, so only pausing should be possible")
@@ -50,12 +54,27 @@ func TestPageWithoutSpeedsStillShowsTheQueue(test *testing.T) {
 func TestDetail(test *testing.T) {
 	speed := int64(3_200_000)
 	item := media.Download{
-		State: media.Downloading, Progress: 0.999, Size: 1_500_000_000, Position: 2,
-		Speed: &speed, Remaining: 725 * time.Second,
+		Name: "Night.Ferry.S02E05.1080p.WEB-DL-TEAM", State: media.Downloading, Progress: 0.999, Size: 1_500_000_000,
+		Position: 2, Speed: &speed, Remaining: 725 * time.Second,
 	}
-	const want = "99% · Downloading · 1.5 GB · Queue #2 · 3.2 MB/s · ETA 0:12:05"
-	if got := detail(item); got != want {
-		test.Errorf("got %q, want %q", got, want)
+	row := present(item, "Downloading")
+	if row.Title != "Night Ferry, S2 E5" || row.Detail != "99% · 13 min left" {
+		test.Errorf("%+v", row)
+	}
+	want := []string{"Library: Downloading", "1.5 GB · 3.2 MB/s · Queue #2", item.Name}
+	if !slices.Equal(row.More, want) {
+		test.Errorf("got %q, want %q", row.More, want)
+	}
+	item.State, item.Remaining = media.Stalled, 0
+	if row := present(item, ""); row.Detail != "Stalled · 99%" || row.Tone != "warning" {
+		test.Errorf("%+v", row)
+	}
+	for remaining, want := range map[time.Duration]string{
+		time.Second: "1 min left", 60 * time.Minute: "1 hr left", 65 * time.Minute: "1 hr 5 min left", 72 * time.Hour: "3 days left",
+	} {
+		if got := timeLeft(remaining); got != want {
+			test.Errorf("timeLeft(%v) = %q, want %q", remaining, got, want)
+		}
 	}
 	for bytes, want := range map[int64]string{0: "0 bytes", 999: "999 bytes", 12_345: "12 KB", 2_000_000: "2 MB"} {
 		if got := fileSize(bytes); got != want {

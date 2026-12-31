@@ -16,8 +16,12 @@ func TestReleasesAskBeforeOverridingARejection(test *testing.T) {
 		{Name: "Unknown", Rejections: []string{"Unknown movie"}},
 	}}
 	page := presentReleases(4, search, "Finder")
-	good, huge, unknown := page.Releases[0], page.Releases[1], page.Releases[2]
-	if good.Detail != "1.6 GB · WEBDL-1080p · 1 seeder · 1 day old · Index" || good.Action.Path != "media/releases/movie/4/0" {
+	good, huge, unknown := page.Releases[0], page.Rejected.Releases[0], page.Rejected.Releases[1]
+	if len(page.Releases) != 1 || page.Rejected.Count != "2" {
+		test.Fatalf("%+v", page)
+	}
+	if good.Title != "Web 1080p" || good.Aside != "1.6 GB" || good.Detail != "1 seeder · 1 day old" ||
+		good.Name != "Good" || good.More != "From Index" || good.Action.Path != "media/releases/movie/4/0" {
 		test.Errorf("%+v %+v", good, good.Action)
 	}
 	if huge.Action.Path != "" || huge.Action.Confirm.Actions[0].Path != "media/releases/movie/4/1" ||

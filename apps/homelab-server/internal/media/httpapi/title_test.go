@@ -2,8 +2,10 @@ package httpapi
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/media"
 )
@@ -12,7 +14,8 @@ func number(value int) *int { return &value }
 
 func seriesDetails() media.TitleDetails {
 	return media.TitleDetails{
-		Title:          media.Title{TitleID: media.TitleID{Kind: media.Series, ID: 8}, Name: "Show"},
+		Title:  media.Title{TitleID: media.TitleID{Kind: media.Series, ID: 8}, Name: "Show"},
+		Genres: []string{"Crime", "Drama", "Mystery"}, Summary: "TV series · 2024",
 		Request:        &media.Request{ID: 5, Seasons: []int{1}, Quality: number(9)},
 		SeasonsHeading: "Requested seasons", Requested: []media.Season{{Number: 0, Name: "Extras"}},
 		RequestLabel: "Request more seasons", More: true, RequestQuality: number(9),
@@ -26,6 +29,9 @@ func TestTitlePageOffersWhatIsLeft(test *testing.T) {
 	page := presentDetails(seriesDetails(), "Catalogue")
 	if page.Seasons.Rows[0].Title != "Specials" || page.Request.Path != "media/titles/tv/8/request" {
 		test.Fatalf("%+v %+v", page.Seasons, page.Request)
+	}
+	if page.Summary != "TV series · 2024 · Crime, Drama" {
+		test.Error(page.Summary)
 	}
 	// The rest of a series keeps the quality of what was requested first.
 	if len(page.Request.Quality.Options) != 0 || *page.Request.Quality.Selected != 9 {
@@ -69,7 +75,50 @@ func TestRequestsPageSaysWhatItLeavesOut(test *testing.T) {
 	if page.Summary != (requestsSummary{Count: "1+", Headline: "1 pending", Detail: "Latest 1: 1 pending · 2 ready"}) {
 		test.Errorf("%+v", page.Summary)
 	}
-	if page.Requests[0].Path != "" || page.Requests[0].Title != "Media request" {
-		test.Errorf("%+v", page.Requests[0])
+	if !page.Filtered || len(page.Sections) != 3 {
+		test.Fatalf("%+v", page)
+	}
+	if request := page.Sections[1].Requests[0]; request.Path != "" || request.Title != "Media request" {
+		test.Errorf("%+v", request)
+	}
+}
+
+func TestRequestsAreGroupedByWhatIsLeft(test *testing.T) {
+	now := time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
+	half := 0.5
+	sections := requestSections([]media.Request{
+		{ID: 1, Status: media.Ready, Added: now.AddDate(0, 0, -3)},
+		{ID: 2, Status: media.Processing, Seasons: []int{2}, Transfer: &media.Transfer{
+			Stage: "Downloading", Fraction: &half, Remaining: 12 * time.Minute,
+		}},
+		{ID: 3, Status: media.Processing, Seasons: []int{3, 1}, UltraHD: true},
+		{ID: 4, Status: media.Issues, Cover: &media.Badge{Label: "Needs attention"}},
+	}, now)
+	var got []string
+	for _, section := range sections {
+		for _, request := range section.Requests {
+			got = append(got, section.Heading+": "+request.Detail)
+		}
+	}
+	want := []string{
+		"Needs attention: Needs attention", "On the way: Season 2 · 12 min left",
+		"On the way: 4K · Seasons 1, 3 · Waiting for a release", "Ready: Added 28 Dec",
+	}
+	if !slices.Equal(got, want) {
+		test.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestSuggestionsMixTheShelves(test *testing.T) {
+	film := func(id int) media.Title { return media.Title{TitleID: media.TitleID{Kind: media.Movie, ID: id}} }
+	page := presentSuggestions([]media.Shelf{
+		{Name: "One", Titles: []media.Title{film(1), film(2), film(3)}}, {Name: "Two", Titles: []media.Title{film(4), film(1)}},
+	})
+	var paths []string
+	for _, title := range page.Titles {
+		paths = append(paths, title.Path[len("media/titles/movie/"):])
+	}
+	if strings.Join(paths, "") != "1423" || len(page.Shelves) != 2 {
+		test.Errorf("%v %+v", paths, page.Shelves)
 	}
 }

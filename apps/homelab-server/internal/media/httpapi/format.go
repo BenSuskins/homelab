@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -9,20 +10,50 @@ import (
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/media"
 )
 
-// detail reads like "50% · Downloading · 1.5 GB · Queue #2 · 3.2 MB/s · ETA 0:12:05".
-func detail(item media.Download) string {
-	// Rounded down, so 100% always means finished.
-	parts := []string{strconv.Itoa(int(item.Progress*100)) + "%", string(item.State), fileSize(item.Size)}
-	if item.Position > 0 {
-		parts = append(parts, "Queue #"+strconv.Itoa(item.Position))
+// progressDetail reads like "50% · 12 min left". A download that isn't running says why first.
+func progressDetail(item media.Download) string {
+	var parts []string
+	if item.State != media.Downloading {
+		parts = append(parts, string(item.State))
 	}
+	if item.Progress < 1 {
+		parts = append(parts, percent(item.Progress))
+	}
+	if item.Remaining > 0 {
+		parts = append(parts, timeLeft(item.Remaining))
+	}
+	return strings.Join(parts, " · ")
+}
+
+// transferFacts reads like "1.5 GB · 3.2 MB/s · Queue #2".
+func transferFacts(item media.Download) string {
+	parts := []string{fileSize(item.Size)}
 	if item.Speed != nil {
 		parts = append(parts, fileSize(*item.Speed)+"/s")
 	}
-	if item.Remaining > 0 {
-		parts = append(parts, "ETA "+clock(item.Remaining))
+	if item.Position > 0 {
+		parts = append(parts, "Queue #"+strconv.Itoa(item.Position))
 	}
 	return strings.Join(parts, " · ")
+}
+
+// percent rounds down, so 100% always means finished.
+func percent(fraction float64) string { return strconv.Itoa(int(fraction*100)) + "%" }
+
+// timeLeft reads like "1 hr 5 min left".
+func timeLeft(remaining time.Duration) string {
+	minutes := int(math.Ceil(remaining.Minutes()))
+	hours, days := minutes/60, minutes/60/24
+	switch {
+	case days > 1:
+		return strconv.Itoa(days) + " days left"
+	case hours > 0 && minutes%60 > 0:
+		return fmt.Sprintf("%d hr %d min left", hours, minutes%60)
+	case hours > 0:
+		return strconv.Itoa(hours) + " hr left"
+	default:
+		return strconv.Itoa(minutes) + " min left"
+	}
 }
 
 // fileSize uses decimal units, as Apple's own apps do.
@@ -42,9 +73,12 @@ func fileSize(bytes int64) string {
 	return strings.TrimSuffix(fmt.Sprintf("%.1f", value), ".0") + " " + units[unit]
 }
 
-func clock(remaining time.Duration) string {
-	seconds := int(remaining.Seconds())
-	return fmt.Sprintf("%d:%02d:%02d", seconds/3600, seconds/60%60, seconds%60)
+// shortDate reads like "8 Jan", with the year when it isn't within half a year of now.
+func shortDate(date, now time.Time) string {
+	if distance := date.Sub(now).Abs(); distance < 183*24*time.Hour {
+		return date.Format("2 Jan")
+	}
+	return date.Format("2 Jan 2006")
 }
 
 func speed(bytes int) string {

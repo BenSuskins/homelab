@@ -3,6 +3,7 @@ package media
 import (
 	"context"
 	"errors"
+	"time"
 )
 
 var (
@@ -79,10 +80,13 @@ type Quality struct {
 
 type CastMember struct{ Name, Character, Photo string }
 
+// Transfer is how far the files for a request have got.
 type Transfer struct {
-	Label string
+	Stage string
 	// Fraction is nil when progress isn't known.
 	Fraction *float64
+	// Remaining is zero when it is unknown.
+	Remaining time.Duration
 }
 
 // Request is somebody's wish for a title, and how far it has got.
@@ -91,12 +95,13 @@ type Request struct {
 	Title    TitleID
 	Name     string
 	UltraHD  bool
-	Subtitle string
+	Status   RequestStatus
 	Cover    *Badge
-	Badges   []Badge
 	Transfer *Transfer
 	Seasons  []int
 	Quality  *int
+	// Added is when a film reached the library. It is zero for a series, and when it isn't known.
+	Added time.Time
 }
 
 // TitleDetails is everything a person can see and do about one title.
@@ -107,6 +112,8 @@ type TitleDetails struct {
 	Summary  string
 	Genres   []string
 	Cast     []CastMember
+	// Link opens the title in the library's own app. It is empty until the library has it.
+	Link string
 
 	Request *Request
 	Notice  string

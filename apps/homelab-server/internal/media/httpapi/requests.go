@@ -5,19 +5,27 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/media"
-	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/screen"
 )
 
 type requestsPage struct {
-	Title    string          `json:"title"`
-	Summary  requestsSummary `json:"summary"`
-	Filters  []screen.Filter `json:"filters"`
-	Requests []requestCard   `json:"requests"`
-	Next     string          `json:"next,omitempty"`
-	Empty    screen.Empty    `json:"empty"`
+	Title   string          `json:"title"`
+	Summary requestsSummary `json:"summary"`
+	Filters []screen.Filter `json:"filters"`
+	// Filtered means that at least one filter leaves something out.
+	Filtered bool             `json:"filtered"`
+	Sections []requestSection `json:"sections"`
+	Next     string           `json:"next,omitempty"`
+	Empty    screen.Empty     `json:"empty"`
+}
+
+// requestSection continues on the next page, at the same place in the list.
+type requestSection struct {
+	Heading  string        `json:"heading"`
+	Requests []requestCard `json:"requests"`
 }
 
 type requestsSummary struct {
@@ -29,11 +37,12 @@ type requestsSummary struct {
 }
 
 type requestCard struct {
-	ID       int              `json:"id"`
-	Title    string           `json:"title"`
-	Subtitle string           `json:"subtitle,omitempty"`
-	Badge    *addon.Component `json:"badge,omitempty"`
-	Status   requestStatus    `json:"status"`
+	ID     int    `json:"id"`
+	Title  string `json:"title"`
+	Detail string `json:"detail,omitempty"`
+	// Tone is empty for ordinary text.
+	Tone   string         `json:"tone,omitempty"`
+	Status *requestStatus `json:"status,omitempty"`
 	// Path opens the title's page, and Card loads its name and poster. Both are missing for
 	// a request whose title is unknown.
 	Path string `json:"path,omitempty"`
@@ -72,20 +81,15 @@ func (v visit) requests() (any, error) {
 
 func presentRequests(query media.RequestQuery, page media.RequestPage) requestsPage {
 	result := requestsPage{
-		Title: "Your requests", Summary: summarize(page), Filters: requestFilters(query, page.SeesEveryone),
-		Requests: make([]requestCard, 0, len(page.Requests)),
+		Title: "Requests", Summary: summarize(page), Filters: requestFilters(query, page.SeesEveryone),
+		Filtered: query.Everyone || query.Kind != "" || query.Status != media.AnyStatus,
+		Sections: requestSections(page.Requests, time.Now()),
 		Empty: screen.Empty{
 			Title: "No requests yet", Message: "Titles you request will appear here.", Symbol: "tray",
 		},
 	}
-	if query.Everyone {
-		result.Title = "All requests"
-	}
 	if query.Kind != "" || query.Status != media.AnyStatus {
 		result.Empty.Title, result.Empty.Message = "No matching requests", "Try a different status or media type."
-	}
-	for _, request := range page.Requests {
-		result.Requests = append(result.Requests, presentRequest(request))
 	}
 	if page.More {
 		values := url.Values{"offset": {strconv.FormatUint(page.Next, 10)}}
@@ -97,11 +101,39 @@ func presentRequests(query media.RequestQuery, page media.RequestPage) requestsP
 	return result
 }
 
-func presentRequest(request media.Request) requestCard {
-	card := requestCard{
-		ID: request.ID, Title: request.Name, Subtitle: request.Subtitle, Badge: presentBadge(request.Cover),
-		Status: presentStatus(request),
+// requestSections puts what needs somebody first. Every page has the same sections, some of them empty.
+func requestSections(requests []media.Request, now time.Time) []requestSection {
+	sections := []requestSection{
+		{"Needs attention", []requestCard{}}, {"On the way", []requestCard{}}, {"Ready", []requestCard{}},
 	}
+	for _, request := range requests {
+		index := 1
+		switch request.Status {
+		case media.Issues:
+			index = 0
+		case media.Ready:
+			index = 2
+		case media.AnyStatus, media.Pending, media.Processing:
+		}
+		sections[index].Requests = append(sections[index].Requests, presentRequest(request, now))
+	}
+	return sections
+}
+
+func presentRequest(request media.Request, now time.Time) requestCard {
+	card := requestCard{ID: request.ID, Title: request.Name, Status: presentStatus(request)}
+	var parts []string
+	if request.UltraHD {
+		parts = append(parts, "4K")
+	}
+	if seasons := seasonNumbers(request.Seasons); seasons != "" {
+		parts = append(parts, seasons)
+	}
+	state, tone := requestState(request, now)
+	if state != "" {
+		parts = append(parts, state)
+	}
+	card.Detail, card.Tone = strings.Join(parts, " · "), tone
 	if card.Title == "" {
 		card.Title = "Media request"
 	}
@@ -110,6 +142,41 @@ func presentRequest(request media.Request) requestCard {
 		card.Path, card.Card = path+"?request="+strconv.Itoa(request.ID), path+"/card"
 	}
 	return card
+}
+
+// requestState says what a request is waiting for, and in which tone.
+func requestState(request media.Request, now time.Time) (state, tone string) {
+	switch {
+	case request.Status == media.Ready && request.Added.IsZero():
+		return "", ""
+	case request.Status == media.Ready:
+		return "Added " + shortDate(request.Added, now), ""
+	case request.Status == media.Issues && request.Cover != nil:
+		return request.Cover.Label, "negative"
+	case request.Status == media.Pending:
+		return "Waiting for approval", "warning"
+	case request.Transfer == nil:
+		return "Waiting for a release", "warning"
+	case request.Transfer.Remaining > 0:
+		return timeLeft(request.Transfer.Remaining), ""
+	default:
+		return request.Transfer.Stage, ""
+	}
+}
+
+// seasonNumbers reads like "Season 2" or "Seasons 1, 2, 4".
+func seasonNumbers(seasons []int) string {
+	if len(seasons) == 0 {
+		return ""
+	}
+	if len(seasons) == 1 {
+		return seasonName(seasons[0])
+	}
+	numbers := make([]string, 0, len(seasons))
+	for _, season := range slices.Sorted(slices.Values(seasons)) {
+		numbers = append(numbers, strconv.Itoa(season))
+	}
+	return "Seasons " + strings.Join(numbers, ", ")
 }
 
 func summarize(page media.RequestPage) requestsSummary {

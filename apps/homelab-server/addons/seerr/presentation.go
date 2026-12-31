@@ -64,7 +64,7 @@ func (viewer account) advanced() bool {
 func (plan *presentation) seasons(kind media.Kind, available []season, items []mediaRequest, incomplete bool) {
 	plan.SeasonHeading = "Requested seasons"
 	if len(items) == 0 && !incomplete {
-		plan.RequestLabel = "Request title"
+		plan.RequestLabel = "Request"
 	}
 	if kind != media.Series {
 		return

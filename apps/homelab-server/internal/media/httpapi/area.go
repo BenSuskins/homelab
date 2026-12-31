@@ -10,7 +10,7 @@ import (
 
 // Area holds every media route. The server mounts it once if any media addon is enabled.
 func Area(products *media.Products) *addon.Area {
-	routes := downloadRoutes(products)
+	routes := append(downloadRoutes(products), activityRoute(products))
 	routes = append(routes, libraryRoutes(products)...)
 	routes = append(routes, signInRoutes(products)...)
 	routes = append(routes, searchRoutes(products)...)

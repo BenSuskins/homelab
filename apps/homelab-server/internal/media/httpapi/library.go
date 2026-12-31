@@ -2,10 +2,10 @@ package httpapi
 
 import (
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/media"
@@ -59,10 +59,15 @@ type arrivalCard struct {
 	Detail arrivalDetail `json:"detail"`
 }
 
+// arrivalDetail is what the title's page adds for this film or episode.
 type arrivalDetail struct {
-	Heading string      `json:"heading"`
-	Lines   []string    `json:"lines"`
-	Link    screen.Link `json:"link"`
+	Caption  string      `json:"caption,omitempty"`
+	Overview string      `json:"overview,omitempty"`
+	Link     screen.Link `json:"link"`
+}
+
+func libraryButton(product, address string) screen.Link {
+	return screen.Link{Label: "Open in " + product, Symbol: "play.fill", URL: address}
 }
 
 func (l library) arrivals(response http.ResponseWriter, request *http.Request) {
@@ -80,30 +85,21 @@ func (l library) arrivals(response http.ResponseWriter, request *http.Request) {
 
 func (l library) present(item media.Arrival) arrivalCard {
 	card := arrivalCard{
-		ID: item.ID, Title: item.Title,
-		Detail: arrivalDetail{
-			Heading: "In your library",
-			Lines:   []string{},
-			Link:    screen.Link{Label: "Open in " + l.media.Name(), Symbol: "arrow.up.right", URL: item.Link},
-		},
+		ID: item.ID, Title: item.Title, Subtitle: "Movie",
+		Detail: arrivalDetail{Overview: item.Summary, Link: libraryButton(l.media.Name(), item.Link)},
 	}
 	if item.Artwork != "" {
 		card.Artwork = "media/library/artwork/" + item.Artwork
 	}
 	if item.Series != "" {
-		card.Title = item.Series
-		line := item.Series
+		card.Title, card.Subtitle, card.Detail.Caption = item.Series, "TV show", item.Title
 		if item.Season != nil && item.Episode != nil {
-			card.Subtitle = fmt.Sprintf("S%02dE%02d", *item.Season, *item.Episode)
-			line += " · " + card.Subtitle
+			card.Subtitle = media.EpisodeCode(strconv.Itoa(*item.Season), strconv.Itoa(*item.Episode))
+			card.Detail.Caption = card.Subtitle + " · " + item.Title
 		}
-		card.Detail.Lines = append(card.Detail.Lines, line)
 	}
 	if l.matches {
 		card.Match = matchPath(item.Kind(), card.Title)
-	}
-	if item.Summary != "" {
-		card.Detail.Lines = append(card.Detail.Lines, item.Summary)
 	}
 	return card
 }

@@ -313,7 +313,11 @@ to post to or a confirmation with further actions, so a new button needs no app
 update. A failed request returns a `message` to show.
 
 `GET /v1/media/downloads` returns the Downloads screen. If speed limits can't be
-read within three seconds, it returns the queue with a notice.
+read within three seconds, it returns the queue with a notice. Rows have readable
+names, and carry the release's own name and the exact figures for a second look.
+
+`GET /v1/media/activity` heads the Media tab with a row each for downloads and
+requests. A row whose product is slow or unavailable only loses its count.
 
 `GET /v1/media/library` lists recent additions, with their artwork under
 `/library/artwork/{id}`. `GET /v1/media/sign-in` describes the sign-in, `POST`
@@ -326,12 +330,13 @@ enabled returns 404.
 
 ### Catalogue and requests
 
-`GET /v1/media/discover` lists the rows on the Media tab, each with the path that
-fills it. `/search`, `/genres` and `/match` return titles the same way.
+`GET /v1/media/discover` lists the films and series to browse, each row with the path
+that fills it. `/search`, `/genres` and `/match` return titles the same way.
 `GET /v1/media/titles/{kind}/{id}` returns a whole title page: details, the state of
 a request, the form for making one and the actions for managing it. Both forms post
 `{quality, seasons}` to the path they carry. `GET /v1/media/requests` returns a page
-of requests with its filters and a summary for the Home tile.
+of requests, grouped by what is left to do, with its filters and a summary for the
+Home tile. Every page has the same groups in the same order, so the app can join them.
 
 `POST /v1/media/session` swaps a sign-in token for a catalogue session. The phone
 keeps the session and sends it as `X-Homelab-Media`. The server returns the header
@@ -351,7 +356,7 @@ and removes linked files before clearing the record.
 
 Administrators see "Find a copy" on a title page. `Searcher` is its port, with one
 adapter for films and one for series. `GET /v1/media/titles/{kind}/{id}/search`
-returns the section, and its buttons post to `/v1/media/search/{kind}/{record}`,
+returns that page, and its buttons post to `/v1/media/search/{kind}/{record}`,
 with `/seasons/{season}` or `/episodes/{episode}` for part of a series.
 
 A search runs in the background, so the answer is a `screen.Progress`. The app loads
@@ -365,6 +370,8 @@ would reject it. That search asks every indexer and can take over a minute, so
 30 minutes, which is as long as they can be downloaded. A restart loses them. Sending
 a release for download works the same way. "Block" deletes a download, adds its
 release to the blocklist and starts a new search.
+
+Releases that the product would turn down are listed apart from the rest.
 
 Administrators also see finished downloads that Sonarr or Radarr couldn't add to the
 library, at the top of the Downloads screen, with the reasons and the same Block

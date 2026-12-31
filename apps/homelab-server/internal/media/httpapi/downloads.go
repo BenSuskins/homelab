@@ -55,25 +55,34 @@ func downloadRoutes(products *media.Products) []addon.Operation {
 }
 
 type downloadsPage struct {
-	Heading string          `json:"heading"`
+	// Actions change the whole queue.
 	Actions []screen.Action `json:"actions"`
-	Speeds  *speedControls  `json:"speeds,omitempty"`
-	// Notice stands in for the speed controls when they can't be read.
-	Notice string `json:"notice,omitempty"`
 	// Stuck is only for administrators. It is missing when everything was added to the library.
-	Stuck *stuckSection `json:"stuck,omitempty"`
-	Items []downloadRow `json:"items"`
-	Empty screen.Empty  `json:"empty"`
+	Stuck    *stuckSection    `json:"stuck,omitempty"`
+	Active   downloadSection  `json:"active"`
+	Finished *downloadSection `json:"finished,omitempty"`
+	Speeds   *speedControls   `json:"speeds,omitempty"`
+	// Notice stands in for the speed controls when they can't be read.
+	Notice string       `json:"notice,omitempty"`
+	Empty  screen.Empty `json:"empty"`
+}
+
+// downloadSection has a Count for a section that opens as a page of its own.
+type downloadSection struct {
+	Heading string        `json:"heading"`
+	Count   string        `json:"count,omitempty"`
+	Items   []downloadRow `json:"items"`
 }
 
 // stuckSection lists finished downloads that couldn't be added to the library.
 type stuckSection struct {
-	Heading string    `json:"heading"`
-	Notice  string    `json:"notice,omitempty"`
-	Rows    []copyRow `json:"rows"`
+	Notice string    `json:"notice,omitempty"`
+	Rows   []copyRow `json:"rows"`
 }
 
 type speedControls struct {
+	Title  string               `json:"title"`
+	Detail string               `json:"detail"`
 	Mode   screen.Toggle        `json:"mode"`
 	Limits []screen.NumberField `json:"limits"`
 }
@@ -82,8 +91,8 @@ type downloadRow struct {
 	ID     string `json:"id"`
 	Title  string `json:"title"`
 	Detail string `json:"detail"`
-	// Note says how the download is getting on in the library.
-	Note     string          `json:"note,omitempty"`
+	// More holds lines that the app shows once the row is tapped.
+	More     []string        `json:"more"`
 	Progress float64         `json:"progress"`
 	Tone     string          `json:"tone"`
 	Actions  []screen.Action `json:"actions"`
@@ -96,11 +105,10 @@ func (d downloads) page(response http.ResponseWriter, request *http.Request) {
 		return
 	}
 	page := downloadsPage{
-		Heading: d.media.Name(),
 		Actions: queueActions(items),
-		Items:   make([]downloadRow, 0, len(items)),
+		Active:  downloadSection{Heading: "Downloading", Items: []downloadRow{}},
 		Empty: screen.Empty{
-			Title:   "No downloads",
+			Title:   "Nothing downloading",
 			Message: "Titles appear here while they download.",
 			Symbol:  "arrow.down.circle",
 		},
@@ -108,15 +116,8 @@ func (d downloads) page(response http.ResponseWriter, request *http.Request) {
 	ctx, cancel := context.WithTimeout(request.Context(), extrasTimeout)
 	defer cancel()
 	var stuck sync.WaitGroup
-	stuck.Go(func() { page.Stuck = d.stuck(ctx) })
-	notes := d.notes(ctx, response, request)
-	for _, item := range items {
-		row := present(item)
-		if note := notes[strings.ToLower(item.ID)]; note != "" {
-			row.Note = "Library: " + note
-		}
-		page.Items = append(page.Items, row)
-	}
+	stuck.Go(func() { page.Stuck = stuckDownloads(ctx, d.products) })
+	page.fill(items, d.notes(ctx, response, request))
 	if speeds, err := d.media.Speeds(ctx); err != nil {
 		page.Notice = "Speed limits unavailable. Pull to refresh."
 	} else {
@@ -126,14 +127,30 @@ func (d downloads) page(response http.ResponseWriter, request *http.Request) {
 	write(response, http.StatusOK, page)
 }
 
-func (d downloads) stuck(ctx context.Context) *stuckSection {
+func (p *downloadsPage) fill(items []media.Download, notes map[string]string) {
+	finished := downloadSection{Heading: "Finished"}
+	for _, item := range items {
+		row := present(item, notes[strings.ToLower(item.ID)])
+		if item.Progress < 1 {
+			p.Active.Items = append(p.Active.Items, row)
+		} else {
+			finished.Items = append(finished.Items, row)
+		}
+	}
+	if len(finished.Items) > 0 {
+		finished.Count = strconv.Itoa(len(finished.Items))
+		p.Finished = &finished
+	}
+}
+
+func stuckDownloads(ctx context.Context, products *media.Products) *stuckSection {
 	if !addon.IsAdministrator(ctx) {
 		return nil
 	}
-	section := &stuckSection{Heading: "Not added to the library", Rows: []copyRow{}}
+	section := &stuckSection{Rows: []copyRow{}}
 	var unread []string
 	for _, kind := range []media.Kind{media.Movie, media.Series} {
-		searcher := d.products.Searcher(kind)
+		searcher := products.Searcher(kind)
 		if searcher == nil {
 			continue
 		}
@@ -196,13 +213,21 @@ func queueAction(label, symbol string, action media.DownloadAction, enabled bool
 	}
 }
 
-func present(item media.Download) downloadRow {
+// present takes a note on how the download is getting on in the library, where there is one.
+func present(item media.Download, note string) downloadRow {
 	row := downloadRow{
-		ID: item.ID, Title: item.Name, Detail: detail(item), Progress: item.Progress, Tone: "progress",
+		ID: item.ID, Title: media.ReadableName(item.Name), Detail: progressDetail(item),
+		More: []string{transferFacts(item), item.Name}, Progress: item.Progress, Tone: "accent",
 		Actions: itemActions(item),
 	}
-	if item.RetryLabel() != "" {
+	if note != "" {
+		row.More = append([]string{"Library: " + note}, row.More...)
+	}
+	switch {
+	case item.RetryLabel() != "":
 		row.Tone = "warning"
+	case item.Progress >= 1:
+		row.Tone = "positive"
 	}
 	return row
 }
@@ -241,10 +266,10 @@ func itemActions(item media.Download) []screen.Action {
 
 func presentSpeeds(speeds media.Speeds) *speedControls {
 	mode, other := normalSpeeds, alternativeSpeeds
-	detail, heading := "Normal speed limits", "Normal mode"
+	detail, heading := "Normal", "Normal mode"
 	if speeds.Alternative {
 		mode, other = other, mode
-		detail, heading = "Alternative speed limits", "Turtle mode"
+		detail, heading = "Turtle mode", "Turtle mode"
 	}
 	field := func(label string, direction media.Direction, bytes int) screen.NumberField {
 		maximum := speeds.Maximum / bytesPerKiB
@@ -258,8 +283,9 @@ func presentSpeeds(speeds media.Speeds) *speedControls {
 		}
 	}
 	return &speedControls{
+		Title: "Speed limits", Detail: detail,
 		Mode: screen.Toggle{
-			Label: "Turtle mode", Symbol: "tortoise.fill", Detail: detail, On: speeds.Alternative,
+			Label: "Turtle mode", Symbol: "tortoise.fill", Detail: "Uses the slower second set of limits.", On: speeds.Alternative,
 			Path: "media/downloads/speeds/" + other,
 		},
 		Limits: []screen.NumberField{

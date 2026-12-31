@@ -183,7 +183,7 @@ func exerciseDownloads(check func(string, string, string, string, int, string), 
 	const item = page + "/items/0123456789012345678901234567890123456789"
 	check(widget, "GET", page, "", 403, "")
 	check(widget, "POST", page+"/all/pause", "", 403, "")
-	check(user, "GET", page, "", 200, `"heading":"qBittorrent"`)
+	check(user, "GET", page, "", 200, `"active":{"heading":"Downloading","items":[`)
 	check(user, "GET", page, "", 200, `"label":"Retry tracker","path":"`+item+`/retry"`)
 	check(user, "POST", page+"/all/pause", "", 204, "")
 	check(user, "GET", page, "", 200, `"label":"Resume","path":"`+item+`/resume"`)
@@ -231,6 +231,8 @@ func exerciseCatalogue(check func(string, string, string, string, int, string), 
 	check(user, "POST", "media/titles/movie/42/request", `{"seasons":[]}`, 400, "")
 	check(user, "POST", "media/titles/movie/42/request", `{}`, 204, "")
 	check(user, "GET", "media/requests", "", 200, `"path":"media/titles/movie/42?request=1"`)
+	check(user, "GET", "media/activity", "", 200, `"view":"media.downloads","title":"Downloads"`)
+	check(widget, "GET", "media/activity", "", 403, "")
 	check(user, "GET", "media/requests?scope=all", "", 403, "permission")
 	check(user, "GET", "media/requests?status=unknown", "", 400, "")
 	check(user, "POST", "media/session", `{"token":"library"}`, 204, "")
@@ -243,15 +245,15 @@ func exerciseCatalogue(check func(string, string, string, string, int, string), 
 func exerciseSearch(check func(string, string, string, string, int, string), user, widget, admin string) {
 	const film, series = "media/titles/movie/42", "media/titles/tv/8"
 	const season = "media/search/tv/5/seasons/1"
-	check(admin, "GET", film, "", 200, `"search":"`+film+`/search"`)
+	check(admin, "GET", series, "", 200, `"search":"`+series+`/search"`)
 	for _, key := range []string{user, widget} {
 		check(key, "GET", film+"/search", "", 403, "")
 		check(key, "GET", season, "", 403, "")
 		check(key, "POST", season, "", 403, "")
 	}
 	check(admin, "GET", film+"/search", "", 200, `"path":"media/search/movie/5"`)
-	check(admin, "GET", series+"/search", "", 200, `"detail":"1 of 2 episodes downloaded","path":"`+season+`"`)
-	check(admin, "GET", season, "", 200, `"title":"2. Second","detail":"Missing"`)
+	check(admin, "GET", series+"/search", "", 200, `"title":"Season 1","state":{"label":"1 of 2"},"path":"`+season+`"`)
+	check(admin, "GET", season, "", 200, `"number":"2","title":"Second","state":{"label":"Missing","tone":"warning"}`)
 	check(admin, "POST", "media/search/movie/5", "", 200, `"next":"media/search/movie/progress/1"`)
 	check(admin, "GET", "media/search/movie/progress/1", "", 200, "Found a release")
 	check(admin, "POST", "media/search/tv/5", "", 200, `"next":"media/search/tv/progress/1"`)
@@ -274,14 +276,15 @@ func exerciseReleases(check func(string, string, string, string, int, string), u
 	check(admin, "POST", "media/search/tv/5/releases", "", 400, "")
 	check(admin, "GET", "media/releases/movie/999", "", 409, "out of date")
 	check(admin, "POST", "media/releases/movie/999/0", "", 409, "out of date")
-	check(admin, "GET", "media/titles/movie/42/search", "", 200, `"title":"Bad.Release","detail":"50% downloaded","notes":["Stalled"]`)
+	check(admin, "GET", "media/titles/movie/42/search", "", 200, `"title":"Bad.Release","detail":"50% downloaded","name":"Bad.Release","notes":["Stalled"]`)
 	check(admin, "POST", "media/deliveries/movie/70/replace", "", 200, `"next":"media/search/movie/progress/1"`)
 	// Both episodes came from one release, so the whole season is searched again.
 	check(admin, "POST", "media/deliveries/tv/70/replace", "", 200, `"next":"media/search/tv/progress/2"`)
 	check(admin, "POST", "media/deliveries/tv/72/replace", "", 409, "")
 	// Nothing is deleted if no search can follow.
 	check(admin, "POST", "media/deliveries/tv/80/replace", "", 400, "")
-	check(admin, "GET", "media/downloads", "", 200, `"stuck":{"heading":"Not added to the library","rows":[{"title":"Odd.Release"`)
+	check(admin, "GET", "media/downloads", "", 200, `"stuck":{"rows":[{"title":"Odd.Release"`)
 	check(admin, "GET", "media/downloads", "", 200, `"notes":["Title mismatch","Sample",`)
-	check(user, "GET", "media/downloads", "", 200, `]},"items":[`)
+	check(admin, "GET", "media/activity", "", 200, "attention")
+	check(user, "GET", "media/activity", "", 200, `"detail":"1 active"`)
 }
