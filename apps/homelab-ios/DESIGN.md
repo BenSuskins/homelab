@@ -102,7 +102,8 @@ People should not have to work out what lines up, what belongs together or what 
 
 Use 2, 4, 8, 12, 16, 20, 24 or 32 for spacing. Use the names in [`Metrics`](../homelab-core/Sources/HomelabCore/Design/Typography.swift) where one fits. Use smaller steps inside a group than between groups.
 
-- Use `pinnedHeader` for the title and `screenMargins()` for the page below it, so titles, section titles and cards share one left edge.
+- On a tab's first page, use `pinnedHeader` for the title and `screenMargins()` for the page below it, so titles, section titles and cards share one left edge.
+- On a page that another page opened, use `pushedScreen()` and `screenMargins()`. The system draws the back button and title, and swiping from the edge goes back.
 - Put a section title on the page above its card, with the card gap between them. Do not put it inside the card.
 - Give cards 16 of padding. Leave 12 between a leading icon and its text.
 - Use `fullWidthStrip()` for anything that scrolls sideways. Items run to the edge of the screen, which shows that there are more.
@@ -112,6 +113,16 @@ Keep Home, Deployments, Health, and Media in the native tab bar. Open Profile fr
 ## Elevation & Depth
 
 Keep content on solid palette surfaces. Reserve system material for floating navigation and toolbar controls. Let the native tab bar and sheets supply their own depth and motion. Respect Reduce Transparency and Reduce Motion.
+
+## Interactions
+
+Follow Apple's guidelines for [sheets](https://developer.apple.com/design/human-interface-guidelines/sheets), [modality](https://developer.apple.com/design/human-interface-guidelines/modality) and [motion](https://developer.apple.com/design/human-interface-guidelines/motion).
+
+- Pulling a sheet down closes it. Never put `refreshable` inside a sheet, because the same pull would refresh instead. Attach `.sheet` after `.refreshable`, or the sheet inherits it.
+- Block closing only while a change is being sent.
+- Use `sheetCloseButton()` for a sheet that shows something. Use Cancel with Save for one that asks for something. Do not use Done alone.
+- Show the grabber on a sheet that has more than one height.
+- Prefer the system's own transitions. Keep added motion brief, and use it only to explain a change. Respect Reduce Motion.
 
 ## Shapes
 
@@ -152,7 +163,7 @@ The server names the tab icons, in [`layout.go`](../homelab-server/internal/gate
 
 ## Components
 
-- **Buttons.** Use `.homelabProminent` for the main action in a group and `.homelabCompact` for an action beside the thing it changes. Both dim when they cannot run and react to a press. Keep targets at least 44 points.
+- **Buttons.** Use `.homelabProminent` for the main action in a group and `.homelabCompact` for an action beside the thing it changes. Both dim when they cannot run and react to a press. Keep targets at least 44 points. In a list of long names, put the buttons below the text.
 - **Row accessory.** Use a chevron for a row that opens a screen and an arrow for one that leaves the app.
 - **Loading and failure.** Use `LoadingRow` for content that has not arrived and `RequestFailure` for a failed read. Do not put a card inside a card.
 - **Dashboard tile.** Place the tinted symbol on the left and the tabular value on the right. Put the label and its detail below. Use a quiet wash of the symbol tint over the card surface.

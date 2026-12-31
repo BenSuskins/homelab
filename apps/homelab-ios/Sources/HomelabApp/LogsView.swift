@@ -16,7 +16,6 @@ struct LogsView: View {
     var hostFilter: String? = nil
     @Environment(Session.self) private var session
     @Environment(\.palette) private var palette
-    @Environment(\.dismiss) private var dismiss
 
     @State private var isShowingProfile = false
     @State private var inspected: LokiLogEntry?
@@ -61,14 +60,7 @@ struct LogsView: View {
         .onChange(of: monitor.selectedLevel) { _, _ in heldEntries = nil }
         .scrollBounceBehavior(.always, axes: .vertical)
         .scrollIndicators(.hidden)
-        .pinnedHeader {
-            ScreenHeader(
-                title: "Logs",
-                backTitle: hostFilter ?? "Health",
-                onBack: { dismiss() },
-                profileAction: { isShowingProfile = true }
-            )
-        }
+        .pushedScreen("Logs", profileAction: { isShowingProfile = true })
         .onDisappear { monitor.stopTail() }
         .sheet(isPresented: $isShowingProfile) { ProfileView() }
         .sheet(item: $inspected) { entry in

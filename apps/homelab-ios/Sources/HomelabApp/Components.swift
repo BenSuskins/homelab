@@ -5,33 +5,17 @@ import SwiftUI
 
 struct ScreenHeader: View {
     let title: String
-    var backTitle: String? = nil
-    var onBack: (() -> Void)? = nil
     var profileAction: (() -> Void)? = nil
 
     @Environment(\.palette) private var palette
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 0) {
-                if let backTitle, let onBack {
-                    Button(action: onBack) {
-                        Label(backTitle, systemImage: "chevron.left")
-                            .font(Typeface.footnote.weight(.medium))
-                            .foregroundStyle(palette.textSecondary)
-                            .frame(minWidth: Metrics.touchTarget, minHeight: Metrics.touchTarget, alignment: .leading)
-                            // A full touch target without a taller header.
-                            .padding(.vertical, -6)
-                    }
-                    .buttonStyle(.plain)
-                }
-
-                Text(title)
-                    .font(Typeface.screenTitle)
-                    .foregroundStyle(palette.textPrimary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
+            Text(title)
+                .font(Typeface.screenTitle)
+                .foregroundStyle(palette.textPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
 
             Spacer(minLength: 0)
 
@@ -284,6 +268,8 @@ struct ScreenBackground: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            // A scroll view is only as wide as its content.
+            .frame(maxWidth: .infinity)
             .background(palette.canvas.ignoresSafeArea())
     }
 }
@@ -293,7 +279,8 @@ extension View {
 
     /// Lines a scrolling page up with its title.
     func screenMargins() -> some View {
-        padding(.horizontal, Metrics.gutter)
+        frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, Metrics.gutter)
             .padding(.bottom, Metrics.screenBottom)
     }
 
@@ -305,9 +292,20 @@ extension View {
             .padding(.horizontal, -Metrics.gutter)
     }
 
-    /// Keeps the title above a scrolling page, in place of the navigation bar.
+    /// Keeps a tab's title above its first page, in place of the navigation bar.
     func pinnedHeader<Header: View>(@ViewBuilder _ header: () -> Header) -> some View {
         modifier(PinnedHeader(header: header()))
+    }
+
+    /// Dresses a page that another page opened. The system draws the back button, because
+    /// hiding the navigation bar also turns off the swipe from the edge that goes back.
+    func pushedScreen(_ title: String, profileAction: (() -> Void)? = nil) -> some View {
+        modifier(PushedScreen(title: title, profileAction: profileAction))
+    }
+
+    /// Closes a sheet. Swiping down does the same.
+    func sheetCloseButton(isDisabled: Bool = false) -> some View {
+        modifier(SheetCloseButton(isDisabled: isDisabled))
     }
 
     /// The edge that says "type here" or "choose here".
@@ -330,6 +328,41 @@ private struct PinnedHeader<Header: View>: ViewModifier {
                     .padding(.bottom, 8)
                     .background(palette.canvas)
             }
+    }
+}
+
+private struct PushedScreen: ViewModifier {
+    let title: String
+    let profileAction: (() -> Void)?
+
+    func body(content: Content) -> some View {
+        content
+            .contentMargins(.top, 8, for: .scrollContent)
+            .screenBackground()
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.visible, for: .navigationBar)
+            .toolbar {
+                if let profileAction {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Profile", systemImage: "person.crop.circle", action: profileAction)
+                    }
+                }
+            }
+    }
+}
+
+private struct SheetCloseButton: ViewModifier {
+    @Environment(\.dismiss) private var dismiss
+    let isDisabled: Bool
+
+    func body(content: Content) -> some View {
+        content.toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Close", systemImage: "xmark") { dismiss() }
+                    .disabled(isDisabled)
+            }
+        }
     }
 }
 

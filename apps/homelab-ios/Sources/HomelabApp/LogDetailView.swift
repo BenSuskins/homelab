@@ -15,7 +15,6 @@ struct LogDetailView: View {
     /// common thing to want next is "show me everything else this one said".
     let onIsolateContainer: (String) -> Void
 
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.palette) private var palette
 
     @State private var isShowingRaw = false
@@ -42,13 +41,9 @@ struct LogDetailView: View {
             .navigationTitle("Log line")
             .navigationBarTitleDisplayMode(.inline)
             .screenBackground()
+            .sheetCloseButton()
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
-                        .font(Typeface.caption)
-                        .foregroundStyle(palette.accent)
-                }
-                ToolbarItem(placement: .topBarLeading) {
                     Menu {
                         Button("Copy message") { copy(record.message, as: "message") }
                         Button("Copy raw line") { copy(entry.line, as: "raw line") }

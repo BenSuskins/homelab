@@ -225,20 +225,12 @@ private struct PullRequestCard: View {
 private struct PullRequestDetailScreen: View {
     let pullRequest: PullRequestSummary
 
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.palette) private var palette
     @State private var isShowingProfile = false
 
     var body: some View {
         PullRequestDescriptionView(pullRequest: pullRequest)
-            .pinnedHeader {
-                ScreenHeader(
-                    title: "Pull request #\(pullRequest.number)",
-                    backTitle: "Deployments",
-                    onBack: { dismiss() },
-                    profileAction: { isShowingProfile = true }
-                )
-            }
+            .pushedScreen("Pull request #\(pullRequest.number)", profileAction: { isShowingProfile = true })
             .sheet(isPresented: $isShowingProfile) { ProfileView() }
     }
 }

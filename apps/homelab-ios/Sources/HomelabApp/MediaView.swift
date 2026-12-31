@@ -749,7 +749,6 @@ private struct GenreTile: View {
 
 struct MediaGenresView: View {
     @Environment(MediaStore.self) private var media
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var textSize
     let row: DiscoverPage.Row
 
@@ -773,15 +772,12 @@ struct MediaGenresView: View {
                     .task { await media.refresh(row) }
             }
         }
-        .pinnedHeader {
-            ScreenHeader(title: row.title, backTitle: "Media", onBack: { dismiss() })
-        }
+        .pushedScreen(row.title)
     }
 }
 
 struct MediaArrivalsView: View {
     @Environment(MediaStore.self) private var media
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var selection: LibraryArrival?
 
@@ -812,9 +808,7 @@ struct MediaArrivalsView: View {
                     .task { await media.refreshArrivals() }
             }
         }
-        .pinnedHeader {
-            ScreenHeader(title: "What’s New", backTitle: "Media", onBack: { dismiss() })
-        }
+        .pushedScreen("What’s New")
         .sheet(item: $selection) { arrival in
             NavigationStack { MediaArrivalDetailView(arrival: arrival, media: media) }
                 .presentationDetents([.large])
@@ -824,7 +818,6 @@ struct MediaArrivalsView: View {
 
 struct MediaTitlesView: View {
     @Environment(MediaStore.self) private var media
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var textSize
 
     let row: DiscoverPage.Row
@@ -849,9 +842,7 @@ struct MediaTitlesView: View {
             }
             .screenMargins()
         }
-        .pinnedHeader {
-            ScreenHeader(title: row.title, backTitle: "Media", onBack: { dismiss() })
-        }
+        .pushedScreen(row.title)
         .task(id: media.isSignedIn) { if titles == nil { await load(row.path) } }
         .refreshable { await load(row.path) }
         .sheet(item: $selection) { title in
@@ -1017,7 +1008,6 @@ private func posterColumns(for textSize: DynamicTypeSize) -> [GridItem] {
 
 struct MediaRequestsView: View {
     @Environment(MediaStore.self) private var media
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var path = RequestsPage.path
     @State private var page: RequestsPage?
@@ -1042,21 +1032,17 @@ struct MediaRequestsView: View {
             }
             .screenMargins()
         }
-        .pinnedHeader {
-            HStack(spacing: 12) {
-                ScreenHeader(title: page?.title ?? "Your requests", backTitle: "Media", onBack: { dismiss() })
-                if media.isSignedIn {
-                    Button {
-                        Task { await reload() }
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                            .frame(width: 44, height: 44)
-                    }
-                    .accessibilityLabel("Refresh requests")
-                    .disabled(load != nil)
+        .pushedScreen(page?.title ?? "Your requests")
+        .toolbar {
+            if media.isSignedIn {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Refresh requests", systemImage: "arrow.clockwise") { Task { await reload() } }
+                        .disabled(load != nil)
                 }
             }
         }
+        // Before the sheet, which would otherwise refresh when pulled down.
+        .refreshable { await reload() }
         .sheet(item: $selection, onDismiss: { Task { await reload() } }) { request in
             NavigationStack {
                 MediaDetailView(title: title(for: request), name: request.title, media: media, status: request.status)
@@ -1064,7 +1050,6 @@ struct MediaRequestsView: View {
             .presentationDetents([.large])
         }
         .task(id: path) { await reload() }
-        .refreshable { await reload() }
     }
 
     @ViewBuilder private var list: some View {
@@ -1230,8 +1215,6 @@ private struct MediaDetailView: View {
     @State private var isRequesting = false
     @State private var isManaging = false
     @State private var message: String?
-    /// Changes with every pull to refresh.
-    @State private var revision = 0
 
     /// What the list knew about the title. It is nil while an arrival is being matched.
     let title: MediaTitle?
@@ -1266,7 +1249,7 @@ private struct MediaDetailView: View {
                 if let status = page?.status ?? status { RequestStatusRow(status: status) }
                 if let page { details(page) } else { overview(title?.overview) }
                 if let message { Text(message).font(Typeface.caption).foregroundStyle(palette.negative) }
-                if let path = page?.search { CopiesSection(path: path, revision: revision, media: media) }
+                if let path = page?.search { CopiesSection(path: path, media: media) }
                 if let cast = page?.cast, !cast.isEmpty { castSection(cast) }
                 if !media.isDemo, let manage = page?.manage {
                     MediaManagementSection(manage: manage, media: media, busy: $isManaging,
@@ -1282,18 +1265,7 @@ private struct MediaDetailView: View {
         .interactiveDismissDisabled(isManaging)
         .screenBackground()
         .task(id: title?.path) { await load() }
-        .refreshable {
-            guard !isManaging else { return }
-            revision += 1
-            await load()
-        }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("Done") { dismiss() }
-                    .frame(minHeight: 44)
-                    .disabled(isManaging)
-            }
-        }
+        .sheetCloseButton(isDisabled: isManaging)
     }
 
     private func load() async {
@@ -1469,7 +1441,6 @@ private struct CopiesSection: View {
     @State private var page: CopiesPage?
     @State private var failure: String?
     let path: String
-    let revision: Int
     let media: MediaStore
 
     var body: some View {
@@ -1493,7 +1464,7 @@ private struct CopiesSection: View {
                 LoadingRow("Checking for copies…")
             }
         }
-        .task(id: revision) { await load() }
+        .task { await load() }
     }
 
     private func label(_ season: CopiesPage.Season) -> some View {
@@ -1551,7 +1522,6 @@ private struct SeasonCopiesView: View {
         .navigationBarTitleDisplayMode(.inline)
         .screenBackground()
         .task { if page == nil { await load() } }
-        .refreshable { await load() }
     }
 
     private func load() async {
@@ -1594,7 +1564,6 @@ private struct ReleasesView: View {
         .navigationBarTitleDisplayMode(.inline)
         .screenBackground()
         .task(id: search) { await load() }
-        .refreshable { search = UUID() }
     }
 
     private func load() async {
@@ -1636,36 +1605,41 @@ struct CopyRowView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(row.title).font(Typeface.headline).foregroundStyle(palette.textPrimary)
-                    if let detail = row.detail {
-                        Text(detail).font(Typeface.caption).foregroundStyle(palette.textSecondary)
-                    }
-                    ForEach(row.notes ?? [], id: \.self) { note in
-                        Text(note).font(Typeface.caption).foregroundStyle(palette.warning)
-                    }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(row.title).font(Typeface.headline).foregroundStyle(palette.textPrimary)
+                if let detail = row.detail {
+                    Text(detail).font(Typeface.caption).foregroundStyle(palette.textSecondary)
                 }
-                Spacer(minLength: 8)
-                if let action = row.action { button(action) }
+                ForEach(row.notes ?? [], id: \.self) { note in
+                    Text(note).font(Typeface.caption).foregroundStyle(palette.warning)
+                }
             }
-            .frame(minHeight: 44)
             if let failure {
                 Text(failure).font(Typeface.caption).foregroundStyle(palette.negative)
             } else if let progress {
                 ProgressLine(progress: progress)
             }
-            if let browse = row.browse, let path = browse.path {
-                NavigationLink {
-                    ReleasesView(path: path, media: media)
-                } label: {
-                    Label(browse.label, systemImage: browse.symbol ?? "list.bullet")
-                }
-                .buttonStyle(.homelabCompact)
-                .accessibilityLabel("\(browse.label), \(row.title)")
+            // Below the text, so that long release names keep the full width.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { buttons }
+                VStack(alignment: .leading, spacing: 8) { buttons }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .confirms($confirmation) { action in Task { await search(action) } }
+    }
+
+    @ViewBuilder private var buttons: some View {
+        if let action = row.action { button(action) }
+        if let browse = row.browse, let path = browse.path {
+            NavigationLink {
+                ReleasesView(path: path, media: media)
+            } label: {
+                Label(browse.label, systemImage: browse.symbol ?? "list.bullet")
+            }
+            .buttonStyle(.homelabCompact)
+            .accessibilityLabel("\(browse.label), \(row.title)")
+        }
     }
 
     private func button(_ action: ScreenAction) -> some View {
@@ -1823,6 +1797,7 @@ private struct MediaEditView: View {
         .disabled(busy)
         .screenBackground()
         .navigationTitle(form.title)
+        .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(busy)
         .interactiveDismissDisabled(busy)
     }
