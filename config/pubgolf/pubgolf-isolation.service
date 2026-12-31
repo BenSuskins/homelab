@@ -1,0 +1,12 @@
+[Unit]
+Description=Block Pub Golf containers from the home network
+# Load the rules before Docker starts the containers at boot.
+Before=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/pubgolf-isolation.nft
+
+[Install]
+WantedBy=multi-user.target

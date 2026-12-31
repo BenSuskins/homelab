@@ -1,0 +1,26 @@
+# Pub Golf is public. If someone takes over one of its containers, these rules
+# stop them reaching the home network, other containers or this host. Internet
+# access stays, because the tunnel, pub search and walking routes need it.
+#
+# This is a separate table, so Docker's own rules never overwrite it.
+table inet pubgolf_isolation
+delete table inet pubgolf_isolation
+
+table inet pubgolf_isolation {
+	chain forward {
+		type filter hook forward priority filter - 10; policy accept;
+		iifname != "br-pubgolf" accept
+		oifname "br-pubgolf" accept
+		# Replies to Traefik and Prometheus on the home network.
+		ct state established,related accept
+		meta nfproto ipv6 reject
+		ip daddr { 10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16 } reject
+	}
+
+	chain input {
+		type filter hook input priority filter - 10; policy accept;
+		iifname != "br-pubgolf" accept
+		ct state established,related accept
+		reject
+	}
+}

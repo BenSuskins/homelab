@@ -43,6 +43,11 @@ Traefik or a router port. Terraform owns the tunnel, its routes and its DNS
 records in `terraform/cloudflare/tunnel_pubgolf.tf`. The `pubgolf-tunnel`
 container connects it. `pubgolf.suskins.co.uk` stays private.
 
+The Pub Golf containers can reach the internet and each other, but cannot open
+connections to the home network, other containers or the Docker host.
+`config/pubgolf/isolation.nft` holds the rules. Check them on the Docker host with
+`sudo nft list table inet pubgolf_isolation`.
+
 **pubgolf.me shows Cloudflare error 1033**
 
 The tunnel exists but no container is connected. Check that

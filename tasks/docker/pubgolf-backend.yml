@@ -28,6 +28,32 @@
   vars:
     image: ghcr.io/bensuskins/pubgolf-frontend:latest
 
+- name: PUBGOLF-BACKEND - Install nftables
+  ansible.builtin.package:
+    name: nftables
+    state: present
+
+- name: PUBGOLF-BACKEND - Copy isolation rules
+  ansible.builtin.copy:
+    src: "../config/pubgolf/{{ item.src }}"
+    dest: "{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - src: isolation.nft
+      dest: /etc/pubgolf-isolation.nft
+    - src: pubgolf-isolation.service
+      dest: /etc/systemd/system/pubgolf-isolation.service
+
+# Restart on every run, so the rules come back if something flushed them.
+- name: PUBGOLF-BACKEND - Load isolation rules
+  ansible.builtin.systemd_service:
+    name: pubgolf-isolation
+    enabled: true
+    state: restarted
+    daemon_reload: true
+
 # Pub Golf is public, so it and its tunnel stay off the shared homelab network.
 # A compromised container then cannot reach the other containers directly.
 # Traefik and Prometheus use the published host ports, so they are unaffected.
@@ -36,6 +62,9 @@
     name: pubgolf-tunnel
     state: present
     driver: bridge
+    driver_options:
+      # The isolation rules match this interface name.
+      com.docker.network.bridge.name: br-pubgolf
 
 - name: PUBGOLF-BACKEND - Create container
   community.docker.docker_container:
