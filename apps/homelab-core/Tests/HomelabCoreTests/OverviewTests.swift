@@ -34,10 +34,8 @@ struct OverviewTests {
     @Test func missingReadings() {
         var lab = health
         lab.hosts = []
-        #expect(lab.hostDetail == "Unavailable")
         #expect(LabOverview(health: lab, workflows: workflows, healthFailed: false, now: now) == .missingHosts)
         lab.hosts = health.hosts + [.init(host: "Docker")]
-        #expect(lab.hostDetail == "1 not reporting")
         #expect(LabOverview(health: lab, workflows: workflows, healthFailed: false, now: now) == .missingHosts)
         lab = health
         lab.services = []
@@ -66,24 +64,6 @@ struct OverviewTests {
         #expect(history.peak(.cpu) == nil)
         #expect(history.cpu.first?.latest == 0.98)
     }
-}
-
-extension OverviewTests {
-    @Test func independentWidgetCache() throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let cache = HealthCache(fileURL: directory.appendingPathComponent("health.json"))
-        cache.save(health)
-        let widget = HealthSnapshot(services: health.services, lastRefreshedAt: now.addingTimeInterval(60))
-        cache.servicesOnly.save(widget)
-        #expect(cache.load() == health)
-        #expect(cache.latestForWidget() == widget)
-        var refreshed = health
-        refreshed.lastRefreshedAt = now.addingTimeInterval(120)
-        cache.save(refreshed)
-        #expect(cache.latestForWidget() == refreshed)
-    }
-
 }
 
 extension OverviewTests {

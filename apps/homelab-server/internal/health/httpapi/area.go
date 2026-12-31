@@ -19,6 +19,7 @@ func Area(products *health.Products) *addon.Area {
 	return &addon.Area{ID: "health", Operations: []addon.Operation{
 		{Pattern: "GET /v1/health", Audience: addon.Members, Handle: read(products, presentOverview)},
 		{Pattern: "GET /v1/health/hosts/{host}", Audience: addon.Members, Handle: read(products, presentHost)},
+		{Pattern: "GET /v1/widgets/health", Audience: addon.MembersAndWidgets, Handle: widget(products)},
 	}}
 }
 

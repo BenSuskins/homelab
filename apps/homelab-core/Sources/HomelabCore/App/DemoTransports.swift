@@ -47,6 +47,27 @@ struct DemoMonitoring: HealthProviding {
     }
 }
 
+public struct DemoHomeTransport: ServerTransport {
+    public init() {}
+
+    public func send(_ request: URLRequest) async throws -> ServerResponse {
+        let tiles = [("Hosts", "2/2", "Healthy", "server.rack", "hosts", "health"),
+                     ("Services", "2/2", "All up", "square.stack.3d.up", "services", "health"),
+                     ("Pull requests", "1", "1 ready", "arrow.trianglehead.pull", "pulls", "deployments")]
+            .map { title, value, detail, symbol, tone, place in
+                """
+                {"title":"\(title)","value":"\(value)","detail":"\(detail)","symbol":"\(symbol)","tone":"\(tone)",
+                 "opens":"homelab://\(place)"}
+                """
+            }.joined(separator: ",")
+        let page = """
+        {"wait":300,"updated":\(Int(Date().timeIntervalSince1970)),"tiles":[\(tiles)],
+         "overview":{"title":"All systems healthy","tone":"positive","notes":[]}}
+        """
+        return ServerResponse(statusCode: 200, headers: [:], data: Data(page.utf8))
+    }
+}
+
 public struct DemoHealthTransport: ServerTransport {
     public init() {}
 

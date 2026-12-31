@@ -83,14 +83,16 @@ type Integration struct {
 // Area is a subject that several addons serve together. Its routes are mounted once if
 // any of them is enabled. The addons supply the products behind it.
 type Area struct {
-	ID         string
+	ID string
+	// Views are optional. They belong to the subject, so their identifiers start with its ID.
+	Views      []View
 	Operations []Operation
 }
 
 type Definition struct {
 	ID string
-	// Area is optional. An addon without views needs one.
-	Area  *Area
+	// Areas are optional. An addon without views needs one.
+	Areas []*Area
 	Views []View
 	// Events is optional. It adds rows to the Home feed.
 	Events    *Events
@@ -106,7 +108,7 @@ func (registry Registry) Definitions() ([]Definition, error) {
 	seen := map[string]bool{}
 	for index, definition := range definitions {
 		if seen[definition.ID] || definition.ID == "" ||
-			len(definition.Views) == 0 && definition.Area == nil {
+			len(definition.Views) == 0 && len(definition.Areas) == 0 {
 			return nil, fmt.Errorf("invalid or duplicate addon %q", definition.ID)
 		}
 		seen[definition.ID] = true

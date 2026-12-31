@@ -8,8 +8,8 @@ import (
 
 func Definition(area *addon.Area, products *media.Products) addon.Definition {
 	return addon.Definition{
-		ID:   "plex",
-		Area: area,
+		ID:    "plex",
+		Areas: []*addon.Area{area},
 		Views: []addon.View{
 			{Area: area.ID, Name: "recently_added", Tab: "media", Options: addon.Options{"limit": addon.Limit}},
 		},

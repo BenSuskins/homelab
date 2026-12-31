@@ -3,7 +3,6 @@ import SwiftUI
 
 /// A compact command-centre overview with direct paths to operational detail.
 struct HomeView: View {
-    @Environment(AppState.self) private var state
     @Environment(Session.self) private var session
     @Environment(AppNavigation.self) private var navigation
     @Environment(MediaStore.self) private var media
@@ -14,26 +13,15 @@ struct HomeView: View {
 
     @State private var isShowingProfile = false
 
-    private var health: HealthMonitor { session.healthMonitor }
+    private var home: HomeScreens { session.homeScreens }
 
     var body: some View {
         ScrollView {
             // Feed rows are direct children, so that only the ones in view are built.
             LazyVStack(alignment: .leading, spacing: 0) {
-                if displaysSummary {
-                    TimelineView(.periodic(from: .now, by: 60)) { context in
-                        let status = LabOverview(health: health.snapshot, workflows: state.snapshot,
-                                                 healthFailed: health.failure != nil, now: context.date)
-                        let fresh = ReadingFreshness(updated: health.snapshot.lastRefreshedAt,
-                                                     failed: health.failure != nil, now: context.date)
-                        VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
-                            if session.displays("prometheus.summary"), session.displays("github.activity") {
-                                attention(status)
-                                overview(status, freshness: fresh)
-                            }
-                            summaryGrid(stale: fresh == .stale, runs: state.snapshot.freshness(at: context.date))
-                        }
-                    }
+                VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
+                    if displaysSummary { summary }
+                    if !tiles.isEmpty || showsMediaTile { tileGrid }
                 }
                 if displaysEvents { eventRows }
             }
@@ -45,27 +33,15 @@ struct HomeView: View {
             ScreenHeader(title: "Home", profileAction: { isShowingProfile = true })
         }
         .refreshable {
-            state.invalidateHistory()
-            async let status: Void = state.refresh()
-            async let healthRefresh: Void = health.refresh()
+            async let summary: Void = home.refresh()
             async let requests: Void = refreshRequests()
             async let feed: Void = refreshEvents()
-            _ = await (status, healthRefresh, requests, feed)
+            _ = await (summary, requests, feed)
         }
         // Also runs when a refreshed manifest first offers the feed to an installed app.
         .task(id: scenePhase == .active && displaysEvents) {
             guard scenePhase == .active else { return }
             await refreshEvents()
-        }
-        .task {
-            guard session.displays("prometheus.summary") else { return }
-            await health.refresh()
-            if let seconds = session.options("prometheus.summary")?.refresh_interval {
-                while !Task.isCancelled {
-                    do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
-                    await health.refresh()
-                }
-            }
         }
         .sheet(isPresented: $isShowingProfile) { ProfileView() }
     }
@@ -80,153 +56,78 @@ struct HomeView: View {
         await media.refreshRequests()
     }
 
-    private func summaryGrid(stale: Bool, runs: ReadingFreshness) -> some View {
-        let columns = Array(repeating: GridItem(.flexible(), spacing: Metrics.cardSpacing), count: textSize.isAccessibilitySize ? 1 : 2)
-        let fallback = runs == .unknown ? "Unavailable" : "Last known"
-        return LazyVGrid(columns: columns, spacing: Metrics.cardSpacing) {
-            if session.displays("prometheus.summary") {
-                summaryTile(
-                    "Hosts", value: "\(health.snapshot.reportingCount)/\(health.snapshot.hosts.count)",
-                    detail: stale ? "Last known" : health.snapshot.hostDetail,
-                    symbol: "server.rack", tint: palette.hosts, alert: hostsAlert
-                ) { navigation.openHealth() }
-                summaryTile(
-                    "Services", value: health.snapshot.serviceCountLabel,
-                    detail: serviceDetail(stale: stale),
-                    symbol: "square.stack.3d.up",
-                    tint: palette.services, alert: health.snapshot.downCount > 0 ? palette.negative : nil
-                ) { navigation.openHealth() }
+    // MARK: Summary
+
+    private var displaysSummary: Bool { session.displays("homelab.summary") }
+
+    private var tiles: [ScreenTile] { displaysSummary ? home.page?.tiles ?? [] : [] }
+
+    @ViewBuilder private var summary: some View {
+        if let failure = home.failure {
+            RequestFailure(message: screenMessage(failure)) { await home.refresh() }
+            if home.page != nil { OffTailnetNotice(detail: "Showing the last successful reading") }
+        }
+        if let page = home.page {
+            if let attention = page.attention {
+                VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
+                    SectionHeader(attention.heading)
+                    ForEach(attention.rows) { AlertCard(alert: $0) }
+                }
             }
-            if session.displays("github.activity") {
-                summaryTile(
-                    "Pull requests", value: runs == .unknown ? "—" : "\(state.snapshot.pullRequests.count)",
-                    detail: runs == .current ? "\(state.mergeablePullRequests.count) ready" : fallback,
-                    symbol: "arrow.trianglehead.pull", tint: palette.pullRequests
-                ) { navigation.openDeployments() }
-            }
-            if showsMediaTile { mediaTile }
+            overview(page)
+        } else if home.isRefreshing {
+            LoadingRow("Loading homelab…")
         }
     }
 
-    private var hostsAlert: Color? {
-        let snapshot = health.snapshot
-        if snapshot.strainedHosts.contains(where: { $0.severity == .critical }) { return palette.negative }
-        let needsAttention = !snapshot.strainedHosts.isEmpty || snapshot.reportingCount < snapshot.hosts.count
-        return needsAttention ? palette.warning : nil
-    }
-
-    private func serviceDetail(stale: Bool) -> String {
-        if stale { return "Last known" }
-        if health.snapshot.services.isEmpty { return "Unavailable" }
-        let downCount = health.snapshot.downCount
-        return downCount == 0 ? "All up" : "\(downCount) need attention"
-    }
-
-    private func overview(_ status: LabOverview, freshness: ReadingFreshness) -> some View {
-        Card {
-            VStack(alignment: .leading, spacing: Metrics.rowSpacing) {
-                HStack(spacing: Metrics.rowSpacing) {
-                    DashboardIcon(symbol: "waveform.path.ecg", tint: palette.color(for: status))
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(status == .unknown && health.isRefreshing ? "Loading homelab…" : status.title)
-                            .font(Typeface.headline)
-                            .foregroundStyle(palette.textPrimary)
-                        if let refreshed = health.snapshot.lastRefreshedAt {
-                            Text(freshness == .stale ? "Last health reading \(RelativeTime.ago(refreshed))" : "Updated \(RelativeTime.ago(refreshed))")
-                                .font(Typeface.caption)
-                                .foregroundStyle(palette.textSecondary)
-                        }
-                    }
-                    Spacer(minLength: 0)
-                    if state.isRefreshing || health.isRefreshing { ProgressView().controlSize(.mini) }
-                }
-                .frame(minHeight: 44)
-                if let failure = health.failure {
-                    RequestFailure(message: failure.displayMessage, isInsideCard: true) { await health.refresh() }
-                }
-                if let error = state.snapshot.errorMessage, state.actionFailure == nil {
-                    RequestFailure(message: error, isInsideCard: true) { await state.refresh() }
-                }
-                if let error = state.actionFailure?.displayMessage {
-                    HStack(alignment: .top, spacing: 8) {
-                        Label(error, systemImage: "exclamationmark.triangle")
-                            .font(Typeface.caption)
-                            .foregroundStyle(palette.negative)
-                        Spacer(minLength: 4)
-                        Button("Dismiss") { state.clearActionFailure() }
-                            .font(Typeface.caption)
-                            .frame(minHeight: 44)
-                    }
-                }
-            }
-        }
-    }
-
-    @ViewBuilder private func attention(_ status: LabOverview) -> some View {
-        switch status {
-        case .service(let service, _):
-            section("Needs attention") {
-                attentionCard(status.headline, detail: service.host, button: "Logs") {
-                    navigation.openHealth(.logs(service.host))
-                }
-            }
-        case .host:
-            section("Needs attention") {
-                ForEach(health.snapshot.strainedHosts) { host in
-                    attentionCard(host.host, detail: host.pressureDetail, button: "Details", tint: palette.color(for: host.severity)) {
-                        navigation.openHealth(.host(host.host))
-                    }
-                }
-            }
-        case .workflow(let row):
-            section("Needs attention") {
-                attentionCard(status.headline, detail: row.subtitle(), button: "Open") {
-                    navigation.openDeployments()
-                }
-            }
-        case .unknown, .stale, .missingHosts, .missingServices, .missingWorkflows, .healthy:
-            EmptyView()
-        }
-    }
-
-    private func attentionCard(_ title: String, detail: String, button: String, tint: Color? = nil, action: @escaping () -> Void) -> some View {
-        Card {
-            HStack(alignment: .center, spacing: 12) {
-                DashboardIcon(symbol: "exclamationmark.triangle.fill", tint: tint ?? palette.warning)
+    private func overview(_ page: HomePage) -> some View {
+        // An old answer must not look like good news.
+        let tone = home.failure == nil ? page.overview.tone : ""
+        return Card {
+            HStack(spacing: Metrics.rowSpacing) {
+                DashboardIcon(symbol: "waveform.path.ecg", tint: palette.color(forTone: tone))
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(title).font(Typeface.headline).foregroundStyle(palette.textPrimary)
-                    Text(detail)
-                        .font(Typeface.caption)
-                        .foregroundStyle(palette.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    Text(page.overview.title)
+                        .font(Typeface.headline)
+                        .foregroundStyle(palette.textPrimary)
+                    ForEach(page.overview.notes, id: \.self) { note in
+                        Text(note)
+                            .font(Typeface.caption)
+                            .foregroundStyle(palette.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    TimelineView(.periodic(from: .now, by: 60)) { context in
+                        Text("Updated \(RelativeTime.ago(page.updatedAt, now: context.date))")
+                            .font(Typeface.caption)
+                            .foregroundStyle(palette.textSecondary)
+                    }
                 }
-                Spacer(minLength: 4)
-                Button(button, action: action).buttonStyle(.homelabCompact)
+                Spacer(minLength: 0)
+                if home.isRefreshing { ProgressView().controlSize(.mini) }
             }
             .frame(minHeight: 44)
         }
     }
 
-    private func summaryTile(
-        _ title: String, value: String, detail: String, symbol: String, tint: Color,
-        alert: Color? = nil, action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            DashboardTile(title: title, value: value, symbol: symbol, tint: tint, alert: alert, detail: detail)
+    private var tileGrid: some View {
+        let column = GridItem(.flexible(), spacing: Metrics.cardSpacing)
+        let columns = Array(repeating: column, count: textSize.isAccessibilitySize ? 1 : 2)
+        return LazyVGrid(columns: columns, spacing: Metrics.cardSpacing) {
+            ForEach(tiles) { tile in
+                Button { if let place = tile.opens { navigation.open(place) } } label: {
+                    DashboardTile(tile, palette: palette)
+                }
+                .buttonStyle(.plain)
+            }
+            if showsMediaTile { mediaTile }
         }
-        .buttonStyle(.plain)
-    }
-
-    private var displaysSummary: Bool {
-        session.displays("prometheus.summary") || session.displays("github.activity")
-            || session.displays("media.my_requests")
     }
 
     private var displaysEvents: Bool { session.displays("homelab.events") }
 
     @ViewBuilder private var eventRows: some View {
         eventHeader
-            .padding(.top, displaysSummary ? Metrics.sectionSpacing : 0)
+            .padding(.top, displaysSummary || showsMediaTile ? Metrics.sectionSpacing : 0)
             .padding(.bottom, Metrics.cardSpacing)
         if events.refreshFailed {
             RequestFailure(message: "Could not load recent activity.") { await events.refresh() }
@@ -270,14 +171,17 @@ struct HomeView: View {
         return !hidesWhenEmpty || media.requests?.summary.empty != true
     }
 
+    /// The sign-in to media lives on this phone, so the phone says how that is.
     private var mediaTile: some View {
-        summaryTile(
-            "Media requests", value: media.requests?.summary.count ?? "—",
-            detail: mediaDetail, symbol: "list.bullet", tint: palette.mediaRequests
-        ) {
-            if media.isSignedIn { navigation.openMediaRequests() }
-            else { navigation.selectedTab = .media }
+        Button {
+            if media.isSignedIn { navigation.openMediaRequests() } else { navigation.selectedTab = .media }
+        } label: {
+            DashboardTile(
+                title: "Media requests", value: media.requests?.summary.count ?? "—", symbol: "list.bullet",
+                tint: palette.mediaRequests, detail: mediaDetail
+            )
         }
+        .buttonStyle(.plain)
     }
 
     private var mediaDetail: String {
@@ -289,9 +193,31 @@ struct HomeView: View {
         if media.requestsFailure != nil { return "Last known" }
         return requests.summary.headline
     }
+}
 
-    @ViewBuilder private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: Metrics.cardSpacing) { SectionHeader(title); content() }
+/// One thing that needs attention, with a way to the screen that helps.
+private struct AlertCard: View {
+    let alert: HomePage.Alert
+
+    @Environment(AppNavigation.self) private var navigation
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        Card {
+            HStack(alignment: .center, spacing: 12) {
+                DashboardIcon(symbol: "exclamationmark.triangle.fill", tint: palette.color(forTone: alert.tone))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(alert.title).font(Typeface.headline).foregroundStyle(palette.textPrimary)
+                    Text(alert.detail)
+                        .font(Typeface.caption)
+                        .foregroundStyle(palette.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 4)
+                Button(alert.button) { navigation.open(alert.opens) }.buttonStyle(.homelabCompact)
+            }
+            .frame(minHeight: 44)
+        }
     }
 }
 

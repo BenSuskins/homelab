@@ -10,7 +10,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -94,25 +93,6 @@ func (provider client) open(ctx context.Context) ([]pull, error) {
 	return nodes, nil
 }
 
-func (provider client) pulls(response http.ResponseWriter, request *http.Request) {
-	nodes, err := provider.open(request.Context())
-	if err != nil {
-		response.WriteHeader(502)
-		return
-	}
-	summaries := make([]map[string]any, 0, len(nodes))
-	for _, node := range nodes {
-		summaries = append(summaries, map[string]any{
-			"number": node.Number, "title": node.Title, "authorLogin": node.author(), "isDraft": node.Draft,
-			"readiness": node.readiness(), "createdAt": node.CreatedAt, "url": node.URL,
-		})
-	}
-	response.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(response).Encode(summaries); err != nil {
-		slog.Error("Failed to write JSON response")
-	}
-}
-
 type run struct {
 	ID                 int64
 	Status, Conclusion string
@@ -156,33 +136,4 @@ func (provider client) recent(ctx context.Context, workflow string, limit int) (
 		return nil, errors.New("GitHub sent no runs")
 	}
 	return result.Runs, nil
-}
-
-func (provider client) runs(response http.ResponseWriter, request *http.Request) {
-	workflow := request.PathValue("workflow")
-	limit, err := strconv.Atoi(request.URL.Query().Get("limit"))
-	if !slices.Contains(provider.Workflows, workflow) || err != nil || limit < 1 || limit > 100 {
-		response.WriteHeader(400)
-		return
-	}
-	found, err := provider.recent(request.Context(), workflow, limit)
-	if err != nil {
-		response.WriteHeader(502)
-		return
-	}
-	summaries := make([]map[string]any, 0, len(found))
-	for _, entry := range found {
-		status := entry.status()
-		var finished *time.Time
-		if status == "succeeded" || status == "failed" || status == "cancelled" {
-			finished = entry.Updated
-		}
-		summaries = append(summaries, map[string]any{
-			"identifier": entry.ID, "status": status, "url": entry.URL, "startedAt": entry.Started, "finishedAt": finished,
-		})
-	}
-	response.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(response).Encode(summaries); err != nil {
-		slog.Error("Failed to write JSON response")
-	}
 }

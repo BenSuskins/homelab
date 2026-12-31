@@ -21,9 +21,7 @@ public struct BackendManifest: Codable, Equatable, Sendable {
     public struct Placement: Codable, Equatable, Sendable {
         public struct Options: Codable, Equatable, Sendable {
             public let limit: Int?
-            public let show_duration: Bool?
             public let hide_when_empty: Bool?
-            public let refresh_interval: Int?
         }
         public let view: String
         public let options: Options?
@@ -60,12 +58,10 @@ public struct BackendManifest: Codable, Equatable, Sendable {
     }
 }
 
-public struct Backend: HealthProviding, Codable, Equatable, Sendable, TokenProviding {
+public struct Backend: Codable, Equatable, Sendable {
     public let origin: URL
     public let manifest: BackendManifest
     private let credential: String
-
-    public func token() async -> String? { credential }
 
     private final class NoRedirects: NSObject, URLSessionTaskDelegate {
         func urlSession(_ session: URLSession, task: URLSessionTask,
@@ -123,16 +119,12 @@ public struct Backend: HealthProviding, Codable, Equatable, Sendable, TokenProvi
             try await KeychainTokenStore(account: account).clear()
         }
         #endif
-        let group = HomelabConfiguration.iOS.appGroup ?? ""
-        SnapshotCache(appGroup: group).clear()
-        let health = HealthCache(appGroup: group)
-        health.clear()
-        health.servicesOnly.clear()
+        WidgetPages().clear()
         try await store.save(String(decoding: JSONEncoder().encode(backend), as: UTF8.self))
         let widget = Backend(origin: origin, manifest: manifest, credential: credentials.widgetToken)
         try? await widgetStore.save(String(decoding: JSONEncoder().encode(widget), as: UTF8.self))
         UserDefaults(suiteName: HomelabConfiguration.iOS.appGroup)?.set(
-            manifest.layout.widgets.map(\.view), forKey: "enabledWidgets")
+            manifest.layout.widgets.map(\.view), forKey: WidgetPages.enabledKey)
         return backend
     }
 
@@ -156,13 +148,13 @@ public struct Backend: HealthProviding, Codable, Equatable, Sendable, TokenProvi
             try? await Self.widgetStore.save(String(decoding: JSONEncoder().encode(widget), as: UTF8.self))
         }
         UserDefaults(suiteName: HomelabConfiguration.iOS.appGroup)?.set(
-            manifest.layout.widgets.map(\.view), forKey: "enabledWidgets")
+            manifest.layout.widgets.map(\.view), forKey: WidgetPages.enabledKey)
     }
 
     public func disconnect() async {
         try? await Self.store.clear()
         try? await Self.widgetStore.clear()
-        UserDefaults(suiteName: HomelabConfiguration.iOS.appGroup)?.removeObject(forKey: "enabledWidgets")
+        UserDefaults(suiteName: HomelabConfiguration.iOS.appGroup)?.removeObject(forKey: WidgetPages.enabledKey)
         var request = URLRequest(url: origin.appendingPathComponent("v1/session"), timeoutInterval: 3)
         request.httpMethod = "DELETE"
         request.setValue("Bearer " + credential, forHTTPHeaderField: "Authorization")
@@ -188,33 +180,6 @@ public struct Backend: HealthProviding, Codable, Equatable, Sendable, TokenProvi
         let (data, response) = try await Self.network.data(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
         return try JSONDecoder().decode([AddonComponent].self, from: data)
-    }
-
-    public func services() async throws -> HealthSnapshot {
-        try await healthData("services")
-    }
-
-    public func dashboard(_ window: MetricWindow) async throws -> HealthDashboard {
-        try await healthData("dashboard/" + window.rawValue)
-    }
-
-    private func healthData<Value: Decodable>(_ path: String) async throws -> Value {
-        guard manifest.addons.contains(where: { $0.id == "prometheus" }) else {
-            throw URLError(.resourceUnavailable)
-        }
-        var request = URLRequest(url: origin.appendingPathComponent("v1/addons/prometheus/" + path))
-        request.setValue("Bearer " + credential, forHTTPHeaderField: "Authorization")
-        let (data, response) = try await Self.network.data(for: request)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .secondsSince1970
-        return try decoder.decode(Value.self, from: data)
-    }
-
-    public var deployments: HomelabDeploymentService {
-        HomelabDeploymentService(transport: URLSessionTransport(
-            tokens: self, session: Self.network, apiRoot: origin.appendingPathComponent("v1/addons/github")
-        ))
     }
 
     func routed(_ input: URLRequest) throws -> URLRequest {

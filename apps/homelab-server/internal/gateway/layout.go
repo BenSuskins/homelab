@@ -53,6 +53,12 @@ func resolveLayout(config Config, tabs map[string][]Placement, widgets []Placeme
 			layout.placeByDefault(identifier, view, tabs == nil, widgets == nil)
 		}
 	}
+	for _, area := range config.areas() {
+		for _, view := range area.Views {
+			views[view.Identifier(area.ID)] = view
+			layout.placeByDefault(view.Identifier(area.ID), view, tabs == nil, widgets == nil)
+		}
+	}
 	if config.DataDir != "" {
 		// The feed mixes events from every addon, so the server owns its view.
 		views[eventsView] = addon.View{Tab: "home"}

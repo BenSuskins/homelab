@@ -50,15 +50,8 @@ public final class HealthMonitor {
 
     private var refreshTask: Task<Void, Never>?
     private let provider: (any HealthProviding)?
-    private let cache: HealthCache?
 
-    public init(provider: (any HealthProviding)? = nil, cache: HealthCache? = nil) {
-        self.provider = provider
-        self.cache = cache
-        if let cached = cache?.load() {
-            snapshot = cached
-        }
-    }
+    public init(provider: (any HealthProviding)? = nil) { self.provider = provider }
 
     /// Whether to show "not connected to the tailnet" rather than an error:
     /// off-tailnet is the expected state of a phone, not a fault.
@@ -99,7 +92,6 @@ public final class HealthMonitor {
                 guard !Task.isCancelled else { return }
                 history = dashboard.history
                 snapshot = dashboard.snapshot
-                cache?.save(snapshot)
                 failure = nil
             } catch {
                 guard self.window == window else { continue }

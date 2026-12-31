@@ -22,12 +22,7 @@ struct HomelabApp: App {
     }
 
     private static func makeSession() -> Session {
-        let appGroup = HomelabConfiguration.iOS.appGroup ?? ""
-
-        return Session(
-            cache: SnapshotCache(appGroup: appGroup),
-            writeAuthorisation: BiometricWriteAuthorisation()
-        )
+        Session(writeAuthorisation: BiometricWriteAuthorisation())
     }
 
     var body: some Scene {
@@ -40,15 +35,10 @@ struct HomelabApp: App {
                 .task { await session.restore() }
                 .onChange(of: session.isSignedIn) { _, _ in WidgetCenter.shared.reloadAllTimelines() }
                 .onChange(of: scenePhase) { _, phase in
-                    // The polling loop only runs while foregrounded, because
-                    // iOS suspends the process seconds after backgrounding
-                    // whatever we intend.
                     switch phase {
                     case .background:
-                        session.appState?.stop()
                         session.logScreens.pause()
-                        // Hand the widget the freshest snapshot on the way out;
-                        // this is the moment it is most likely to be looked at.
+                        // This is the moment a widget is most likely to be looked at.
                         WidgetCenter.shared.reloadAllTimelines()
                     case .active, .inactive:
                         break

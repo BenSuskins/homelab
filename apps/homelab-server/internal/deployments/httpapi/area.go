@@ -19,6 +19,14 @@ import (
 func Area(desk *deployments.Desk) *addon.Area {
 	routes := api{desk}
 	return &addon.Area{ID: "deployments", Operations: []addon.Operation{
+		{
+			Pattern:  "GET /v1/widgets/deployments",
+			Audience: addon.MembersAndWidgets, Handle: routes.handle(routes.widget(workflowFace)),
+		},
+		{
+			Pattern:  "GET /v1/widgets/pulls",
+			Audience: addon.MembersAndWidgets, Handle: routes.handle(routes.widget(pullFace)),
+		},
 		{Pattern: "GET /v1/deployments", Audience: addon.Members, Handle: routes.handle(routes.board)},
 		{Pattern: "GET /v1/deployments/pulls/{number}", Audience: addon.Members, Handle: routes.handle(routes.pull)},
 		{

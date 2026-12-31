@@ -139,25 +139,24 @@ public struct Palette: Sendable, Equatable {
         }
     }
 
-    public func color(for severity: MetricSeverity) -> Color {
-        switch severity {
-        case .nominal: positive
-        case .warning: warning
-        case .critical: negative
-        }
-    }
+    /// What each tile is about, in the same colour on every screen.
+    public var mediaRequests: Color { .orange }
 
-    public func color(for glyph: GlyphState) -> Color {
-        switch glyph {
-        case .ok: positive
-        case .running: inProgress
-        case .failed: negative
+    /// The colour for a tone named by the server.
+    public func color(forTone tone: String) -> Color {
+        switch tone {
+        case "accent": accent
+        case "positive": positive
+        case "negative": negative
+        case "warning": warning
+        case "progress": inProgress
+        // Subjects keep one colour on every screen.
+        case "hosts", "cpu": accent
+        case "services", "load": inProgress
+        case "pulls", "memory": .pink
+        case "disk": .orange
+        default: textSecondary
         }
-    }
-
-    /// Up or down, for a service dot.
-    public func color(isUp: Bool) -> Color {
-        isUp ? positive : negative
     }
 }
 

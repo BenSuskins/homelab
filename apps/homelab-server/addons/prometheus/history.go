@@ -8,26 +8,15 @@ import (
 )
 
 type series struct {
-	Labels map[string]string `json:"labels"`
-	Points []point           `json:"points"`
+	Host   string
+	Points []point
 }
 type host struct {
-	Name   string   `json:"host"`
-	CPU    *float64 `json:"cpuUsedFraction,omitempty"`
-	Memory *float64 `json:"memoryUsedFraction,omitempty"`
-	Disk   *float64 `json:"rootDiskUsedFraction,omitempty"`
-	Load   *float64 `json:"load1,omitempty"`
+	Name                    string
+	CPU, Memory, Disk, Load *float64
 }
 
-type history struct {
-	Window    string   `json:"window"`
-	Refreshed int64    `json:"lastRefreshedAt"`
-	CPU       []series `json:"cpu"`
-	Memory    []series `json:"memory"`
-	Disk      []series `json:"disk"`
-	Load      []series `json:"load"`
-	Down      []point  `json:"servicesDown"`
-}
+type history struct{ CPU, Memory, Disk, Load []series }
 
 func (provider client) history(ctx context.Context, selected window, end int64) (history, error) {
 	params := url.Values{
@@ -35,8 +24,8 @@ func (provider client) history(ctx context.Context, selected window, end int64) 
 		"end":   {strconv.FormatInt(end, 10)},
 		"step":  {strconv.FormatInt(selected.step, 10)},
 	}
-	result := history{Refreshed: end, Down: []point{}}
-	for _, metric := range []string{"cpu", "memory", "disk", "load", "down"} {
+	var result history
+	for _, metric := range []string{"cpu", "memory", "disk", "load"} {
 		expression := metrics[metric]
 		if metric == "cpu" {
 			expression = `1 - avg by (host) (rate(node_cpu_seconds_total{mode="idle"}[` + selected.rate + `]))`
@@ -56,10 +45,6 @@ func (provider client) history(ctx context.Context, selected window, end int64) 
 			result.Disk = lines
 		case "load":
 			result.Load = lines
-		case "down":
-			if len(lines) > 0 {
-				result.Down = lines[0].Points
-			}
 		}
 	}
 	return result, nil
@@ -74,7 +59,7 @@ func historySeries(samples []sample) []series {
 				points = append(points, value)
 			}
 		}
-		lines = append(lines, series{Labels: map[string]string{"host": entry.Metric["host"]}, Points: points})
+		lines = append(lines, series{entry.Metric["host"], points})
 	}
 	return lines
 }
@@ -85,7 +70,7 @@ func latestHosts(history history, end int64) []host {
 	latest := func(lines []series) map[string]*float64 {
 		readings := make(map[string]*float64)
 		for _, line := range lines {
-			name := line.Labels["host"]
+			name := line.Host
 			if name == "" {
 				continue
 			}

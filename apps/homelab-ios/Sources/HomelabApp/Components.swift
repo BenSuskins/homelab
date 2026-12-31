@@ -173,20 +173,11 @@ struct DashboardTile: View {
     private var shownTint: Color { alert ?? tint }
 }
 
-/// What each dashboard tile is about, in the same colour on every screen.
-extension Palette {
-    var hosts: Color { accent }
-    var services: Color { inProgress }
-    var pullRequests: Color { .pink }
-    var mediaRequests: Color { .orange }
-
-}
-
 extension DashboardTile {
     init(_ tile: ScreenTile, palette: Palette) {
         self.init(
             title: tile.title, value: tile.value, symbol: tile.symbol, tint: palette.color(forTone: tile.tone),
-            alert: tile.alert.map(palette.color(forTone:)), trend: tile.trend
+            alert: tile.alert.map(palette.color(forTone:)), detail: tile.detail, trend: tile.trend
         )
     }
 }
@@ -611,25 +602,6 @@ struct BackendImage<Content: View, Placeholder: View>: View {
             if let data = try? await Backend.imageData(url), !Task.isCancelled {
                 image = UIImage(data: data)
             }
-        }
-    }
-}
-
-extension Palette {
-    /// The colour for a tone named by the server.
-    func color(forTone tone: String) -> Color {
-        switch tone {
-        case "accent": accent
-        case "positive": positive
-        case "negative": negative
-        case "warning": warning
-        case "progress": inProgress
-        // Subjects keep one colour on every screen.
-        case "hosts", "cpu": hosts
-        case "services", "load": services
-        case "memory": .pink
-        case "disk": .orange
-        default: textSecondary
         }
     }
 }

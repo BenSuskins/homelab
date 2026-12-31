@@ -20,8 +20,7 @@ type sample struct {
 }
 
 type point struct {
-	Date  float64 `json:"date"`
-	Value float64 `json:"value"`
+	Date, Value float64
 }
 
 func reading(pair []json.RawMessage) (point, bool) {
@@ -69,24 +68,21 @@ func (provider client) fetch(ctx context.Context, route string, params url.Value
 }
 
 type service struct {
-	Name string `json:"name"`
-	Host string `json:"host"`
-	Up   bool   `json:"isUp"`
+	Name, Host string
+	Up         bool
 }
 
 type snapshot struct {
-	Services  []service `json:"services"`
-	Issue     string    `json:"serviceReadIssue,omitempty"`
-	Hosts     []host    `json:"hosts"`
-	Refreshed int64     `json:"lastRefreshedAt"`
+	Services []service
+	Issue    string
 }
 
-func (provider client) snapshot(ctx context.Context, end int64) (snapshot, error) {
+func (provider client) snapshot(ctx context.Context) (snapshot, error) {
 	samples, err := provider.fetch(ctx, "query", url.Values{"query": {metrics["services"]}})
 	if err != nil {
 		return snapshot{}, err
 	}
-	result := snapshot{Services: []service{}, Hosts: []host{}, Refreshed: end, Issue: "targetMissing"}
+	result := snapshot{Issue: "targetMissing"}
 	for _, entry := range samples {
 		result.addService(entry)
 	}

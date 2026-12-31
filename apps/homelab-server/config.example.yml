@@ -38,7 +38,7 @@ addons:
 # Optional. Omit layout to use all enabled addons' defaults.
 layout:
   tabs:
-    home: [github.activity, prometheus.summary, media.my_requests, homelab.events]
+    home: [media.my_requests, homelab.summary, homelab.events]
     deployments: [github.workflows, github.run_history, github.pull_requests]
     health: [prometheus.services, prometheus.hosts, loki.logs]
     media: [media.downloads, media.recently_added, media.discovery, media.requests]

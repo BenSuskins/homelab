@@ -11,6 +11,12 @@ public struct ScreenCache: Sendable {
             .appendingPathComponent(name + ".json")
     }
 
+    /// Shared between the app and its widgets. Without the group, each keeps its own.
+    init(name: String, appGroup: String) {
+        let base = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) ?? .cachesDirectory
+        fileURL = base.appendingPathComponent("HomelabCore", isDirectory: true).appendingPathComponent(name + ".json")
+    }
+
     public func load() -> Data? { try? Data(contentsOf: fileURL) }
 
     public func save(_ data: Data) {

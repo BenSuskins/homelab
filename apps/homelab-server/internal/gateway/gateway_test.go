@@ -50,7 +50,7 @@ func request(handler http.Handler, method, path, key, body string) *httptest.Res
 
 func TestConfig(test *testing.T) {
 	gateway, data := fixture(test)
-	for _, change := range [][2]string{{"  plex:", "  github:"}, {"  seerr:", "  unregistered:"}, {"github.activity", "loki.logs"}, {"enabled: true", "token: secret"}, {"update.yml", "../bad.yml"}, {"https://auth", "http://auth"}} {
+	for _, change := range [][2]string{{"  plex:", "  github:"}, {"  seerr:", "  unregistered:"}, {"homelab.summary", "loki.logs"}, {"enabled: true", "token: secret"}, {"update.yml", "../bad.yml"}, {"https://auth", "http://auth"}} {
 		if _, err := loadFixtureConfig([]byte(strings.Replace(string(data), change[0], change[1], 1))); err == nil {
 			test.Errorf("accepted %v", change)
 		}
@@ -117,22 +117,21 @@ func TestProviderBoundary(test *testing.T) {
 		return key
 	}
 	read, write := issue(access.User), issue(access.Admin)
-	const dispatch = "/dispatch/update.yml"
+	const start = "/deployments/workflows/update.yml/start"
 	for _, testCase := range []struct {
 		method, path, key, body string
 		status                  int
 	}{
-		{"POST", dispatch, read, "", 403},
-		{"POST", dispatch, write, `{"ref":"other"}`, 400},
-		{"POST", dispatch, write, `{"ref":"main","inputs":{"env":"test"}}`, 200},
-		{"GET", "/pulls", read, "", 200},
-		{"POST", "/graphql", read, `{"query":"mutation{}"}`, 403},
-		{"GET", "/repos/evil/other/pulls/1", write, "", 403},
-		{"POST", "/dispatch/unknown.yml", write, "", 400},
-		{"POST", "/cancel/1", read, "", 403},
-		{"PUT", "/merge/3", read, "", 403},
+		{"POST", start, read, "", 403},
+		{"POST", start, write, `{"ref":"other"}`, 204},
+		{"GET", "/deployments", read, "", 200},
+		{"POST", "/addons/github/graphql", read, `{"query":"mutation{}"}`, 403},
+		{"GET", "/addons/github/repos/evil/other/pulls/1", write, "", 403},
+		{"POST", "/deployments/workflows/unknown.yml/start", write, "", 502},
+		{"POST", "/deployments/runs/1/cancel", read, "", 403},
+		{"POST", "/deployments/pulls/3/merge", read, "", 403},
 	} {
-		response := request(handler, testCase.method, "/v1/addons/github"+testCase.path, testCase.key, testCase.body)
+		response := request(handler, testCase.method, "/v1"+testCase.path, testCase.key, testCase.body)
 		if response.Code != testCase.status || response.Header().Get("Set-Cookie") != "" {
 			test.Errorf("%s got %d, expected %d", testCase.path, response.Code, testCase.status)
 		}
@@ -173,7 +172,7 @@ func TestLayoutAndSecrets(test *testing.T) {
 	if err != nil || !reflect.DeepEqual(defaults.Layout, gateway.config.Layout) {
 		test.Errorf("defaults differ: %v %+v", err, defaults.Layout)
 	}
-	example := base + "layout:\n  tabs:\n    home:\n      - view: github.activity\n        options: {limit: 3, show_duration: false}\n  widgets: []\n"
+	example := base + "layout:\n  tabs:\n    home:\n      - view: media.my_requests\n        options: {limit: 3, hide_when_empty: false}\n  widgets: []\n"
 	config, err := loadFixtureConfig([]byte(example))
 	if err != nil || config.Layout.Tabs["home"][0].Options["limit"] != 3 || len(config.Layout.Widgets) != 0 {
 		test.Fatal("options", err)
@@ -205,7 +204,7 @@ func TestServerBuildsQueriesAndSummaries(test *testing.T) {
 		test.Fatal(err)
 	}
 	for _, route := range []string{
-		"addons/prometheus/dashboard/sixHours?query=override",
+		"health?window=sixHours&query=override",
 		"logs?window=hour&host=lab%2Bone&container=quoted%22name&query=override",
 	} {
 		path := "/v1/" + route
@@ -216,9 +215,8 @@ func TestServerBuildsQueriesAndSummaries(test *testing.T) {
 			test.Error("widget allowed", path)
 		}
 	}
-	response := request(handler, "GET", "/v1/addons/github/runs/update.yml?limit=5&branch=other", widget, "")
-	if response.Code != 200 || !strings.Contains(response.Body.String(), `"status":"running"`) ||
-		!strings.Contains(response.Body.String(), `"finishedAt":null`) {
+	response := request(handler, "GET", "/v1/widgets/deployments?limit=5&branch=other", widget, "")
+	if response.Code != 200 || !strings.Contains(response.Body.String(), `"detail":"running"`) {
 		test.Error("invalid summary", response.Body.String())
 	}
 }
@@ -268,7 +266,7 @@ func TestAdminWidgetManifest(test *testing.T) {
 			)
 		}
 	}
-	if request(handler, "POST", "/v1/addons/github/dispatch/update.yml", widget, "").Code != 403 {
+	if request(handler, "POST", "/v1/deployments/workflows/update.yml/start", widget, "").Code != 403 {
 		test.Fatal("admin widget obtained write access")
 	}
 }
@@ -297,8 +295,13 @@ func providerBoundaryHandler(test *testing.T) http.HandlerFunc {
 				!strings.Contains(string(payload), "mergeable") {
 				test.Error("arbitrary query or missing mergeability")
 			}
+		case "/repos/example/infrastructure/actions/workflows/update.yml/runs",
+			"/repos/example/infrastructure/actions/workflows/terraform.yml/runs",
+			"/repos/example/infrastructure/actions/workflows/clean.yml/runs":
+			defer writeTestResponse(test, response, `{"workflow_runs":[]}`)
 		case "/repos/example/infrastructure/actions/workflows/update.yml/dispatches":
-			if string(payload) != `{"ref":"main","inputs":{"env":"test"}}` {
+			response.WriteHeader(204)
+			if string(payload) != `{"ref":"main"}` {
 				test.Errorf("bad dispatch %s", payload)
 			}
 		default:
@@ -346,8 +349,13 @@ func queriesHandler(test *testing.T) http.HandlerFunc {
 			if query.Get("query") != `{host="lab+one", container="quoted\"name"}` {
 				test.Error("unexpected selector", query)
 			}
+		case "/graphql":
+			writeTestResponse(test, response, `{"data":{"repository":{"pullRequests":{"nodes":[]}}}}`)
+		case "/repos/example/infrastructure/actions/workflows/terraform.yml/runs",
+			"/repos/example/infrastructure/actions/workflows/clean.yml/runs":
+			writeTestResponse(test, response, `{"workflow_runs":[]}`)
 		case "/repos/example/infrastructure/actions/workflows/update.yml/runs":
-			if query.Get("branch") != "main" || query.Get("per_page") != "5" {
+			if query.Get("branch") != "main" || query.Get("per_page") != "20" {
 				test.Error("unexpected workflow filters", query)
 			}
 			writeTestResponse(test,

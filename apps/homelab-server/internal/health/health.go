@@ -125,7 +125,7 @@ type Report struct {
 
 // Read asks for hosts and services together, so that a page never mixes two moments.
 func Read(ctx context.Context, monitor Monitor, window Window) (Report, error) {
-	services, err := monitor.Services(ctx)
+	services, err := ReadServices(ctx, monitor)
 	if err != nil {
 		return Report{}, err
 	}
@@ -134,10 +134,16 @@ func Read(ctx context.Context, monitor Monitor, window Window) (Report, error) {
 		return Report{}, err
 	}
 	slices.SortFunc(hosts, func(left, right Host) int { return cmp.Compare(left.Name, right.Name) })
+	return Report{Window: window, Hosts: hosts, Services: services}, nil
+}
+
+// ReadServices lists them by host, then name.
+func ReadServices(ctx context.Context, monitor Monitor) (Services, error) {
+	services, err := monitor.Services(ctx)
 	slices.SortFunc(services.List, func(left, right Service) int {
 		return cmp.Or(cmp.Compare(left.Host, right.Host), cmp.Compare(left.Name, right.Name))
 	})
-	return Report{Window: window, Hosts: hosts, Services: services}, nil
+	return services, err
 }
 
 func (r Report) Host(name string) (Host, bool) {

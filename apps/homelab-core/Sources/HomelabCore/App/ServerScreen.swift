@@ -83,6 +83,18 @@ public struct ScreenFailure: Error, Equatable {
     /// The product behind the screen wants the person to sign in again.
     public let needsSignIn: Bool
 
+    /// The status of an answer that the server itself did not explain.
+    private var status: Int?
+
+    /// Something in front of the server answered, because the server is down.
+    var isOutage: Bool {
+        guard let status else { return false }
+        return (502...504).contains(status)
+    }
+
+    /// This device is no longer signed in to the server.
+    var isSignedOut: Bool { status == 401 }
+
     init(message: String, needsSignIn: Bool = false) {
         self.message = message
         self.needsSignIn = needsSignIn
@@ -95,11 +107,11 @@ public struct ScreenFailure: Error, Equatable {
         }
         if let payload = try? JSONDecoder().decode(Payload.self, from: response.data) {
             self.init(message: payload.message, needsSignIn: payload.signIn ?? false)
-        } else if response.statusCode == 401 {
-            self.init(message: "Sign in to Homelab again.")
-        } else {
-            self.init(message: "The Homelab server refused the request.")
+            return
         }
+        let signedOut = response.statusCode == 401
+        self.init(message: signedOut ? "Sign in to Homelab again." : "The Homelab server refused the request.")
+        status = response.statusCode
     }
 }
 

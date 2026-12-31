@@ -16,33 +16,32 @@ public final class Session {
     }
 
     public private(set) var phase: Phase = .checking
-    public private(set) var isDemo = false
-    private var liveHealthMonitor: HealthMonitor?
-    public private(set) var appState: AppState?
     /// Who the token belongs to. Nil until the first read lands, which is fine:
     /// the profile button falls back to a glyph, so nothing waits on it.
     public private(set) var viewer: GitHubViewer?
-    public private(set) var healthMonitor: HealthMonitor
-    /// The Health screens on iOS. Home and macOS still read `healthMonitor`.
-    public private(set) var healthScreens = HealthScreens()
-    private static let healthPage = ScreenCache(name: "health")
-    public private(set) var logScreens = LogScreens()
-    public private(set) var deploymentScreens = DeploymentScreens()
 
     public let configuration: HomelabConfiguration
 
-    private let cache: SnapshotCache
     private let writeAuthorisation: any WriteAuthorising
 
 #if os(iOS)
-    public init(cache: SnapshotCache, writeAuthorisation: any WriteAuthorising) {
+    public private(set) var isDemo = false
+    public private(set) var homeScreens = HomeScreens()
+    public private(set) var healthScreens = HealthScreens()
+    public private(set) var logScreens = LogScreens()
+    public private(set) var deploymentScreens = DeploymentScreens()
+    private static let homePage = ScreenCache(name: "home")
+    private static let healthPage = ScreenCache(name: "health")
+
+    public init(writeAuthorisation: any WriteAuthorising) {
         configuration = .iOS
-        self.cache = cache
         self.writeAuthorisation = writeAuthorisation
-        healthMonitor = HealthMonitor(cache: HealthCache(appGroup: HomelabConfiguration.iOS.appGroup ?? ""))
-        healthScreens = HealthScreens(cache: Self.healthPage)
     }
 #else
+    public private(set) var appState: AppState?
+    public private(set) var healthMonitor: HealthMonitor
+
+    private let cache: SnapshotCache
     private let tokens: any TokenStoring
     private let notifier: any FailureNotifying
     private let loginItem: any LoginItemControlling
@@ -75,13 +74,6 @@ public final class Session {
         return false
     }
 
-    public func refresh() async {
-        guard let appState else { return }
-        async let status: Void = appState.refresh()
-        async let health: Void = healthMonitor.refresh()
-        _ = await (status, health)
-    }
-
 #if os(iOS)
     public private(set) var backend: Backend?
 
@@ -96,9 +88,7 @@ public final class Session {
             guard backend == current, !Task.isCancelled else { return }
             try await updated.saveManifest()
             guard backend == current else { return }
-            appState?.stop()
             useBackend(updated)
-            appState?.start()
         } catch let error as URLError where error.code == .userAuthenticationRequired {
             if backend == current, !Task.isCancelled { await signOut() }
         } catch {
@@ -108,18 +98,20 @@ public final class Session {
 
     public func useBackend(_ connection: Backend) {
         backend = connection
-        healthMonitor = HealthMonitor(provider: connection, cache: HealthCache(appGroup: configuration.appGroup ?? ""))
+        homeScreens = HomeScreens(client: ScreenClient(), cache: Self.homePage)
         healthScreens = HealthScreens(client: ScreenClient(), cache: Self.healthPage)
         logScreens.pause()
         logScreens = LogScreens(client: ScreenClient())
         deploymentScreens = DeploymentScreens(client: ScreenClient(), authorisation: writeAuthorisation)
-        let manifest = connection.manifest
-        let repository = manifest.repository ?? .homelab
-        let client = connection.deployments
-        appState = AppState(client: client, repository: repository, workflows: manifest.workflows,
-                            canWrite: manifest.isAdmin, cache: cache, writeAuthorisation: writeAuthorisation)
         phase = .signedIn
-        viewer = GitHubViewer(login: manifest.login)
+        viewer = GitHubViewer(login: connection.manifest.login)
+    }
+#else
+    public func refresh() async {
+        guard let appState else { return }
+        async let status: Void = appState.refresh()
+        async let health: Void = healthMonitor.refresh()
+        _ = await (status, health)
     }
 #endif
 
@@ -184,59 +176,44 @@ public final class Session {
     }
 #endif
 
+#if os(iOS)
     public func startDemo() {
         guard !isSignedIn else { return }
         isDemo = true
-        liveHealthMonitor = healthMonitor
-        healthMonitor = HealthMonitor(provider: DemoMonitoring())
-#if os(iOS)
+        homeScreens = HomeScreens(client: ScreenClient(transport: DemoHomeTransport()))
         healthScreens = HealthScreens(client: ScreenClient(transport: DemoHealthTransport()))
         logScreens = LogScreens(client: ScreenClient(transport: DemoLogTransport()))
         deploymentScreens = DeploymentScreens(client: ScreenClient(transport: DemoDeploymentTransport()))
-#endif
-        let client = GitHubClient(transport: DemoGitHubTransport())
-        appState = AppState(client: client, cache: SnapshotCache(fileURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)), writeAuthorisation: AlwaysAuthorised())
         phase = .signedIn
     }
 
     public func signOut() async {
-#if !os(iOS)
-        pollingTask?.cancel()
-#endif
-        appState?.stop()
-        appState = nil
-        viewer = nil
-        if isDemo {
-            logScreens.pause()
-            if let liveHealthMonitor { healthMonitor = liveHealthMonitor }
-            liveHealthMonitor = nil
-#if os(iOS)
-            healthScreens = HealthScreens(cache: Self.healthPage)
-            logScreens = LogScreens()
-            deploymentScreens = DeploymentScreens()
-#endif
-            isDemo = false
-        } else {
-#if os(iOS)
-            logScreens.pause()
+        logScreens.pause()
+        if !isDemo {
             await backend?.disconnect()
             backend = nil
             for account in ["plex-library", "seerr-session", "qbittorrent-session", "github-recovery"] {
                 try? await KeychainTokenStore(account: account).clear()
             }
-            cache.clear()
-            let health = HealthCache(appGroup: configuration.appGroup ?? "")
-            health.clear()
-            health.servicesOnly.clear()
-            healthMonitor = HealthMonitor(cache: health)
+            Self.homePage.clear()
             Self.healthPage.clear()
-            healthScreens = HealthScreens()
-            logScreens = LogScreens()
-            deploymentScreens = DeploymentScreens()
-#else
-            try? await tokens.clear()
-#endif
+            WidgetPages().clear()
         }
+        homeScreens = HomeScreens()
+        healthScreens = HealthScreens()
+        logScreens = LogScreens()
+        deploymentScreens = DeploymentScreens()
+        viewer = nil
+        isDemo = false
+        phase = .signedOut(message: nil)
+    }
+#else
+    public func signOut() async {
+        pollingTask?.cancel()
+        appState?.stop()
+        appState = nil
+        viewer = nil
+        try? await tokens.clear()
         phase = .signedOut(message: nil)
     }
 
@@ -253,7 +230,6 @@ public final class Session {
         await signOut()
     }
 
-#if !os(iOS)
     private func activate() {
         let client = GitHubClient(transport: transport ?? URLSessionTransport(tokens: tokens))
         appState = AppState(

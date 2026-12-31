@@ -35,8 +35,20 @@ final class AppNavigation {
         selectedTab = .media
     }
 
-    func openDeployments() {
-        selectedTab = .deployments
+    /// Goes to a place that the server or a widget names with the app's own scheme.
+    func open(_ place: URL) {
+        guard place.scheme == "homelab" else { return }
+        let details = URLComponents(url: place, resolvingAgainstBaseURL: false)?.queryItems
+        func detail(_ name: String) -> String? { details?.first { $0.name == name }?.value }
+        switch place.host {
+        case "home": selectedTab = .home
+        case "deployments": selectedTab = .deployments
+        case "health": openHealth()
+        case "host": openHealth(detail("name").map(HealthDestination.host))
+        case "logs": openHealth(.logs(detail("host")))
+        case "media": selectedTab = .media
+        default: break
+        }
     }
 }
 
@@ -78,18 +90,7 @@ struct RootView: View {
             // `\.palette` and none of them knows which appearance it is in.
             .homelabPalette(colorScheme)
             .tint(Palette.forScheme(colorScheme).accent)
-            .onOpenURL { url in
-                guard url.scheme == "homelab" else { return }
-                switch url.host {
-                case "home": navigation.selectedTab = .home
-                case "pull-requests", "deployments": navigation.openDeployments()
-                case "health": navigation.openHealth()
-                case "logs": navigation.openHealth(.logs(nil))
-                case "media": navigation.selectedTab = .media
-                default: break
-                }
-            }
-
+            .onOpenURL { navigation.open($0) }
     }
 
     @ViewBuilder
@@ -100,11 +101,7 @@ struct RootView: View {
         case .signedOut(let message):
             SignInView(message: message)
         case .signedIn:
-            if let state = session.appState {
-                SignedInView(state: state, isDemo: session.isDemo, manifest: session.backend?.manifest)
-            } else {
-                LoadingScreen()
-            }
+            SignedInView(isDemo: session.isDemo, manifest: session.backend?.manifest)
         }
     }
 }
@@ -121,21 +118,13 @@ private struct LoadingScreen: View {
 }
 
 private struct SignedInView: View {
-    let state: AppState
-
     @State private var media: MediaStore
     @State private var events: HomeEventFeed
     @State private var showingRecovery = false
 
-    private var recoveryAvailable: Bool {
-        switch state.lastFailure {
-        case .transportUnavailable, .requestFailed(502, _), .requestFailed(503, _), .requestFailed(504, _): true
-        default: false
-        }
-    }
+    private var recoveryAvailable: Bool { session.homeScreens.isServerDown }
 
-    init(state: AppState, isDemo: Bool, manifest: BackendManifest?) {
-        self.state = state
+    init(isDemo: Bool, manifest: BackendManifest?) {
         _media = State(initialValue: MediaStore(isDemo: isDemo, manifest: manifest))
         _events = State(initialValue: HomeEventFeed(provider: isDemo ? DemoEvents() : HomelabEvents()))
     }
@@ -250,16 +239,16 @@ private struct SignedInView: View {
                 NavigationStack { RecoveryView(backend: backend).sheetCloseButton() }
             }
         }
-        .environment(state)
         .environment(media)
         .environment(events)
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
-            if session.isDemo || session.backend?.manifest.github != nil { state.start() }
-            // Keychain restoration must not wait for GitHub, Prometheus or Loki.
-            async let refresh: Void = session.refresh()
             await media.restore()
-            await refresh
+        }
+        // Runs on every tab, because it is also how the app notices that the server is away.
+        .task(id: Watch(isActive: scenePhase == .active, home: ObjectIdentifier(session.homeScreens))) {
+            guard scenePhase == .active else { return }
+            await session.homeScreens.follow()
         }
         .task(id: scenePhase) {
             guard scenePhase == .active, !session.isDemo else { return }
@@ -276,9 +265,16 @@ private struct SignedInView: View {
                 }
             }
         }
-        .onChange(of: state.lastFailure) { _, failure in
-            Task { await session.handleIfUnauthenticated(failure) }
+        .onChange(of: session.homeScreens.isSignedOut) { _, isSignedOut in
+            // The server is asked once more, and signs this phone out if it agrees.
+            if isSignedOut { Task { await session.refreshAccess() } }
         }
+    }
+
+    /// A new sign-in or a changed layout replaces the screens, and starts the watch again.
+    private struct Watch: Equatable {
+        let isActive: Bool
+        let home: ObjectIdentifier
     }
 }
 

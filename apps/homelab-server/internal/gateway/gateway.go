@@ -47,8 +47,10 @@ func (server *server) protectedRoutes() http.Handler {
 func (config Config) areas() []*addon.Area {
 	var areas []*addon.Area
 	for _, instance := range config.Addons {
-		if area := instance.definition.Area; area != nil && !slices.Contains(areas, area) {
-			areas = append(areas, area)
+		for _, area := range instance.definition.Areas {
+			if !slices.Contains(areas, area) {
+				areas = append(areas, area)
+			}
 		}
 	}
 	return areas

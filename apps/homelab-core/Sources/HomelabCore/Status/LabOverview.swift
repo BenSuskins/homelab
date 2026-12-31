@@ -20,13 +20,6 @@ extension StatusSnapshot {
 
 extension HealthSnapshot {
     public var reportingCount: Int { hosts.filter(\.isReporting).count }
-
-    public var hostDetail: String {
-        if hosts.isEmpty { return "Unavailable" }
-        if !strainedHosts.isEmpty { return "\(strainedHosts.count) need attention" }
-        let missing = hosts.count - reportingCount
-        return missing == 0 ? "Healthy" : "\(missing) not reporting"
-    }
 }
 
 /// The first actionable issue drives both the headline and its destination.
