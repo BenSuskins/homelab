@@ -7,6 +7,7 @@ import (
 	"github.com/BenSuskins/homelab/apps/homelab-server/addons/prometheus"
 	"github.com/BenSuskins/homelab/apps/homelab-server/addons/qbittorrent"
 	"github.com/BenSuskins/homelab/apps/homelab-server/addons/seerr"
+	"github.com/BenSuskins/homelab/apps/homelab-server/internal/media/httpapi"
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
 )
 
@@ -17,7 +18,7 @@ func Builtins() []addon.Definition {
 		github.Definition(),
 		prometheus.Definition(),
 		loki.Definition(),
-		qbittorrent.Definition(),
+		qbittorrent.Definition(httpapi.Downloads),
 		plex.Definition(history),
 		seerr.Definition(history.Watched),
 	}

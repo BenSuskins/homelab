@@ -177,7 +177,7 @@ layout:
       - view: homelab.events
     deployments: [github.workflows, github.run_history, github.pull_requests]
     health: [prometheus.services, prometheus.hosts, loki.logs]
-    media: [seerr.discovery, seerr.requests, plex.recently_added, qbittorrent.downloads]
+    media: [seerr.discovery, seerr.requests, plex.recently_added, media.downloads, qbittorrent.downloads]
   widgets: [github.status, github.pull_requests, prometheus.health]
 ```
 
@@ -187,6 +187,9 @@ its supported options in the corresponding package under `addons/`. Limits range
 Without it, Home features one workflow and Deployments retains its existing
 cards. The optional refresh interval applies while Home is open, from 10s to
 1h. Invalid options, unavailable views and duplicate placements fail startup.
+
+`media.downloads` replaces `qbittorrent.downloads`. A custom layout needs both
+until every phone has an app built after this change.
 
 ## Home feed
 
@@ -271,6 +274,23 @@ run and PR summaries. Plex selects the configured library and builds arrivals
 and watch history. Prometheus and Loki generate queries from metric IDs and
 filters. The server builds dashboards, streams log entries, calculates
 transfer progress and applies queue commands. GitHub recovery uses the device's own grant.
+
+### Media
+
+`internal/media` holds the rules for media and declares a port for each job a
+product does, such as `DownloadClient`. A product's addon implements the port.
+`internal/media/httpapi` turns the result into screens under `/v1/media`, with
+the wording, buttons and confirmations already decided. Set `Area: "media"` on
+a view that describes the subject and not the product. Lint stops the rules
+from importing HTTP, JSON or an addon.
+
+The controls come from `sdk/screen`. An action holds a label and either a path
+to post to or a confirmation with further actions, so a new button needs no app
+update. A failed request returns a `message` to show.
+
+`GET /v1/media/downloads` returns the Downloads screen. If speed limits can't be
+read within three seconds, it returns the queue with a notice. The older
+`/v1/addons/qbittorrent` routes serve existing app builds until they are removed.
 
 ### Media responses
 

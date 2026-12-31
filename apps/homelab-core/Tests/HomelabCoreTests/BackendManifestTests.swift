@@ -86,7 +86,7 @@ extension BackendManifestTests {
         #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer app-session")
         #expect(request.value(forHTTPHeaderField: "Cookie") == nil)
         #expect(request.value(forHTTPHeaderField: "X-Homelab-Media") == "media-session")
-        #expect(throws: URLError.self) { try backend.routed(search, service: .qbittorrent) }
+        #expect(throws: URLError.self) { try backend.routed(search, service: .plex) }
         let external = URLRequest(url: URL(string: "https://provider.example.org/search")!)
         #expect(throws: URLError.self) { try backend.routed(external, service: .seerr) }
     }

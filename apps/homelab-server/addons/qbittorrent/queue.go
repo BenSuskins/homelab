@@ -3,12 +3,16 @@ package qbittorrent
 import (
 	"context"
 	"encoding/json"
-	"log/slog"
-	"net/http"
 	"net/url"
-	"sort"
+	"slices"
 	"strings"
+	"time"
+
+	"github.com/BenSuskins/homelab/apps/homelab-server/internal/media"
 )
+
+// unknownETA is what qBittorrent reports when it can't estimate the time left.
+const unknownETA = 8640000
 
 type torrent struct {
 	Hash, Name, State string
@@ -17,109 +21,80 @@ type torrent struct {
 	ETA, Priority     int
 }
 
-type download struct {
-	ID         string  `json:"id"`
-	Name       string  `json:"name"`
-	Status     string  `json:"status"`
-	Stopped    bool    `json:"stopped"`
-	RetryTitle string  `json:"retryTitle,omitempty"`
-	Progress   float64 `json:"progress"`
-	Size       int64   `json:"size"`
-	Speed      *int64  `json:"speed,omitempty"`
-	ETA        int     `json:"eta,omitempty"`
-	Priority   int     `json:"priority,omitempty"`
+func (t torrent) stopped() bool {
+	return strings.HasPrefix(t.State, "paused") || strings.HasPrefix(t.State, "stopped")
 }
 
-func (item torrent) summary() download {
-	row := download{ID: item.Hash, Name: item.Name, Size: item.Size, Progress: item.Progress}
-	row.Stopped = strings.HasPrefix(item.State, "paused") || strings.HasPrefix(item.State, "stopped")
-	if item.Priority > 0 {
-		row.Priority = item.Priority
+func (t torrent) download() media.Download {
+	item := media.Download{
+		ID: t.Hash, Name: t.Name, State: t.state(), Stopped: t.stopped(),
+		Progress: t.Progress, Size: t.Size, Position: max(t.Priority, 0),
 	}
-	if !row.Stopped && item.Progress < 1 {
-		row.Speed = &item.DLSpeed
-		if item.ETA > 0 && item.ETA < 8640000 {
-			row.ETA = item.ETA
+	if !item.Stopped && t.Progress < 1 {
+		item.Speed = &t.DLSpeed
+		if t.ETA > 0 && t.ETA < unknownETA {
+			item.Remaining = time.Duration(t.ETA) * time.Second
 		}
 	}
-	switch item.State {
+	return item
+}
+
+func (t torrent) state() media.State {
+	switch t.State {
 	case "error":
-		row.Status = "Error"
-		row.RetryTitle = "Recheck files"
+		return media.Failed
 	case "missingFiles":
-		row.Status = "Missing files"
-		row.RetryTitle = "Recheck files"
+		return media.MissingFiles
 	case "stalledDL":
-		row.Status = "Stalled"
-		row.RetryTitle = "Retry tracker"
+		return media.Stalled
 	case "queuedDL", "queuedUP":
-		row.Status = "Queued"
+		return media.Queued
 	case "checkingDL", "checkingUP", "checkingResumeData":
-		row.Status = "Checking"
+		return media.Checking
 	case "metaDL", "forcedMetaDL":
-		row.Status = "Getting metadata"
+		return media.GettingMetadata
 	case "moving":
-		row.Status = "Moving"
-	default:
-		switch {
-		case row.Stopped:
-			row.Status = "Paused"
-		case item.Progress >= 1:
-			row.Status = "Downloaded"
-		default:
-			row.Status = "Downloading"
-		}
+		return media.Moving
 	}
-	return row
+	switch {
+	case t.stopped():
+		return media.Paused
+	case t.Progress >= 1:
+		return media.Downloaded
+	default:
+		return media.Downloading
+	}
 }
 
-func (provider client) torrents(ctx context.Context) ([]torrent, error) {
-	data, err := provider.call(ctx, "torrents/info", nil)
+func (c *client) List(ctx context.Context) ([]media.Download, error) {
+	data, err := c.call(ctx, "torrents/info", nil)
 	if err != nil {
 		return nil, err
 	}
-	var items []torrent
-	if json.Unmarshal(data, &items) != nil || items == nil {
+	var torrents []torrent
+	if json.Unmarshal(data, &torrents) != nil || torrents == nil {
 		return nil, errUpstream
+	}
+	items := make([]media.Download, 0, len(torrents))
+	for _, entry := range torrents {
+		items = append(items, entry.download())
 	}
 	return items, nil
 }
 
-func (provider client) queue(response http.ResponseWriter, request *http.Request) {
-	items, err := provider.torrents(request.Context())
+func (c *client) retry(ctx context.Context, hash string) error {
+	items, err := c.List(ctx)
 	if err != nil {
-		response.WriteHeader(http.StatusBadGateway)
-		return
+		return err
 	}
-	sort.SliceStable(items, func(first, second int) bool {
-		left, right := items[first], items[second]
-		if (left.Progress >= 1) != (right.Progress >= 1) {
-			return left.Progress < 1
-		}
-		if left.Priority != right.Priority {
-			return left.Priority < right.Priority
-		}
-		return left.Name < right.Name
-	})
-	rows := make([]download, 0, len(items))
-	for _, item := range items {
-		rows = append(rows, item.summary())
+	index := slices.IndexFunc(items, func(item media.Download) bool { return item.ID == hash })
+	if index < 0 || items[index].RetryLabel() == "" {
+		return media.ErrInvalid
 	}
-	response.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(response).Encode(rows); err != nil {
-		slog.Error("Failed to write JSON response")
-	}
-}
-
-func (provider client) retry(ctx context.Context, item torrent) error {
 	operation := "recheck"
-	switch item.State {
-	case "stalledDL":
+	if items[index].State == media.Stalled {
 		operation = "reannounce"
-	case "error", "missingFiles":
-	default:
-		return errInput
 	}
-	_, err := provider.call(ctx, "torrents/"+operation, url.Values{"hashes": {item.Hash}})
+	_, err = c.call(ctx, "torrents/"+operation, url.Values{"hashes": {hash}})
 	return err
 }

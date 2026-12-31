@@ -155,6 +155,9 @@ Pause all and Resume all ask for confirmation. They apply to the whole
 qBittorrent server, including seeds. Resume all also restarts torrents
 that were paused individually. Removal is always limited to one torrent.
 
+The server sends this screen's buttons, wording and confirmations. The app draws
+them and posts the chosen action back.
+
 Turtle mode switches to qBittorrent's alternative speed limits. Tap Download
 or Upload to change that direction for the active profile in KiB/s. Enter
 0 for unlimited. Switching profiles preserves each profile's settings.
