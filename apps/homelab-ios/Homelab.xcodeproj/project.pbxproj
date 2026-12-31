@@ -25,6 +25,12 @@
 		FB3894CBD0A1C376A8774AED /* ChartViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3101E0EE7B0F14C353831E11 /* ChartViews.swift */; };
 		AC278CFE1FC4F9BA6AB0CAA1 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DAED6035946E6EE8C0D76B9 /* HomeView.swift */; };
 		D3AB7DF4A13A4F24BF1D1A0C /* MediaView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7C30E3EB2314C61BBF72D15 /* MediaView.swift */; };
+		4D611BAB6655DE3B8AEEF449 /* MediaCopiesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7FCCBAA148039ED16730AB1D /* MediaCopiesView.swift */; };
+		34CBE4AF7B9EBA7348761014 /* MediaDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D77D82885FF32E6E5E05D20F /* MediaDetailView.swift */; };
+		A6ADFB6830B43E1D25E9BA3A /* MediaRequestsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53F46663A5C63563D2A93BBF /* MediaRequestsView.swift */; };
+		98A921644FDC0458CA541A19 /* MediaPosters.swift in Sources */ = {isa = PBXBuildFile; fileRef = D97724B6693CE9185D62C80D /* MediaPosters.swift */; };
+		3EA8C9735D4CAA17E877DC08 /* MediaBrowseView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4FD613B84A9930868B72256 /* MediaBrowseView.swift */; };
+		AC1B503D339C4B2979430236 /* MediaStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFFDF72EAB870C12DD882DC8 /* MediaStore.swift */; };
 		BD114B7B52884743A6D162FA /* DownloadsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84656F2B28454E35A3B213DE /* DownloadsView.swift */; };
 		ECE6BE8DDF8C0C6BEC371AC1 /* ProfileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F320F278430EDA72B2AE57CD /* ProfileView.swift */; };
 		13E8C61B2556126D814B9FCC /* StatusWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E3F55A4814378F280AD8DFB /* StatusWidget.swift */; };
@@ -80,6 +86,12 @@
 		8DAED6035946E6EE8C0D76B9 /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
 		F320F278430EDA72B2AE57CD /* ProfileView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileView.swift; sourceTree = "<group>"; };
 		C7C30E3EB2314C61BBF72D15 /* MediaView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaView.swift; sourceTree = "<group>"; };
+		7FCCBAA148039ED16730AB1D /* MediaCopiesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaCopiesView.swift; sourceTree = "<group>"; };
+		D77D82885FF32E6E5E05D20F /* MediaDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaDetailView.swift; sourceTree = "<group>"; };
+		53F46663A5C63563D2A93BBF /* MediaRequestsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaRequestsView.swift; sourceTree = "<group>"; };
+		D97724B6693CE9185D62C80D /* MediaPosters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaPosters.swift; sourceTree = "<group>"; };
+		E4FD613B84A9930868B72256 /* MediaBrowseView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaBrowseView.swift; sourceTree = "<group>"; };
+		FFFDF72EAB870C12DD882DC8 /* MediaStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaStore.swift; sourceTree = "<group>"; };
 		84656F2B28454E35A3B213DE /* DownloadsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadsView.swift; sourceTree = "<group>"; };
 		5E3F55A4814378F280AD8DFB /* StatusWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusWidget.swift; sourceTree = "<group>"; };
 		CFCCBA85D2DBA69EB2170159 /* HealthWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthWidget.swift; sourceTree = "<group>"; };
@@ -176,6 +188,12 @@
 				8DAED6035946E6EE8C0D76B9 /* HomeView.swift */,
 				F320F278430EDA72B2AE57CD /* ProfileView.swift */,
 				C7C30E3EB2314C61BBF72D15 /* MediaView.swift */,
+				7FCCBAA148039ED16730AB1D /* MediaCopiesView.swift */,
+				D77D82885FF32E6E5E05D20F /* MediaDetailView.swift */,
+				53F46663A5C63563D2A93BBF /* MediaRequestsView.swift */,
+				D97724B6693CE9185D62C80D /* MediaPosters.swift */,
+				E4FD613B84A9930868B72256 /* MediaBrowseView.swift */,
+				FFFDF72EAB870C12DD882DC8 /* MediaStore.swift */,
 				84656F2B28454E35A3B213DE /* DownloadsView.swift */,
 			);
 			path = HomelabApp;
@@ -290,6 +308,12 @@
 				AC278CFE1FC4F9BA6AB0CAA1 /* HomeView.swift in Sources */,
 				ECE6BE8DDF8C0C6BEC371AC1 /* ProfileView.swift in Sources */,
 				D3AB7DF4A13A4F24BF1D1A0C /* MediaView.swift in Sources */,
+				4D611BAB6655DE3B8AEEF449 /* MediaCopiesView.swift in Sources */,
+				34CBE4AF7B9EBA7348761014 /* MediaDetailView.swift in Sources */,
+				A6ADFB6830B43E1D25E9BA3A /* MediaRequestsView.swift in Sources */,
+				98A921644FDC0458CA541A19 /* MediaPosters.swift in Sources */,
+				3EA8C9735D4CAA17E877DC08 /* MediaBrowseView.swift in Sources */,
+				AC1B503D339C4B2979430236 /* MediaStore.swift in Sources */,
 				BD114B7B52884743A6D162FA /* DownloadsView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

@@ -693,3 +693,8 @@ struct ComponentPill: View {
         Pill(text: component.label, tint: component.tint(palette))
     }
 }
+
+/// What to tell the person when a screen did not load.
+func screenMessage(_ error: Error) -> String {
+    (error as? ScreenFailure)?.message ?? "The Homelab server did not answer. Check your connection."
+}
