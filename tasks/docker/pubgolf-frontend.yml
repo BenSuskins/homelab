@@ -16,6 +16,7 @@
     pull: false
     networks:
       - name: homelab
+      - name: pubgolf-tunnel
     ports:
       - "3003:3000"
     env:

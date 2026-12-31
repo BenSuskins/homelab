@@ -36,6 +36,26 @@ Add or remove its DNS name in `terraform/cloudflare/public-web.json` as well.
 List edge redirects or other names that do not route through Traefik as
 `non_route_hosts`. Review Terraform's plan before applying DNS changes.
 
+## Pub Golf public access
+
+`pubgolf.me` reaches the Docker host through a Cloudflare Tunnel, not through
+Traefik or a router port. Terraform owns the tunnel, its routes and its DNS
+records in `terraform/cloudflare/tunnel_pubgolf.tf`. The `pubgolf-tunnel`
+container connects it. `pubgolf.suskins.co.uk` stays private.
+
+**pubgolf.me shows Cloudflare error 1033**
+
+The tunnel exists but no container is connected. Check that
+`PUBGOLF_TUNNEL_TOKEN` is in the Ansible vault, run Update Homelab, then check the
+`pubgolf-tunnel` logs. The token is on the tunnel's page in the Cloudflare
+dashboard. Treat it as a secret, because anyone who has it can receive Pub Golf's
+traffic.
+
+**Take Pub Golf private again**
+
+Remove the `cloudflare_dns_record.pubgolf_tunnel` resource and
+`pubgolf-tunnel` from `group_vars/docker.yml`.
+
 ## qBittorrent Downloads
 
 Update the iOS client to the API key build before switching the private route.

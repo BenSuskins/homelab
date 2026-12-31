@@ -40,7 +40,7 @@ resource "cloudflare_ruleset" "redirects" {
           preserve_query_string = true
         }
       }
-      enabled = contains(local.public_web[each.value.hostname].cnames, "www")
+      enabled = each.value.redirect_www
     },
   ]
 }

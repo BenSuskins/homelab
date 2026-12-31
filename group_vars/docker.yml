@@ -27,6 +27,7 @@ containers:
   - family-archive
   - pubgolf-backend
   - pubgolf-frontend
+  - pubgolf-tunnel
   # - house
   - wedding-db
   - wedding

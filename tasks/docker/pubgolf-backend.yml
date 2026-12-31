@@ -28,6 +28,14 @@
   vars:
     image: ghcr.io/bensuskins/pubgolf-frontend:latest
 
+# The Cloudflare tunnel joins only this network, so it cannot reach the other
+# containers on the shared homelab network by name.
+- name: PUBGOLF-BACKEND - Create tunnel network
+  community.docker.docker_network:
+    name: pubgolf-tunnel
+    state: present
+    driver: bridge
+
 - name: PUBGOLF-BACKEND - Create container
   community.docker.docker_container:
     name: pubgolf-backend
@@ -39,6 +47,7 @@
     user: "{{ puid }}:{{ pgid }}"
     networks:
       - name: homelab
+      - name: pubgolf-tunnel
     volumes:
       - "{{ base_dir }}/pubgolf-go:/data"
     ports:

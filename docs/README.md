@@ -109,7 +109,7 @@ own remote state in Cloudflare R2:
 
 | Root | Manages |
 |------|---------|
-| `terraform/cloudflare/` | Cloudflare DNS, WAF, zone settings |
+| `terraform/cloudflare/` | Cloudflare DNS, WAF, zone settings, Pub Golf tunnel |
 | `terraform/proxmox/` | Proxmox VMs (`bpg/proxmox`) |
 | `terraform/tailscale/` | Tailnet policy file and split DNS (`tailscale/tailscale`) |
 
