@@ -49,6 +49,8 @@
       AUTHELIA_CLIENT_SECRET: "{{ AUTHELIA_HOMELAB_OIDC_SECRET }}"
       GITHUB_TOKEN: "{{ HOMELAB_GITHUB_TOKEN }}"
       QBITTORRENT_API_KEY: "{{ QBITTORRENT_API_KEY }}"
+      SONARR_API_KEY: "{{ SONARR_API_KEY }}"
+      RADARR_API_KEY: "{{ RADARR_API_KEY }}"
       # Until this is in the vault, the server runs but accepts no events.
       HOMELAB_EVENTS_TOKEN: "{{ HOMELAB_EVENTS_TOKEN | default('') }}"
   no_log: true
