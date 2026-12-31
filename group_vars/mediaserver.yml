@@ -21,3 +21,9 @@ containers:
   # Books
   - open-books
   - shelfmark
+
+backup_excludes:
+  # Plex rebuilds these itself.
+  - plex/Library/Application Support/Plex Media Server/Cache
+  - plex/Library/Application Support/Plex Media Server/Media
+  - plex/Library/Application Support/Plex Media Server/Crash Reports

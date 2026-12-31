@@ -8,3 +8,6 @@ special_containers:
 containers:
   - redis
   - authelia
+
+backup_excludes:
+  - traefik/logs

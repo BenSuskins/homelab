@@ -10,3 +10,7 @@ containers:
   - loki
   - graphite-exporter
   - pve-exporter
+
+backup_excludes:
+  - prometheus/data
+  - loki/data

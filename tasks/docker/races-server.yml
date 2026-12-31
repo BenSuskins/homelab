@@ -22,8 +22,8 @@
       must be set in the vault. BETFAIR_APP_KEY, BETFAIR_USERNAME and
       BETFAIR_PASSWORD are optional; without them every tip is form-only.
 
-# The database is the only copy of results the free tier cannot re-fetch, and
-# nothing backs it up yet. Keep that in mind before deleting this directory.
+# The database holds results the free tier cannot re-fetch. The nightly backup
+# is the only other copy. Keep that in mind before deleting this directory.
 - name: RACES-SERVER - Create directory and permissions
   ansible.builtin.file:
     path: "{{ base_dir }}/races"

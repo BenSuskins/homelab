@@ -174,14 +174,14 @@ groups:
                 - evaluator: { type: gt, params: [0] }
 
       - uid: backup-stale
-        title: Wedding DB backup stale
+        title: App data backup stale
         condition: C
-        for: 0m
+        for: 15m
         noDataState: Alerting
         execErrState: Error
         isPaused: false
         labels: { severity: critical }
-        annotations: { summary: "wedding-db backup has not succeeded in over 26 hours (or the metric is missing entirely)" }
+        annotations: { summary: "App data on {{ $labels.host }} has not been backed up in over 26 hours (or the metric is missing entirely)" }
         data:
           - refId: A
             relativeTimeRange: { from: 600, to: 0 }
@@ -191,7 +191,7 @@ groups:
               instant: true
               intervalMs: 1000
               maxDataPoints: 43200
-              expr: time() - wedding_backup_last_success_timestamp_seconds
+              expr: time() - backup_last_success_timestamp_seconds
           - refId: C
             datasourceUid: __expr__
             model:
