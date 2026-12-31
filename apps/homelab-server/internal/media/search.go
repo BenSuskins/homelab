@@ -71,4 +71,14 @@ type Searcher interface {
 	// Search starts looking, and downloads what suits best. It returns a number for Progress.
 	Search(ctx context.Context, target Target) (int, error)
 	Progress(ctx context.Context, search int) (SearchProgress, error)
+
+	// Releases lists what is on offer for a film, a season or an episode, best first.
+	// It can take over a minute.
+	Releases(ctx context.Context, target Target) ([]Release, error)
+	// Grab downloads one of the Releases. It returns ErrChanged when the searcher has forgotten it.
+	Grab(ctx context.Context, release Release) error
+	// Deliveries are the downloads for one film or series.
+	Deliveries(ctx context.Context, record int) ([]Delivery, error)
+	// Replace deletes a delivery, blocks its release and searches again, like Search.
+	Replace(ctx context.Context, delivery int) (int, error)
 }

@@ -88,6 +88,33 @@ func (s Searcher) Season(ctx context.Context, record, season int) (media.SeasonH
 	return holding, nil
 }
 
+func (s Searcher) Releases(ctx context.Context, target media.Target) ([]media.Release, error) {
+	switch {
+	case target.Episode != 0:
+		return s.Client.Releases(ctx, url.Values{"episodeId": {strconv.Itoa(target.Episode)}})
+	case target.Season != nil:
+		return s.Client.Releases(ctx, url.Values{
+			"seriesId": {strconv.Itoa(target.Record)}, "seasonNumber": {strconv.Itoa(*target.Season)},
+		})
+	default:
+		return nil, media.ErrInvalid
+	}
+}
+
+func (s Searcher) Deliveries(ctx context.Context, record int) ([]media.Delivery, error) {
+	return s.Client.Deliveries(ctx, url.Values{"seriesId": {strconv.Itoa(record)}})
+}
+
+// Replace looks for the whole season again when the release held several of its episodes.
+func (s Searcher) Replace(ctx context.Context, delivery int) (int, error) {
+	return s.Client.Replace(ctx, delivery, func(download servarr.Download) any {
+		if len(download.Episodes) > 1 && download.Season != nil {
+			return command{Name: "SeasonSearch", Series: download.Series, Season: download.Season}
+		}
+		return command{Name: "EpisodeSearch", Episodes: download.Episodes}
+	})
+}
+
 type command struct {
 	Name     string `json:"name"`
 	Series   int    `json:"seriesId,omitempty"`

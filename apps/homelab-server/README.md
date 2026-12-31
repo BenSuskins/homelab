@@ -336,6 +336,13 @@ its `next` path until there isn't one, and the last message says how many releas
 were sent for download. A season search skips episodes that Sonarr doesn't monitor;
 a search for a single episode doesn't.
 
+"Choose a release" lists every release on offer, with the reasons that Sonarr or Radarr
+would reject it. That search asks every indexer and can take over a minute, so
+`media.ReleaseSearches` runs it in the background and keeps the results in memory for
+30 minutes, which is as long as they can be downloaded. A restart loses them. Sending
+a release for download works the same way. "Block" deletes a download, adds its
+release to the blocklist and starts a new search.
+
 ### Testing addons
 
 [The addon contract suite](internal/gateway/addons_test.go) runs the same

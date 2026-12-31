@@ -3,6 +3,7 @@
 package upstream
 
 import (
+	"context"
 	"io"
 	"log/slog"
 	"net/http"
@@ -12,7 +13,27 @@ import (
 	"time"
 )
 
-var Transport = &http.Transport{ResponseHeaderTimeout: 15 * time.Second, IdleConnTimeout: time.Minute}
+// Transport gives a provider 15 seconds to answer.
+var Transport http.RoundTripper = transport{
+	usual:   &http.Transport{ResponseHeaderTimeout: 15 * time.Second, IdleConnTimeout: time.Minute},
+	patient: &http.Transport{IdleConnTimeout: time.Minute},
+}
+
+type transport struct{ usual, patient http.RoundTripper }
+
+type patienceKey struct{}
+
+// Patiently lets a provider take as long as the context allows. Give the context a deadline.
+func Patiently(ctx context.Context) context.Context {
+	return context.WithValue(ctx, patienceKey{}, true)
+}
+
+func (t transport) RoundTrip(request *http.Request) (*http.Response, error) {
+	if request.Context().Value(patienceKey{}) != nil {
+		return t.patient.RoundTrip(request)
+	}
+	return t.usual.RoundTrip(request)
+}
 
 type Request struct {
 	Origin, Path string

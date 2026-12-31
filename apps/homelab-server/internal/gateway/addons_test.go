@@ -240,4 +240,21 @@ func exerciseSearch(check func(string, string, string, string, int, string), use
 	check(admin, "GET", "media/search/movie/5/seasons/1", "", 400, "")
 	check(admin, "POST", "media/search/person/5", "", 404, "")
 	check(admin, "POST", "media/search/tv/0", "", 400, "")
+	exerciseReleases(check, user, admin)
+}
+
+func exerciseReleases(check func(string, string, string, string, int, string), user, admin string) {
+	const film = "media/search/movie/5/releases"
+	check(user, "POST", film, "", 403, "")
+	check(user, "GET", "media/releases/movie/1", "", 403, "")
+	check(user, "POST", "media/deliveries/movie/70/replace", "", 403, "")
+	check(admin, "POST", film, "", 200, `"next":"media/releases/movie/`)
+	check(admin, "POST", "media/search/tv/5/releases", "", 400, "")
+	check(admin, "GET", "media/releases/movie/999", "", 409, "out of date")
+	check(admin, "POST", "media/releases/movie/999/0", "", 409, "out of date")
+	check(admin, "GET", "media/titles/movie/42/search", "", 200, `"title":"Bad.Release","detail":"50% downloaded","notes":["Stalled"]`)
+	check(admin, "POST", "media/deliveries/movie/70/replace", "", 200, `"next":"media/search/movie/progress/1"`)
+	// Both episodes came from one release, so the whole season is searched again.
+	check(admin, "POST", "media/deliveries/tv/70/replace", "", 200, `"next":"media/search/tv/progress/2"`)
+	check(admin, "POST", "media/deliveries/tv/72/replace", "", 409, "")
 }

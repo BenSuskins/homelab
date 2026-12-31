@@ -18,13 +18,19 @@ type copiesPage struct {
 	Notice  string         `json:"notice,omitempty"`
 	Target  *copyRow       `json:"target,omitempty"`
 	Seasons []searchSeason `json:"seasons"`
+	// Downloads are the releases on their way.
+	Downloads []copyRow `json:"downloads"`
 }
 
-// copyRow is something to look for, with the button that starts the search.
+// copyRow is something to look for or download, with the button that does it.
 type copyRow struct {
-	Title  string         `json:"title"`
-	Detail string         `json:"detail,omitempty"`
+	Title  string `json:"title"`
+	Detail string `json:"detail,omitempty"`
+	// Notes warn about a release.
+	Notes  []string       `json:"notes,omitempty"`
 	Action *screen.Action `json:"action,omitempty"`
+	// Browse opens a releasesPage. The app posts to its path.
+	Browse *screen.Action `json:"browse,omitempty"`
 }
 
 // searchSeason opens a searchSeasonPage.
@@ -46,7 +52,8 @@ type searchSeasonPage struct {
 type hunt struct {
 	*http.Request
 	media.Searcher
-	kind media.Kind
+	kind     media.Kind
+	products *media.Products
 }
 
 func searchRoutes(products *media.Products) []addon.Operation {
@@ -56,6 +63,14 @@ func searchRoutes(products *media.Products) []addon.Operation {
 		"POST search/{kind}/{record}/seasons/{season}":   hunt.start,
 		"POST search/{kind}/{record}/episodes/{episode}": hunt.start,
 		"GET search/{kind}/progress/{search}":            hunt.progress,
+
+		"POST search/{kind}/{record}/releases":                    hunt.browse,
+		"POST search/{kind}/{record}/seasons/{season}/releases":   hunt.browse,
+		"POST search/{kind}/{record}/episodes/{episode}/releases": hunt.browse,
+		"GET releases/{kind}/{search}":                            hunt.releases,
+		"POST releases/{kind}/{search}/{release}":                 hunt.grab,
+		"GET releases/{kind}/{search}/{release}":                  hunt.grabbed,
+		"POST deliveries/{kind}/{delivery}/replace":               hunt.replace,
 	}
 	operations := make([]addon.Operation, 0, len(routes)+1)
 	for pattern, show := range routes {
@@ -78,7 +93,7 @@ func hunting(products *media.Products, show func(hunt) (any, error)) http.Handle
 			missing(response, "searches for this")
 			return
 		}
-		value, err := show(hunt{request, searcher, kind})
+		value, err := show(hunt{request, searcher, kind, products})
 		if err != nil {
 			refuse(response, searcher.Name(), err)
 			return
@@ -106,23 +121,31 @@ func (v visit) copies() (any, error) {
 		return nil, err
 	}
 	holding, err := searcher.Find(v.Context(), title)
+	var deliveries []media.Delivery
+	if err == nil && holding != nil {
+		deliveries, err = searcher.Deliveries(v.Context(), holding.Record)
+	}
 	if err != nil {
 		return nil, media.Refusal{
 			Reason: media.ErrUnavailable, Message: searcher.Name() + " is unavailable. Try again shortly.",
 		}
 	}
-	return presentSearch(wanted.Kind, holding, searcher.Name()), nil
+	page := presentSearch(wanted.Kind, holding, searcher.Name())
+	for _, delivery := range deliveries {
+		page.Downloads = append(page.Downloads, presentDelivery(wanted.Kind, delivery))
+	}
+	return page, nil
 }
 
 func presentSearch(kind media.Kind, holding *media.Holding, product string) copiesPage {
-	page := copiesPage{Heading: "Find a copy", Seasons: []searchSeason{}}
+	page := copiesPage{Heading: "Find a copy", Seasons: []searchSeason{}, Downloads: []copyRow{}}
 	if holding == nil {
 		page.Notice = product + " doesn't have this title yet. Request it first."
 		return page
 	}
 	target := media.Target{Kind: kind, Record: holding.Record}
 	if kind == media.Movie {
-		page.Target = &copyRow{Title: "Not downloaded yet", Action: searchAction(target, true)}
+		page.Target = &copyRow{Title: "Not downloaded yet", Action: searchAction(target, true), Browse: browseAction(target)}
 		if holding.Downloaded {
 			page.Target.Title, page.Target.Action.Label = "Downloaded", "Look for a better copy"
 		}
@@ -173,6 +196,10 @@ func targetPath(target media.Target) string {
 
 func searchAction(target media.Target, enabled bool) *screen.Action {
 	return &screen.Action{Label: "Search", Symbol: "magnifyingglass", Path: targetPath(target), Disabled: !enabled}
+}
+
+func browseAction(target media.Target) *screen.Action {
+	return &screen.Action{Label: "Choose a release", Symbol: "list.bullet", Path: targetPath(target) + "/releases"}
 }
 
 // target reads the path that targetPath wrote.
@@ -229,6 +256,9 @@ func presentSeason(target media.Target, holding media.SeasonHolding, product str
 		Title: "Whole season", Detail: episodesDownloaded(downloaded, max(aired, downloaded)),
 		Action: searchAction(target, holding.Monitored),
 	}
+	if aired > 0 {
+		page.Target.Browse = browseAction(target)
+	}
 	return page
 }
 
@@ -249,7 +279,7 @@ func presentEpisode(season media.Target, episode media.Episode, now time.Time) c
 	}
 	if episode.Downloaded || episode.Aired(now) {
 		target := media.Target{Kind: season.Kind, Record: season.Record, Episode: episode.ID}
-		row.Action = searchAction(target, true)
+		row.Action, row.Browse = searchAction(target, true), browseAction(target)
 	}
 	return row
 }
