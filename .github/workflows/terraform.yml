@@ -26,6 +26,7 @@ env:
   TF_VAR_tailscale_oauth_client_id: ${{ secrets.TAILSCALE_OAUTH_CLIENT_ID }}
   TF_VAR_tailscale_oauth_client_secret: ${{ secrets.TAILSCALE_OAUTH_CLIENT_SECRET }}
   TF_VAR_tailscale_tag_owner: ${{ secrets.TAILSCALE_TAG_OWNER }}
+  TF_VAR_unifi_api_key: ${{ secrets.UNIFI_API_KEY }}
 
 jobs:
   plan-pr:
@@ -40,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        dir: [cloudflare, proxmox, tailscale]
+        dir: [cloudflare, proxmox, tailscale, unifi]
     defaults:
       run:
         working-directory: terraform/${{ matrix.dir }}
@@ -50,6 +51,10 @@ jobs:
 
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v4
+        with:
+          # The wrapper copies all command output into step outputs, which feed the
+          # pull request comment. The UniFi plan must stay out of it.
+          terraform_wrapper: ${{ matrix.dir != 'unifi' }}
 
       - name: Terraform Init
         run: terraform init
@@ -66,7 +71,19 @@ jobs:
 
       - name: Terraform Plan
         id: plan
-        run: terraform plan -no-color -input=false
+        env:
+          HIDE_PLAN: ${{ matrix.dir == 'unifi' }}
+        run: |
+          if [ "$HIDE_PLAN" != "true" ]; then
+            terraform plan -no-color -input=false
+            exit
+          fi
+
+          # This repository is public, so only the change count is shown.
+          plan=$(terraform plan -no-color -input=false)
+          summary=$(grep -E '^(Plan:|No changes)' <<< "$plan" || echo 'Planned with no change count.')
+          echo "$summary"
+          echo "stdout=$summary" >> "$GITHUB_OUTPUT"
         continue-on-error: true
 
       - name: Comment plan on PR
@@ -142,7 +159,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        dir: [cloudflare, proxmox, tailscale]
+        dir: [cloudflare, proxmox, tailscale, unifi]
     defaults:
       run:
         working-directory: terraform/${{ matrix.dir }}
@@ -165,13 +182,30 @@ jobs:
         run: terraform init
 
       - name: Terraform Plan
-        run: terraform plan -no-color -out=tfplan
+        env:
+          HIDE_PLAN: ${{ matrix.dir == 'unifi' }}
+        run: |
+          if [ "$HIDE_PLAN" != "true" ]; then
+            terraform plan -no-color -out=tfplan
+            exit
+          fi
+
+          # This repository is public, so only the change count is shown.
+          plan=$(terraform plan -no-color -out=tfplan)
+          grep -E '^(Plan:|No changes)' <<< "$plan" || echo 'Planned with no change count.'
 
       - name: Post plan to job summary
+        env:
+          HIDE_PLAN: ${{ matrix.dir == 'unifi' }}
         run: |
           echo "### Terraform Plan (${{ matrix.dir }})" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
-          terraform show -no-color tfplan >> $GITHUB_STEP_SUMMARY
+          if [ "$HIDE_PLAN" = "true" ]; then
+            plan=$(terraform show -no-color tfplan)
+            grep -E '^(Plan:|No changes)' <<< "$plan" >> $GITHUB_STEP_SUMMARY || echo 'Planned with no change count.' >> $GITHUB_STEP_SUMMARY
+          else
+            terraform show -no-color tfplan >> $GITHUB_STEP_SUMMARY
+          fi
           echo '```' >> $GITHUB_STEP_SUMMARY
 
       # A saved plan holds every input variable in plain text, API tokens
@@ -198,7 +232,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        dir: [cloudflare, proxmox, tailscale]
+        dir: [cloudflare, proxmox, tailscale, unifi]
     defaults:
       run:
         working-directory: terraform/${{ matrix.dir }}
@@ -228,8 +262,9 @@ jobs:
         if: always()
         run: rm -f tfplan tfplan.enc
 
+      # This prints the whole state, which must stay private for UniFi.
       - name: Post apply to job summary
-        if: always()
+        if: always() && matrix.dir != 'unifi'
         run: |
           echo "### Terraform Apply Output (${{ matrix.dir }})" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY

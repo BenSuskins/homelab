@@ -24,7 +24,7 @@ Service entries drive Homepage, Traefik, Gatus, and Prometheus. Check existing e
 
 ## Terraform
 
-Terraform has separate roots in `terraform/cloudflare/`, `terraform/proxmox/`, and `terraform/tailscale/`. Each root has independent state. Proxmox VMs use one `<host>.tf` file each. The Terraform workflow plans each root and gates applies.
+Terraform has separate roots in `terraform/cloudflare/`, `terraform/proxmox/`, `terraform/tailscale/`, and `terraform/unifi/`. Each root has independent state. The workflow hides the UniFi plan because this repository is public; keep device names, MAC addresses, and Wi-Fi details out of `terraform/unifi/`. Proxmox VMs use one `<host>.tf` file each. The Terraform workflow plans each root and gates applies.
 
 ## Grafana
 

@@ -30,7 +30,7 @@ Renovate.
 - `community.docker.docker_container` for container lifecycle
 - Ansible Vault for secrets
 - Renovate for image updates
-- Terraform (in `terraform/cloudflare/`) for Cloudflare DNS, (in `terraform/proxmox/`) for Proxmox VMs, and (in `terraform/tailscale/`) for tailnet policy and DNS
+- Terraform (in `terraform/cloudflare/`) for Cloudflare DNS, (in `terraform/proxmox/`) for Proxmox VMs, (in `terraform/tailscale/`) for tailnet policy and DNS, and (in `terraform/unifi/`) for VLANs and firewall rules
 - Tailscale for remote access (subnet router on the `docker` host)
 
 ## Project Structure
@@ -48,7 +48,8 @@ Renovate.
 ├── terraform/
 │   ├── cloudflare/          # Cloudflare DNS, WAF, zone settings
 │   ├── proxmox/             # Proxmox VM definitions (bpg/proxmox)
-│   └── tailscale/           # Tailnet policy + split DNS (tailscale/tailscale)
+│   ├── tailscale/           # Tailnet policy + split DNS (tailscale/tailscale)
+│   └── unifi/               # VLANs + firewall rules (ubiquiti-community/unifi)
 └── vault.yml                # Encrypted secrets
 ```
 
@@ -104,7 +105,7 @@ CI reads the vault password from `~/.ansible_vault_pass`.
 
 ## Infrastructure (Terraform)
 
-Three independent Terraform roots manage cloud/hypervisor infrastructure, each with its
+Four independent Terraform roots manage cloud, hypervisor and network infrastructure, each with its
 own remote state in Cloudflare R2:
 
 | Root | Manages |
@@ -112,11 +113,12 @@ own remote state in Cloudflare R2:
 | `terraform/cloudflare/` | Cloudflare DNS, WAF, zone settings |
 | `terraform/proxmox/` | Proxmox VMs (`bpg/proxmox`) |
 | `terraform/tailscale/` | Tailnet policy file and split DNS (`tailscale/tailscale`) |
+| `terraform/unifi/` | Home and Smart VLANs and their firewall rules (`ubiquiti-community/unifi`) |
 
-A single `terraform.yml` workflow runs a **matrix** over all three roots (plan →
+A single `terraform.yml` workflow runs a **matrix** over all four roots (plan →
 manually-approved apply against the `production` environment). It runs on the
-**self-hosted** runner because the Proxmox API (`192.168.0.253:8006`) is only reachable
-on the LAN.
+**self-hosted** runner because the Proxmox API (`192.168.0.253:8006`) and the UniFi
+console are only reachable on the LAN.
 
 **Adding a new VM:** copy the commented module block in `terraform/proxmox/vms.tf`,
 uncomment it, and set a unique `vm_id`, `ip_address`, and `clone_template_id` (the VM ID
@@ -160,6 +162,30 @@ qm set 9000 --ide2 local-zfs:cloudinit
 qm set 9000 --boot c --bootdisk scsi0 --serial0 socket --vga serial0 --agent enabled=1
 qm template 9000
 ```
+
+## Networks (UniFi)
+
+`terraform/unifi/` adds two VLANs beside the original `192.168.0.0/24` network, which
+keeps the servers and is not managed by Terraform:
+
+| Network | VLAN | Subnet | For |
+|---------|------|--------|-----|
+| Home | 20 | `192.168.20.0/24` | Phones, laptops, AirPlay speakers |
+| Smart | 30 | `192.168.30.0/24` | Smart devices |
+
+Smart devices can reach DNS, Plex and the e-ink display server, and nothing else on the
+other networks. Home can reach both other networks. Home Assistant can reach every device.
+Until phones and laptops move to Home, the original network can also reach Smart.
+
+The workflow shows only a change count for this root, because the repository is public.
+Wi-Fi, switch ports, mDNS and per-device network overrides are set by hand in UniFi.
+
+**Prerequisites** (one-time, outside this repo):
+
+- UniFi Network 9.0 or newer with the zone-based firewall turned on. Turning it on cannot
+  be undone, so take a backup first.
+- An API key from the UniFi console, saved as the GitHub secret `UNIFI_API_KEY`. A missing
+  key fails the plan, which also blocks applies for the other roots.
 
 ## Remote Access (Tailscale)
 
