@@ -146,6 +146,8 @@ func (fake *Seerr) ServeHTTP(response http.ResponseWriter, request *http.Request
 		writeText(response, `{"results":[{"id":42,"mediaType":"movie","title":"Arrival"}]}`)
 	case "GET /api/v1/movie/42":
 		writeText(response, `{"id":42,"title":"Arrival","runtime":116,"genres":[{"id":1,"name":"Drama"}]}`)
+	case "GET /api/v1/tv/8":
+		writeText(response, `{"id":8,"name":"Show","externalIds":{"tvdbId":77}}`)
 	case "POST /api/v1/auth/plex":
 		http.SetCookie(response, &http.Cookie{Name: "connect.sid", Value: "signed-in", Secure: true, HttpOnly: true})
 		writeText(response, `{"id":7}`)
@@ -210,6 +212,64 @@ func (fake *Queue) ServeHTTP(response http.ResponseWriter, request *http.Request
 	default:
 		http.NotFound(response, request)
 	}
+}
+
+// Searcher stands in for Sonarr and Radarr, which serve the same kind of API.
+type Searcher struct{}
+
+func (Searcher) ServeHTTP(response http.ResponseWriter, request *http.Request) {
+	query := request.URL.Query()
+	switch route := request.Method + " " + request.URL.Path; {
+	case request.Header.Get("X-Api-Key") == "":
+		response.WriteHeader(http.StatusUnauthorized)
+	case route == "GET /api/v3/movie" && query.Get("tmdbId") == "42":
+		writeText(response, `[{"id":5,"monitored":true,"hasFile":false}]`)
+	case route == "GET /api/v3/series" && query.Get("tvdbId") == "77":
+		writeText(response, "["+series+"]")
+	case route == "GET /api/v3/series/5":
+		writeText(response, series)
+	case route == "GET /api/v3/episode" && query.Get("seriesId") == "5" && query.Get("seasonNumber") == "1":
+		writeText(response, `[{"id":12,"episodeNumber":2,"title":"Second","airDateUtc":"2020-01-08T00:00:00Z","monitored":true},
+			{"id":11,"episodeNumber":1,"title":"First","airDateUtc":"2020-01-01T00:00:00Z","hasFile":true,"monitored":true}]`)
+	case route == "POST /api/v3/command":
+		startSearch(response, request)
+	case route == "GET /api/v3/command/1":
+		writeText(response, `{"id":1,"status":"completed","message":"Completed search for 1 movies. 1 reports downloaded."}`)
+	case route == "GET /api/v3/command/2":
+		writeText(response, `{"id":2,"status":"completed","message":"Season search completed. 0 reports downloaded."}`)
+	default:
+		http.NotFound(response, request)
+	}
+}
+
+const series = `{"id":5,"monitored":true,"seasons":[
+	{"seasonNumber":1,"monitored":true,"statistics":{"episodeFileCount":1,"episodeCount":2}}]}`
+
+func startSearch(response http.ResponseWriter, request *http.Request) {
+	var input struct {
+		Name                 string
+		MovieIDs, EpisodeIDs []int
+		SeriesID             int
+		SeasonNumber         *int
+	}
+	if json.NewDecoder(request.Body).Decode(&input) != nil {
+		response.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	search := 0
+	switch {
+	case input.Name == "MoviesSearch" && len(input.MovieIDs) == 1, input.Name == "SeriesSearch" && input.SeriesID == 5:
+		search = 1
+	case input.Name == "SeasonSearch" && input.SeriesID == 5 && input.SeasonNumber != nil:
+		search = 2
+	case input.Name == "EpisodeSearch" && len(input.EpisodeIDs) == 1:
+		search = 3
+	default:
+		response.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	response.WriteHeader(http.StatusCreated)
+	writeFormatted(response, `{"id":%d,"status":"queued"}`, search)
 }
 
 func writeText(response http.ResponseWriter, value string) {

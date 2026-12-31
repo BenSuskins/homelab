@@ -121,6 +121,8 @@ public struct TitlePage: Decodable, Sendable {
     public let quality, notice: String?
     public let request: OrderForm?
     public let manage: Management?
+    /// The path of a `CopiesPage`, for people who may look for copies.
+    public let search: String?
 }
 
 public struct RequestsPage: Decodable, Sendable {

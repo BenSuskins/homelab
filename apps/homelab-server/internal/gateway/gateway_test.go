@@ -25,7 +25,7 @@ func loadFixtureConfig(data []byte) (Config, error) {
 
 func fixture(test *testing.T) (*server, []byte) {
 	test.Helper()
-	for _, name := range []string{"AUTHELIA_CLIENT_SECRET", "GITHUB_TOKEN", "QBITTORRENT_API_KEY"} {
+	for _, name := range []string{"AUTHELIA_CLIENT_SECRET", "GITHUB_TOKEN", "QBITTORRENT_API_KEY", "SONARR_API_KEY", "RADARR_API_KEY"} {
 		test.Setenv(name, "sensitive-"+name)
 	}
 	test.Setenv("HOMELAB_DATA_DIR", test.TempDir())

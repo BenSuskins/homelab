@@ -42,6 +42,8 @@ of proxy logs. Enter the HTTPS server URL on the phone.
 | AUTHELIA_CLIENT_SECRET | OIDC client secret in plaintext |
 | GITHUB_TOKEN | GitHub addon, restricted to the configured repository |
 | QBITTORRENT_API_KEY | qBittorrent WebUI API key |
+| SONARR_API_KEY | Searching for series with Sonarr |
+| RADARR_API_KEY | Searching for films with Radarr |
 | HOMELAB_EVENTS_TOKEN | Accepting events for the Home feed |
 
 GitHub requires Actions read/write, pull request read/write and contents
@@ -150,6 +152,7 @@ deployment. The service and Authelia client are always registered.
   Authelia client configuration, as it does for Grafana and Gatus.
 - `HOMELAB_GITHUB_TOKEN` grants repository-scoped access as described above.
 - `QBITTORRENT_API_KEY` grants access to the shared queue.
+- `SONARR_API_KEY` and `RADARR_API_KEY` grant full control of those products. Only administrators reach them.
 
 `HOMELAB_EVENTS_TOKEN` is optional. Until it is in the vault, the server runs
 and accepts no events. See [Home feed](#home-feed).
@@ -320,6 +323,18 @@ at least three qualify. Without a library, requests still supply suggestions.
 
 The server rechecks access on writes. Deleting a title requires its current record ID
 and removes linked files before clearing the record.
+
+### Search
+
+Administrators see "Find a copy" on a title page. `Searcher` is its port, with one
+adapter for films and one for series. `GET /v1/media/titles/{kind}/{id}/search`
+returns the section, and its buttons post to `/v1/media/search/{kind}/{record}`,
+with `/seasons/{season}` or `/episodes/{episode}` for part of a series.
+
+A search runs in the background, so the answer is a `screen.Progress`. The app loads
+its `next` path until there isn't one, and the last message says how many releases
+were sent for download. A season search skips episodes that Sonarr doesn't monitor;
+a search for a single episode doesn't.
 
 ### Testing addons
 

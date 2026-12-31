@@ -90,6 +90,9 @@ func (server *server) authorize(audience addon.Audience, handler http.HandlerFun
 				response.WriteHeader(http.StatusForbidden)
 				return
 			}
+			if principal.Role.Permits(addon.Administrators, principal.Widget) {
+				request = request.WithContext(addon.WithAdministrator(request.Context()))
+			}
 			handler(response, request)
 		},
 	)

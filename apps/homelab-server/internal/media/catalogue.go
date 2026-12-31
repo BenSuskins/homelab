@@ -31,6 +31,8 @@ type Badge struct{ Symbol, Label, Tone string }
 // Title is a film or series as it appears in a list.
 type Title struct {
 	TitleID
+	// TVDB is a series' number in TheTVDB, for products that go by that. 0 means unknown.
+	TVDB     int
 	Name     string
 	Overview string
 	Poster   string

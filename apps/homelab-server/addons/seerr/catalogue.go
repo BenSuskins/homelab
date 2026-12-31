@@ -120,7 +120,9 @@ func (c Catalogue) Title(ctx context.Context, visitor *media.Session, title medi
 	if err := c.provider.visit(visitor).get(ctx, route, &found); err != nil {
 		return media.Title{}, explain(err)
 	}
-	return titleFrom(found.ready(string(title.Kind))), nil
+	result := titleFrom(found.ready(string(title.Kind)))
+	result.TVDB = found.ExternalIDs.TVDBID
+	return result, nil
 }
 
 // titlePage holds what a title page shows beyond a card.

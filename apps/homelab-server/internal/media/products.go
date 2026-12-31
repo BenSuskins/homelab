@@ -12,12 +12,23 @@ type Products struct {
 	library   atomic.Pointer[Library]
 	signIn    atomic.Pointer[SignIn]
 	catalogue atomic.Pointer[Catalogue]
+	movies    atomic.Pointer[Searcher]
+	series    atomic.Pointer[Searcher]
 }
 
 func (p *Products) UseDownloads(client DownloadClient) { p.downloads.Store(&Downloads{client}) }
 func (p *Products) UseLibrary(library Library)         { p.library.Store(&library) }
 func (p *Products) UseSignIn(signIn SignIn)            { p.signIn.Store(&signIn) }
 func (p *Products) UseCatalogue(catalogue Catalogue)   { p.catalogue.Store(&catalogue) }
+
+// UseSearcher takes one searcher for each kind.
+func (p *Products) UseSearcher(kind Kind, searcher Searcher) {
+	if kind == Movie {
+		p.movies.Store(&searcher)
+	} else {
+		p.series.Store(&searcher)
+	}
+}
 
 // Downloads is nil when no download client is enabled.
 func (p *Products) Downloads() *Downloads { return p.downloads.Load() }
@@ -30,6 +41,18 @@ func (p *Products) SignIn() SignIn { return load(&p.signIn) }
 
 // Catalogue is nil when no catalogue is enabled.
 func (p *Products) Catalogue() Catalogue { return load(&p.catalogue) }
+
+// Searcher is nil when nothing searches for that kind.
+func (p *Products) Searcher(kind Kind) Searcher {
+	switch kind {
+	case Movie:
+		return load(&p.movies)
+	case Series:
+		return load(&p.series)
+	default:
+		return nil
+	}
+}
 
 // Watched is empty without a library or a grant to it.
 func (p *Products) Watched(ctx context.Context, access LibraryAccess) []TitleID {
