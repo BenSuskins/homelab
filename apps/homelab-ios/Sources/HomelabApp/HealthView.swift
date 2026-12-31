@@ -109,14 +109,16 @@ struct HealthView: View {
             VStack(spacing: Metrics.cardSpacing) {
                 serviceTile
                 reportingTile
-                peakTile
+                memoryTile
+                diskTile
             }
         } else {
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .top, spacing: Metrics.cardSpacing) {
                     serviceTile.frame(minWidth: 100)
                     reportingTile.frame(minWidth: 100)
-                    peakTile.frame(minWidth: 100)
+                    memoryTile.frame(minWidth: 100)
+                    diskTile.frame(minWidth: 100)
                 }
                 LazyVGrid(
                     columns: Array(repeating: GridItem(.flexible(), spacing: Metrics.cardSpacing), count: 2),
@@ -124,7 +126,8 @@ struct HealthView: View {
                 ) {
                     serviceTile
                     reportingTile
-                    peakTile
+                    memoryTile
+                    diskTile
                 }
             }
         }
@@ -135,7 +138,8 @@ struct HealthView: View {
             title: monitor.snapshot.services.isEmpty ? "Services unavailable" : "Services up",
             value: monitor.snapshot.serviceCountLabel,
             symbol: "square.stack.3d.up",
-            tint: monitor.snapshot.downCount > 0 ? palette.negative : palette.accent
+            tint: palette.services,
+            alert: monitor.snapshot.downCount > 0 ? palette.negative : nil
         )
     }
 
@@ -144,18 +148,29 @@ struct HealthView: View {
             title: "Hosts reporting",
             value: "\(monitor.snapshot.reportingCount)/\(monitor.snapshot.hosts.count)",
             symbol: "server.rack",
-            tint: monitor.snapshot.strainedHosts.isEmpty ? palette.accent : palette.warning
+            tint: palette.hosts,
+            alert: monitor.snapshot.strainedHosts.isEmpty ? nil : palette.warning
         )
     }
 
-    private var peakTile: some View {
-        let peak = monitor.history.peak(.memory)
-        let severity = peak.map { MetricKind.memory.severity(for: $0.value) } ?? .nominal
+    private var memoryTile: some View {
+        peakTile("Peak memory", kind: .memory, symbol: "memorychip")
+    }
+
+    private var diskTile: some View {
+        peakTile("Peak disk", kind: .disk, symbol: "internaldrive")
+    }
+
+    /// The highest current reading on any host.
+    private func peakTile(_ title: String, kind: MetricKind, symbol: String) -> some View {
+        let peak = monitor.history.peak(kind)
+        let severity = peak.map { kind.severity(for: $0.value) } ?? .nominal
         return DashboardTile(
-            title: "Peak memory",
-            value: peak.map { MetricKind.memory.format($0.value) } ?? "—",
-            symbol: "memorychip",
-            tint: severity == .nominal ? palette.accent : palette.color(for: severity)
+            title: title,
+            value: peak.map { kind.format($0.value) } ?? "—",
+            symbol: symbol,
+            tint: palette.color(for: kind),
+            alert: severity == .nominal ? nil : palette.color(for: severity)
         )
     }
 
@@ -371,12 +386,12 @@ private struct ResourceMetricTile: View {
 
     var body: some View {
         let severity = value.map(kind.severity(for:)) ?? .nominal
-        let tint = severity == .nominal ? palette.accent : palette.color(for: severity)
         return DashboardTile(
             title: kind.title,
             value: value.map(kind.format) ?? "—",
             symbol: symbol,
-            tint: tint,
+            tint: palette.color(for: kind),
+            alert: severity == .nominal ? nil : palette.color(for: severity),
             trend: points
         )
     }

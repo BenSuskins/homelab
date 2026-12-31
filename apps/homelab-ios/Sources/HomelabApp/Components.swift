@@ -141,13 +141,16 @@ struct DashboardTile: View {
     let value: String
     let symbol: String
     let tint: Color
+    /// Set when the reading needs attention. It replaces the tint and the symbol,
+    /// because a tile's own colour can look much like a status colour.
+    var alert: Color? = nil
     var detail: String? = nil
     var trend: [MetricPoint]? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center, spacing: 8) {
-                DashboardIcon(symbol: symbol, tint: tint)
+                DashboardIcon(symbol: alert == nil ? symbol : "exclamationmark.triangle.fill", tint: shownTint)
                 Spacer(minLength: 0)
                 Text(value)
                     .font(Typeface.metric)
@@ -167,7 +170,7 @@ struct DashboardTile: View {
             }
             if let trend {
                 if trend.count > 1 {
-                    Sparkline(points: trend, tint: tint, height: 30)
+                    Sparkline(points: trend, tint: shownTint, height: 30)
                         .accessibilityLabel("\(title) trend")
                 } else {
                     Text("No history for this range")
@@ -179,8 +182,27 @@ struct DashboardTile: View {
         }
         .padding(Metrics.cardPadding)
         .frame(maxWidth: .infinity, minHeight: detail == nil ? 112 : 124, alignment: .topLeading)
-        .modifier(CardSurface(wash: tint))
+        .modifier(CardSurface(wash: shownTint))
         .accessibilityElement(children: .combine)
+    }
+
+    private var shownTint: Color { alert ?? tint }
+}
+
+/// What each dashboard tile is about, in the same colour on every screen.
+extension Palette {
+    var hosts: Color { accent }
+    var services: Color { inProgress }
+    var pullRequests: Color { .pink }
+    var mediaRequests: Color { .orange }
+
+    func color(for kind: MetricKind) -> Color {
+        switch kind {
+        case .cpu: accent
+        case .memory: .pink
+        case .disk: .orange
+        case .load: inProgress
+        }
     }
 }
 
