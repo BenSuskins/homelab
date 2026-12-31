@@ -13,6 +13,8 @@ services:
       - AUTHELIA_CLIENT_SECRET
       - GITHUB_TOKEN
       - QBITTORRENT_API_KEY
+      - SONARR_API_KEY
+      - RADARR_API_KEY
     read_only: true
     restart: unless-stopped
 volumes:

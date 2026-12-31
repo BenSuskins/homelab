@@ -43,6 +43,15 @@ public struct ScreenNotice: Decodable, Sendable {
     public let message: String
 }
 
+/// How far some work has got on the server. `next` holds a newer answer, until the work has ended.
+public struct ScreenProgress: Decodable, Sendable {
+    public let message: String
+    public let tone, next: String?
+    let wait: Int?
+
+    public var delay: Duration { .seconds(max(wait ?? 0, 1)) }
+}
+
 public struct ScreenFilter: Decodable, Identifiable, Sendable {
     public struct Option: Decodable, Sendable {
         public let value, label: String

@@ -53,6 +53,19 @@ const (
 	MembersAndWidgets
 )
 
+type administratorKey struct{}
+
+// WithAdministrator marks a request that comes from an administrator.
+func WithAdministrator(ctx context.Context) context.Context {
+	return context.WithValue(ctx, administratorKey{}, true)
+}
+
+// IsAdministrator lets a page leave out what this person can't use. Audience still guards the route.
+func IsAdministrator(ctx context.Context) bool {
+	administrator, _ := ctx.Value(administratorKey{}).(bool)
+	return administrator
+}
+
 type Operation struct {
 	Pattern  string
 	Audience Audience
@@ -76,7 +89,7 @@ type Area struct {
 
 type Definition struct {
 	ID string
-	// Area is optional.
+	// Area is optional. An addon without views needs one.
 	Area  *Area
 	Views []View
 	// Events is optional. It adds rows to the Home feed.
@@ -92,7 +105,8 @@ func (registry Registry) Definitions() ([]Definition, error) {
 	definitions := slices.Clone(registry())
 	seen := map[string]bool{}
 	for index, definition := range definitions {
-		if seen[definition.ID] || definition.ID == "" || len(definition.Views) == 0 {
+		if seen[definition.ID] || definition.ID == "" ||
+			len(definition.Views) == 0 && definition.Area == nil {
 			return nil, fmt.Errorf("invalid or duplicate addon %q", definition.ID)
 		}
 		seen[definition.ID] = true

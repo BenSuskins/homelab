@@ -25,6 +25,8 @@ type titlePage struct {
 	// Request is missing when there is nothing left to request.
 	Request *orderForm `json:"request,omitempty"`
 	Manage  *manage    `json:"manage,omitempty"`
+	// Search is the path of a copiesPage, for people who may look for copies.
+	Search string `json:"search,omitempty"`
 }
 
 type castMember struct {
@@ -113,7 +115,11 @@ func (v visit) title() (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return presentDetails(details, v.Name()), nil
+	page := presentDetails(details, v.Name())
+	if v.searchable(title.Kind) {
+		page.Search = titlePath(title) + "/search"
+	}
+	return page, nil
 }
 
 func presentDetails(details media.TitleDetails, product string) titlePage {

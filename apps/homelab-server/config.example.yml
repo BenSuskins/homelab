@@ -29,6 +29,12 @@ addons:
   qbittorrent:
     enabled: true
     url: http://qbittorrent:8080
+  sonarr:
+    enabled: true
+    url: http://sonarr:8989
+  radarr:
+    enabled: true
+    url: http://radarr:7878
 # Optional. Omit layout to use all enabled addons' defaults.
 layout:
   tabs:

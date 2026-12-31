@@ -102,6 +102,30 @@ struct CatalogueTests {
         #expect(page.filters.map(\.isMenu) == [false, true])
     }
 
+    @Test func followsASearchToItsEnd() async throws {
+        let transport = FakeServerTransport(responses: [
+            .init(statusCode: 200, headers: [:], data: Data(#"{"message":"Searching…","next":"media/search/tv/progress/2","wait":2}"#.utf8)),
+            .init(statusCode: 200, headers: [:], data: Data(#"{"message":"Nothing suitable was found.","tone":"warning"}"#.utf8)),
+        ])
+        let screens = ScreenClient(transport: transport)
+        let started: ScreenProgress = try await screens.submit("media/search/tv/5/seasons/1")
+        #expect(started.delay == .seconds(2))
+        let ended: ScreenProgress = try await screens.load(try #require(started.next))
+        #expect(ended.next == nil)
+        #expect(ended.tone == "warning")
+        #expect(await transport.requests.map(\.httpMethod) == ["POST", "GET"])
+    }
+
+    @Test func readsASeasonWithEpisodesThatHaveNotAired() throws {
+        let page = try JSONDecoder().decode(SeasonCopiesPage.self, from: Data("""
+        {"title":"Season 1","target":{"title":"Whole season","search":{"label":"Search","path":"p","disabled":true}},
+         "episodes":[{"title":"1. Soon","detail":"Airs 2 May 2027"}],
+         "empty":{"title":"No episodes yet","message":"Pull down to refresh.","symbol":"tv"}}
+        """.utf8))
+        #expect(page.target.search?.isDisabled == true)
+        #expect(page.episodes.first?.search == nil)
+    }
+
     @Test func escapesTheSearch() {
         #expect(SearchPage.path(for: "Zelda + more") == "media/search?query=Zelda%20%2B%20more")
     }

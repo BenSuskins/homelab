@@ -69,6 +69,15 @@ type Notice struct {
 	Message string `json:"message"`
 }
 
+// Progress reports on work that takes a while. The app shows Message, and loads Next for a
+// newer Progress after Wait seconds. Without Next, the work has ended.
+type Progress struct {
+	Message string `json:"message"`
+	Tone    string `json:"tone,omitempty"`
+	Next    string `json:"next,omitempty"`
+	Wait    int    `json:"wait,omitempty"`
+}
+
 // Filter narrows a list. The app sends the chosen value back as the query parameter Name.
 type Filter struct {
 	Name     string   `json:"name"`

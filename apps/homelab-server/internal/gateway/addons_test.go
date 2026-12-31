@@ -28,14 +28,7 @@ func (local loopback) RoundTrip(request *http.Request) (*http.Response, error) {
 
 func TestAddonContracts(test *testing.T) {
 	gateway, _ := fixture(test)
-	providers := map[string]http.Handler{
-		"github":      &addontest.GitHub{},
-		"seerr":       &addontest.Seerr{},
-		"qbittorrent": &addontest.Queue{},
-		"prometheus":  addontest.Prometheus{Host: "lab"},
-		"plex":        addontest.Plex{Title: "Arrival"},
-		"loki":        addontest.Loki{Line: "hello"},
-	}
+	providers := fakeProviders()
 	switches := map[string]*addontest.Switch{}
 	for index := range gateway.config.Addons {
 		instance := &gateway.config.Addons[index]
@@ -87,6 +80,19 @@ func TestAddonContracts(test *testing.T) {
 		readers.Go(func() { check(user, "GET", "loki/logs?seconds=3600", "", 200, "hello") })
 	}
 	readers.Wait()
+}
+
+func fakeProviders() map[string]http.Handler {
+	return map[string]http.Handler{
+		"github":      &addontest.GitHub{},
+		"seerr":       &addontest.Seerr{},
+		"qbittorrent": &addontest.Queue{},
+		"prometheus":  addontest.Prometheus{Host: "lab"},
+		"plex":        addontest.Plex{Title: "Arrival"},
+		"loki":        addontest.Loki{Line: "hello"},
+		"sonarr":      &addontest.Searcher{},
+		"radarr":      &addontest.Searcher{},
+	}
 }
 
 func addonChecker(test *testing.T, handler http.Handler) func(string, string, string, string, int, string) {
@@ -147,6 +153,7 @@ func exerciseAddons(check func(string, string, string, string, int, string), use
 	exerciseDownloads(check, user, widget)
 	exerciseLibrary(check, user, widget)
 	exerciseCatalogue(check, user, widget)
+	exerciseSearch(check, user, widget, admin)
 }
 
 func exerciseDownloads(check func(string, string, string, string, int, string), user, widget string) {
@@ -209,4 +216,28 @@ func exerciseCatalogue(check func(string, string, string, string, int, string), 
 	for _, path := range []string{"seerr/request", "plex/arrivals", "qbittorrent/queue"} {
 		check(user, "GET", path, "", 403, "")
 	}
+}
+
+func exerciseSearch(check func(string, string, string, string, int, string), user, widget, admin string) {
+	const film, series = "media/titles/movie/42", "media/titles/tv/8"
+	const season = "media/search/tv/5/seasons/1"
+	check(admin, "GET", film, "", 200, `"search":"`+film+`/search"`)
+	for _, key := range []string{user, widget} {
+		check(key, "GET", film+"/search", "", 403, "")
+		check(key, "GET", season, "", 403, "")
+		check(key, "POST", season, "", 403, "")
+	}
+	check(admin, "GET", film+"/search", "", 200, `"path":"media/search/movie/5"`)
+	check(admin, "GET", series+"/search", "", 200, `"detail":"1 of 2 episodes downloaded","path":"`+season+`"`)
+	check(admin, "GET", season, "", 200, `"title":"2. Second","detail":"Missing"`)
+	check(admin, "POST", "media/search/movie/5", "", 200, `"next":"media/search/movie/progress/1"`)
+	check(admin, "GET", "media/search/movie/progress/1", "", 200, "Found a release")
+	check(admin, "POST", "media/search/tv/5", "", 200, `"next":"media/search/tv/progress/1"`)
+	check(admin, "POST", season, "", 200, `"next":"media/search/tv/progress/2"`)
+	check(admin, "GET", "media/search/tv/progress/2", "", 200, "Nothing suitable was found.")
+	check(admin, "POST", "media/search/tv/5/episodes/12", "", 200, "Searching")
+	check(admin, "GET", "media/search/tv/progress/9", "", 409, "")
+	check(admin, "GET", "media/search/movie/5/seasons/1", "", 400, "")
+	check(admin, "POST", "media/search/person/5", "", 404, "")
+	check(admin, "POST", "media/search/tv/0", "", 400, "")
 }

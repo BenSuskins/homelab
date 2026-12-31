@@ -66,6 +66,7 @@ type candidate struct {
 	card
 	Name, FirstAirDate string
 	MediaInfo          *title
+	ExternalIDs        struct{ TVDBID int }
 	VoteAverage        float64
 	VoteCount          int
 }

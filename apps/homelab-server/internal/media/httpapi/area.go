@@ -13,6 +13,7 @@ func Area(products *media.Products) *addon.Area {
 	routes := downloadRoutes(products)
 	routes = append(routes, libraryRoutes(products)...)
 	routes = append(routes, signInRoutes(products)...)
+	routes = append(routes, searchRoutes(products)...)
 	return &addon.Area{ID: "media", Operations: append(routes, catalogueRoutes(products)...)}
 }
 

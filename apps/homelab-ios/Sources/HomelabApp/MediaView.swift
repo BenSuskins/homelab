@@ -339,6 +339,23 @@ extension MediaStore {
         await refreshArrivals()
     }
 
+    func copiesPage(_ path: String) async throws -> CopiesPage? { try await load(path) }
+
+    func seasonPage(_ path: String) async throws -> SeasonCopiesPage? { try await load(path) }
+
+    /// Starts work on the server and reports on it until it ends.
+    func follow(_ action: ScreenAction, report: (ScreenProgress) -> Void) async throws {
+        guard !isDemo, let path = action.path else { return }
+        var progress: ScreenProgress = try await screens.submit(path)
+        report(progress)
+        while let next = progress.next {
+            try await Task.sleep(for: progress.delay)
+            guard let latest: ScreenProgress = try await load(next) else { return }
+            progress = latest
+            report(progress)
+        }
+    }
+
     private func refreshAfterChange() async {
         cards = [:]
         async let requests: Void = refreshRequests()
@@ -1235,6 +1252,7 @@ private struct MediaDetailView: View {
                 if let status = page?.status ?? status { RequestStatusRow(status: status) }
                 if let page { details(page) } else { overview(title?.overview) }
                 if let message { Text(message).font(Typeface.caption).foregroundStyle(palette.negative) }
+                if let path = page?.search { CopiesSection(path: path, media: media) }
                 if let cast = page?.cast, !cast.isEmpty { castSection(cast) }
                 if !media.isDemo, let manage = page?.manage {
                     MediaManagementSection(manage: manage, media: media, busy: $isManaging,
@@ -1426,6 +1444,159 @@ private struct MediaDetailView: View {
         }
         .buttonStyle(.homelabProminent)
         .disabled(media.isDemo || isRequesting || !order.isComplete)
+    }
+}
+
+/// Finds copies of a title. Only administrators get a path to it.
+private struct CopiesSection: View {
+    @Environment(\.palette) private var palette
+    @State private var page: CopiesPage?
+    @State private var failure: String?
+    let path: String
+    let media: MediaStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
+            if let page {
+                SectionHeader(page.heading)
+                if let notice = page.notice {
+                    Text(notice).font(Typeface.caption).foregroundStyle(palette.textSecondary)
+                }
+                if let target = page.target { SearchTargetRow(target: target, media: media) }
+                ForEach(page.seasons) { season in
+                    NavigationLink { SeasonCopiesView(season: season, media: media) } label: { label(season) }
+                        .buttonStyle(.plain)
+                }
+            } else if let failure {
+                RequestFailure(message: failure) { await load() }
+            } else {
+                LoadingRow("Checking for copies…")
+            }
+        }
+        .task(id: path) { await load() }
+    }
+
+    private func label(_ season: CopiesPage.Season) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(season.title).font(Typeface.headline).foregroundStyle(palette.textPrimary)
+                Text(season.detail).font(Typeface.caption).foregroundStyle(palette.textSecondary)
+            }
+            Spacer(minLength: 8)
+            RowAccessory()
+        }
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+    }
+
+    private func load() async {
+        failure = nil
+        do { page = try await media.copiesPage(path) ?? page }
+        catch { failure = media.message(for: error) }
+    }
+}
+
+private struct SeasonCopiesView: View {
+    @Environment(\.palette) private var palette
+    @State private var page: SeasonCopiesPage?
+    @State private var failure: String?
+    let season: CopiesPage.Season
+    let media: MediaStore
+
+    var body: some View {
+        ScrollView {
+            // Not lazy, so that a row keeps its result when it scrolls away.
+            VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
+                if let failure { RequestFailure(message: failure) { await load() } }
+                if let page {
+                    if let notice = page.notice {
+                        Text(notice).font(Typeface.caption).foregroundStyle(palette.textSecondary)
+                    }
+                    if page.episodes.isEmpty {
+                        EmptyState(title: page.empty.title, message: page.empty.message, symbol: page.empty.symbol)
+                    } else {
+                        SearchTargetRow(target: page.target, media: media)
+                        ForEach(Array(page.episodes.enumerated()), id: \.offset) { _, episode in
+                            SearchTargetRow(target: episode, media: media)
+                        }
+                    }
+                } else if failure == nil {
+                    LoadingRow("Loading episodes…")
+                }
+            }
+            .screenMargins()
+            .padding(.top, 8)
+        }
+        .navigationTitle(page?.title ?? season.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .screenBackground()
+        .task { if page == nil { await load() } }
+        .refreshable { await load() }
+    }
+
+    private func load() async {
+        failure = nil
+        do { page = try await media.seasonPage(season.path) ?? page }
+        catch { failure = media.message(for: error) }
+    }
+}
+
+/// One thing to search for, and what came of it.
+private struct SearchTargetRow: View {
+    @Environment(\.palette) private var palette
+    @State private var progress: ScreenProgress?
+    @State private var failure: String?
+    @State private var isSearching = false
+    let target: SearchTarget
+    let media: MediaStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(target.title).font(Typeface.headline).foregroundStyle(palette.textPrimary)
+                    if let detail = target.detail {
+                        Text(detail).font(Typeface.caption).foregroundStyle(palette.textSecondary)
+                    }
+                }
+                Spacer(minLength: 8)
+                if let action = target.search { button(action) }
+            }
+            .frame(minHeight: 44)
+            if let failure {
+                Text(failure).font(Typeface.caption).foregroundStyle(palette.negative)
+            } else if let progress {
+                HStack(spacing: 8) {
+                    if progress.next != nil { ProgressView() }
+                    Text(progress.message)
+                        .font(Typeface.caption)
+                        .foregroundStyle(palette.color(forTone: progress.tone ?? ""))
+                }
+            }
+        }
+    }
+
+    private func button(_ action: ScreenAction) -> some View {
+        Button {
+            Task { await search(action) }
+        } label: {
+            Label(action.label, systemImage: action.symbol ?? "magnifyingglass")
+        }
+        .buttonStyle(.homelabCompact)
+        .disabled(action.isDisabled || isSearching)
+        .accessibilityLabel("\(action.label), \(target.title)")
+    }
+
+    private func search(_ action: ScreenAction) async {
+        isSearching = true
+        failure = nil
+        progress = nil
+        defer { isSearching = false }
+        do {
+            try await media.follow(action) { progress = $0 }
+        } catch {
+            failure = media.message(for: error)
+        }
     }
 }
 

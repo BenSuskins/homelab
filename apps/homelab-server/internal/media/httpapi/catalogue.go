@@ -122,7 +122,11 @@ func (v visit) kind() (media.Kind, error) {
 
 // number reads a positive number from the path.
 func (v visit) number(name string) (int, error) {
-	value, err := strconv.Atoi(v.PathValue(name))
+	return positive(v.PathValue(name))
+}
+
+func positive(text string) (int, error) {
+	value, err := strconv.Atoi(text)
 	if err != nil || value <= 0 {
 		return 0, media.ErrInvalid
 	}
