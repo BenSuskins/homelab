@@ -343,6 +343,10 @@ would reject it. That search asks every indexer and can take over a minute, so
 a release for download works the same way. "Block" deletes a download, adds its
 release to the blocklist and starts a new search.
 
+Administrators also see finished downloads that Sonarr or Radarr couldn't add to the
+library, at the top of the Downloads screen, with the reasons and the same Block
+button. One that matches no title has no button, because no search could replace it.
+
 ### Testing addons
 
 [The addon contract suite](internal/gateway/addons_test.go) runs the same

@@ -15,6 +15,8 @@ struct DownloadsView: View {
     @State private var message: String?
     @State private var confirmation = PendingConfirmation()
     @State private var editing: ScreenNumberField?
+    /// The latest search that replaces a stuck download.
+    @State private var replacement: ScreenProgress?
 
     private var client: ScreenClient { media.screens }
 
@@ -30,6 +32,8 @@ struct DownloadsView: View {
                     Text(message).font(Typeface.caption).foregroundStyle(palette.warning)
                 }
                 if let page {
+                    if let stuck = page.stuck { stuckSection(stuck) }
+                    if let replacement { ProgressLine(progress: replacement) }
                     SectionHeader(page.heading)
                     controls(page)
                     if page.items.isEmpty {
@@ -65,6 +69,17 @@ struct DownloadsView: View {
                 if editing == nil && !confirmation.isActive { await refresh() }
                 do { try await Task.sleep(for: .seconds(8)) } catch { return }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func stuckSection(_ stuck: DownloadsPage.Stuck) -> some View {
+        SectionHeader(stuck.heading)
+        if let notice = stuck.notice {
+            Text(notice).font(Typeface.caption).foregroundStyle(palette.textSecondary)
+        }
+        ForEach(stuck.rows, id: \.title) { row in
+            Card { CopyRowView(row: row, media: media) { replacement = $0 } }
         }
     }
 

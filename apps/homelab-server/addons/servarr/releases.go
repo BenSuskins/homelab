@@ -51,15 +51,21 @@ type Download struct {
 	Episodes      []int
 }
 
+type queueEntry struct {
+	ID, MovieID, SeriesID, EpisodeID int
+	SeasonNumber                     *int
+	Title, DownloadID, ErrorMessage  string
+	Status, TrackedDownloadStatus    string
+	Size, SizeLeft                   float64
+	StatusMessages                   []struct {
+		Title    string
+		Messages []string
+	}
+}
+
 // Queue returns the downloads that match the query, or all of them.
 func (c Client) Queue(ctx context.Context, query url.Values) ([]Download, error) {
-	var entries []struct {
-		ID, MovieID, SeriesID, EpisodeID int
-		SeasonNumber                     *int
-		Title, DownloadID, ErrorMessage  string
-		Size, SizeLeft                   float64
-		StatusMessages                   []struct{ Messages []string }
-	}
+	var entries []queueEntry
 	if err := c.Get(ctx, "queue/details", query, &entries); err != nil {
 		return nil, err
 	}
@@ -70,25 +76,37 @@ func (c Client) Queue(ctx context.Context, query url.Values) ([]Download, error)
 		if !known || entry.DownloadID == "" {
 			index = len(downloads)
 			seen[entry.DownloadID] = index
-			download := Download{
-				Delivery: media.Delivery{ID: entry.ID, Release: entry.Title},
-				Movie:    entry.MovieID, Series: entry.SeriesID, Season: entry.SeasonNumber,
-			}
-			if entry.Size > 0 && entry.SizeLeft >= 0 && entry.SizeLeft <= entry.Size {
-				progress := 1 - entry.SizeLeft/entry.Size
-				download.Progress = &progress
-			}
-			download.explain(entry.ErrorMessage)
-			for _, status := range entry.StatusMessages {
-				download.explain(status.Messages...)
-			}
-			downloads = append(downloads, download)
+			downloads = append(downloads, entry.download())
 		}
 		if entry.EpisodeID != 0 {
 			downloads[index].Episodes = append(downloads[index].Episodes, entry.EpisodeID)
 		}
 	}
 	return downloads, nil
+}
+
+func (e queueEntry) download() Download {
+	troubled := e.TrackedDownloadStatus == "warning" || e.TrackedDownloadStatus == "error"
+	download := Download{
+		Delivery: media.Delivery{
+			ID: e.ID, Release: e.Title, Matched: e.MovieID != 0 || e.EpisodeID != 0,
+			Stuck: troubled && e.Status == "completed",
+		},
+		Movie: e.MovieID, Series: e.SeriesID, Season: e.SeasonNumber,
+	}
+	if e.Size > 0 && e.SizeLeft >= 0 && e.SizeLeft <= e.Size {
+		progress := 1 - e.SizeLeft/e.Size
+		download.Progress = &progress
+	}
+	download.explain(e.ErrorMessage)
+	for _, status := range e.StatusMessages {
+		if len(status.Messages) == 0 {
+			// Without messages, the title is the explanation. Otherwise it names a file.
+			download.explain(status.Title)
+		}
+		download.explain(status.Messages...)
+	}
+	return download
 }
 
 func (d *Download) explain(problems ...string) {
@@ -121,6 +139,9 @@ func (c Client) Replace(ctx context.Context, delivery int, next func(Download) a
 	for _, download := range downloads {
 		if download.ID != delivery {
 			continue
+		}
+		if !download.Matched {
+			return 0, media.ErrInvalid
 		}
 		query := url.Values{"removeFromClient": {"true"}, "blocklist": {"true"}, "skipRedownload": {"true"}}
 		path := "queue/" + strconv.Itoa(delivery) + "?" + query.Encode()

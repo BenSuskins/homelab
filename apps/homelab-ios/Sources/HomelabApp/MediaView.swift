@@ -350,8 +350,7 @@ extension MediaStore {
         report(progress)
         while let next = progress.next {
             try await Task.sleep(for: progress.delay)
-            guard let latest: ScreenProgress = try await load(next) else { return }
-            progress = latest
+            progress = try await screens.load(next)
             report(progress)
         }
     }
@@ -1609,7 +1608,7 @@ private struct ReleasesView: View {
     }
 }
 
-private struct ProgressLine: View {
+struct ProgressLine: View {
     @Environment(\.palette) private var palette
     let progress: ScreenProgress
 
@@ -1624,7 +1623,7 @@ private struct ProgressLine: View {
 }
 
 /// One thing to search for or download, and what came of it.
-private struct CopyRowView: View {
+struct CopyRowView: View {
     @Environment(\.palette) private var palette
     @State private var progress: ScreenProgress?
     @State private var failure: String?
@@ -1632,6 +1631,8 @@ private struct CopyRowView: View {
     @State private var confirmation = PendingConfirmation()
     let row: CopyRow
     let media: MediaStore
+    /// Hears about the progress too, for a list that drops the row before the work ends.
+    var onProgress: (ScreenProgress) -> Void = { _ in }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -1684,7 +1685,10 @@ private struct CopyRowView: View {
         progress = nil
         defer { isSearching = false }
         do {
-            try await media.follow(action) { progress = $0 }
+            try await media.follow(action) {
+                progress = $0
+                onProgress($0)
+            }
         } catch {
             failure = media.message(for: error)
         }

@@ -8,12 +8,15 @@ struct DownloadTests {
         {"heading":"Client","notice":"Speed limits unavailable.",
          "actions":[{"label":"Pause all","symbol":"pause.fill","disabled":true}],
          "empty":{"title":"No downloads","message":"Nothing here.","symbol":"tray"},
+         "stuck":{"heading":"Not added to the library","rows":[{"title":"Odd.Release","notes":["Title mismatch"]}]},
          "items":[{"id":"abc","title":"Example","detail":"50% · Stalled","tone":"warning","progress":0.5,
            "actions":[{"label":"Remove…","destructive":true,"confirm":{"title":"Remove?","message":"Example",
              "actions":[{"label":"Remove and keep files","path":"media/downloads/items/abc/remove"}]}}]}]}
         """.utf8))])
         let page: DownloadsPage = try await ScreenClient(transport: transport).load(DownloadsPage.path)
         #expect(page.speeds == nil)
+        #expect(page.stuck?.rows.first?.notes == ["Title mismatch"])
+        #expect(page.stuck?.rows.first?.action == nil)
         #expect(page.actions.first?.isDisabled == true)
         let remove = try #require(page.items.first?.actions.first)
         #expect(remove.isDestructive)

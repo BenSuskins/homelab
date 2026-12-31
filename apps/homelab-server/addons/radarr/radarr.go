@@ -42,6 +42,9 @@ func (s Searcher) Releases(ctx context.Context, target media.Target) ([]media.Re
 }
 
 func (s Searcher) Deliveries(ctx context.Context, record int) ([]media.Delivery, error) {
+	if record == 0 {
+		return s.Client.Deliveries(ctx, nil)
+	}
 	return s.Client.Deliveries(ctx, movie(record))
 }
 

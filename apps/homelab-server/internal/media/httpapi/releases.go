@@ -3,6 +3,7 @@ package httpapi
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -157,11 +158,18 @@ func presentGrab(job media.Job, path string) screen.Progress {
 	}
 }
 
-func presentDelivery(kind media.Kind, delivery media.Delivery) copyRow {
+func presentDelivery(kind media.Kind, delivery media.Delivery, product string) copyRow {
 	const label = "Block and search again"
 	row := copyRow{Title: delivery.Release, Detail: "In the queue", Notes: delivery.Problems}
 	if delivery.Progress != nil {
 		row.Detail = strconv.Itoa(int(*delivery.Progress*100)) + "% downloaded"
+	}
+	if delivery.Stuck {
+		row.Detail = "Downloaded, but not added to the library"
+	}
+	if !delivery.Matched {
+		row.Notes = append(slices.Clone(row.Notes), product+" doesn't know which title this is. Import it there.")
+		return row
 	}
 	row.Action = &screen.Action{Label: "Block", Symbol: "nosign", Confirm: &screen.Confirm{
 		Title:   label + "?",
