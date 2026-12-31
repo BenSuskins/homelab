@@ -27,7 +27,11 @@ struct CopiesSection: View {
             } else if let failure {
                 RequestFailure(message: failure) { await load() }
             } else {
-                LoadingRow("Checking for copies…")
+                VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
+                    SectionHeader("Copies")
+                    SkeletonActionRow()
+                }
+                .skeleton("Checking for copies")
             }
         }
         .task { await load() }
@@ -78,7 +82,7 @@ private struct SeasonCopiesView: View {
                         }
                     }
                 } else if failure == nil {
-                    LoadingRow("Loading episodes…")
+                    SkeletonActionRows().skeleton("Loading episodes")
                 }
             }
             .screenMargins()
@@ -107,6 +111,12 @@ private struct ReleasesView: View {
     let path: String
     let media: MediaStore
 
+    /// The search is still running and has found nothing to show.
+    private var isWaiting: Bool {
+        guard let page else { return failure == nil }
+        return failure == nil && page.releases.isEmpty && page.progress.next != nil
+    }
+
     var body: some View {
         ScrollView {
             // Not lazy, so that a row keeps its result when it scrolls away.
@@ -115,9 +125,8 @@ private struct ReleasesView: View {
                     RequestFailure(message: failure) { search = UUID() }
                 } else if let progress = page?.progress {
                     ProgressLine(progress: progress)
-                } else {
-                    LoadingRow("Searching…")
                 }
+                if isWaiting { SkeletonActionRows().skeleton("Searching") }
                 ForEach(Array((page?.releases ?? []).enumerated()), id: \.offset) { _, release in
                     CopyRowView(row: release, media: media)
                 }

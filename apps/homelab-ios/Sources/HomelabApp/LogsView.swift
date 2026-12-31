@@ -81,8 +81,13 @@ struct LogsView: View {
                 levels(page.list.levels)
                 summary(page)
                 entries(page.list)
-            } else if logs.isRefreshing {
-                LoadingRow("Loading logs…")
+            } else if logs.failure == nil || logs.isRefreshing {
+                VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
+                    Card { SkeletonLabel() }
+                    SkeletonBlock(cornerRadius: Metrics.controlHeight / 2).frame(height: Metrics.controlHeight)
+                    SkeletonRows(count: 8, hasIcon: false)
+                }
+                .skeleton("Loading logs")
             }
         }
         .screenMargins()

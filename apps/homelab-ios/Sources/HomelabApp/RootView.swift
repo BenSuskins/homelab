@@ -97,22 +97,11 @@ struct RootView: View {
     private var content: some View {
         switch session.phase {
         case .checking:
-            LoadingScreen()
+            HomeSkeleton()
         case .signedOut(let message):
             SignInView(message: message)
         case .signedIn:
             SignedInView(isDemo: session.isDemo, manifest: session.backend?.manifest)
-        }
-    }
-}
-
-private struct LoadingScreen: View {
-    @Environment(\.palette) private var palette
-
-    var body: some View {
-        ZStack {
-            palette.canvas.ignoresSafeArea()
-            ProgressView().tint(palette.textSecondary)
         }
     }
 }

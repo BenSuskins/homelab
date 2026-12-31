@@ -41,8 +41,14 @@ struct DownloadsView: View {
                     ForEach(page.items) { item in row(item) }
                 } else if restored && !available {
                     EmptyState(title: "Downloads unavailable", message: "This server does not offer downloads.")
+                } else if message == nil {
+                    VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
+                        SectionHeader("Queue")
+                        ForEach(0..<4, id: \.self) { _ in Card { SkeletonActionRow() } }
+                    }
+                    .skeleton("Loading downloads")
                 }
-                if busy { ProgressView() }
+                if busy, page != nil || message != nil { ProgressView() }
             }
             .disabled(busy)
             .screenMargins()

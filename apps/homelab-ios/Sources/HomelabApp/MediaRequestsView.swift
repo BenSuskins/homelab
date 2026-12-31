@@ -16,7 +16,7 @@ struct MediaRequestsView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Metrics.cardSpacing) {
                 if media.isRestoring {
-                    LoadingRow("Restoring media session…")
+                    SkeletonGrid().skeleton("Restoring media session")
                 } else if !media.isSignedIn {
                     EmptyState(title: "Media is signed out", message: "Return to Media to sign in.")
                 } else {
@@ -50,7 +50,7 @@ struct MediaRequestsView: View {
     @ViewBuilder private var list: some View {
         if requests.isEmpty {
             if load != nil || page == nil && failure == nil {
-                LoadingRow("Loading requests…")
+                SkeletonGrid().skeleton("Loading requests")
             } else if let empty = page?.empty, failure == nil {
                 EmptyState(title: empty.title, message: empty.message, symbol: empty.symbol)
             }

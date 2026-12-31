@@ -26,8 +26,12 @@ struct DeploymentsView: View {
                 RefusalNotice(deployments: deployments)
                 if let page = deployments.page {
                     sections(page)
-                } else if deployments.isRefreshing {
-                    LoadingRow("Loading deployments…")
+                } else if deployments.failure == nil || deployments.isRefreshing {
+                    VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
+                        SectionHeader("Workflows")
+                        ForEach(0..<4, id: \.self) { _ in Card { SkeletonActionRow() } }
+                    }
+                    .skeleton("Loading deployments")
                 }
             }
             .screenMargins()
@@ -329,7 +333,12 @@ private struct PullRequestDetailScreen: View {
                         DescriptionMarkdown(source: page.body, baseURL: page.link.url)
                     }
                 } else if failure == nil {
-                    LoadingRow("Loading pull request…")
+                    VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
+                        SkeletonActionRow()
+                        SkeletonParagraph()
+                        SkeletonParagraph()
+                    }
+                    .skeleton("Loading pull request")
                 }
                 if let failure {
                     RequestFailure(message: failure) { await load() }
