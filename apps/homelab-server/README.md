@@ -174,12 +174,10 @@ layout:
         options: {refresh_interval: 30s}
       - view: media.my_requests
         options: {limit: 4, hide_when_empty: true}
-      - view: seerr.my_requests
-        options: {limit: 4, hide_when_empty: true}
       - view: homelab.events
     deployments: [github.workflows, github.run_history, github.pull_requests]
     health: [prometheus.services, prometheus.hosts, loki.logs]
-    media: [media.discovery, media.requests, seerr.discovery, seerr.requests, media.recently_added, plex.recently_added, media.downloads, qbittorrent.downloads]
+    media: [media.discovery, media.requests, media.recently_added, media.downloads]
   widgets: [github.status, github.pull_requests, prometheus.health]
 ```
 
@@ -189,10 +187,6 @@ its supported options in the corresponding package under `addons/`. Limits range
 Without it, Home features one workflow and Deployments retains its existing
 cards. The optional refresh interval applies while Home is open, from 10s to
 1h. Invalid options, unavailable views and duplicate placements fail startup.
-
-The `media` views replace `qbittorrent.downloads`, `plex.recently_added` and the
-three `seerr` views. A custom layout needs both of each until every phone has an app
-built after this change.
 
 ## Home feed
 
@@ -285,21 +279,20 @@ product does, such as `DownloadClient`. A product's addon implements the port.
 `internal/media/httpapi` turns the result into screens under `/v1/media`, with
 the wording, buttons and confirmations already decided. Set `Area: "media"` on
 a view that describes the subject and not the product. Lint stops the rules
-from importing HTTP, JSON or an addon.
+from importing HTTP, JSON or an addon, and a test stops them naming a product.
+`apps/homelab-ios/check-design.sh` does the same for the app.
 
 The controls come from `sdk/screen`. An action holds a label and either a path
 to post to or a confirmation with further actions, so a new button needs no app
 update. A failed request returns a `message` to show.
 
 `GET /v1/media/downloads` returns the Downloads screen. If speed limits can't be
-read within three seconds, it returns the queue with a notice. The older
-`/v1/addons/qbittorrent` routes serve existing app builds until they are removed.
+read within three seconds, it returns the queue with a notice.
 
 `GET /v1/media/library` lists recent additions, with their artwork under
 `/library/artwork/{id}`. `GET /v1/media/sign-in` describes the sign-in, `POST`
 starts one and `GET /sign-in/{id}` returns a token once the person approves it.
-The phone keeps that token and sends it as `X-Homelab-Library`. The older
-`/v1/addons/plex` routes also serve existing app builds until they are removed.
+The phone keeps that token and sends it as `X-Homelab-Library`.
 
 Each media addon hands its adapter to `media.Products` when it is mounted, and
 shares one `addon.Area` that owns the routes. A route whose product is not
@@ -327,10 +320,6 @@ at least three qualify. Without a library, requests still supply suggestions.
 
 The server rechecks access on writes. Deleting a title requires its current record ID
 and removes linked files before clearing the record.
-
-`/v1/addons/seerr` and the `discovery` setting in the manifest serve existing app
-builds until they are removed. `addons/seerr/legacy.go` holds those routes. The
-webhook address `/v1/events/seerr` stays.
 
 ### Testing addons
 

@@ -22,14 +22,11 @@ func Definition(area *addon.Area, products *media.Products) addon.Definition {
 		Area: area,
 		Views: []addon.View{
 			{Area: area.ID, Name: "downloads", Tab: "media"},
-			// For apps that predate the media routes. See legacy.go.
-			{Name: "downloads", Tab: "media"},
 		},
 		SecretEnv: "QBITTORRENT_API_KEY",
 		Configure: addon.Service(func(connection addon.Connection) []addon.Operation {
-			adapter := &client{connection}
-			products.UseDownloads(adapter)
-			return legacyRoutes(media.NewDownloads(adapter))
+			products.UseDownloads(&client{connection})
+			return nil
 		}),
 	}
 }

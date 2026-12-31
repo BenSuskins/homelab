@@ -77,7 +77,7 @@ func (c Catalogue) titles(
 	if err := c.provider.visit(visitor).get(ctx, route+"?"+encoded, &page); err != nil {
 		return media.TitlePage{}, explain(err)
 	}
-	cards := catalogCards(page.Results, string(kind), false, false, "")
+	cards := catalogCards(page.Results, string(kind))
 	return media.TitlePage{Titles: titlesFrom(cards), Pages: page.TotalPages}, nil
 }
 

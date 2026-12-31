@@ -4,7 +4,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/media"
@@ -50,26 +49,21 @@ func (service fakePlex) RoundTrip(request *http.Request) (*http.Response, error)
 
 func TestLibraryUsesOnlyConfiguredServer(test *testing.T) {
 	connection := addon.Connection{Origin: "http://library", Transport: fakePlex{test}}
-	const expected = `"title":"Pilot"`
-	response := httptest.NewRecorder()
-	request := httptest.NewRequest("GET", "/", nil)
-	request.Header.Set("X-Homelab-Library", "person")
-	legacyArrivals(connection)(response, request)
-	if response.Code != 200 || !strings.Contains(response.Body.String(), expected) ||
-		strings.Contains(response.Body.String(), "secret") {
-		test.Fatalf("unexpected library response %d %s", response.Code, response.Body.String())
+	access := media.LibraryAccess{Token: "person"}
+	arrivals, err := Library{connection}.Arrivals(test.Context(), access)
+	if err != nil || len(arrivals) != 1 || arrivals[0].Title != "Pilot" || arrivals[0].ID != "home:5" {
+		test.Fatalf("%+v %v", arrivals, err)
 	}
 	products := new(media.Products)
-	access := media.LibraryAccess{Token: "person"}
-	if products.Watched(request.Context(), access) != nil {
+	if products.Watched(test.Context(), access) != nil {
 		test.Fatal("disabled library returned history")
 	}
 	products.UseLibrary(Library{connection})
-	titles := products.Watched(request.Context(), access)
+	titles := products.Watched(test.Context(), access)
 	if len(titles) != 1 || titles[0] != (media.TitleID{Kind: media.Series, ID: 42}) {
 		test.Fatal(titles)
 	}
-	if products.Watched(request.Context(), media.LibraryAccess{}) != nil {
+	if products.Watched(test.Context(), media.LibraryAccess{}) != nil {
 		test.Fatal("history without a grant")
 	}
 }

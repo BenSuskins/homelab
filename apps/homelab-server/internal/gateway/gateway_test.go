@@ -156,11 +156,11 @@ func TestUserMediaAndWidgetIsolation(test *testing.T) {
 	if err != nil {
 		test.Fatal(err)
 	}
-	for path, body := range map[string]string{"seerr/request": `{"kind":"movie","id":12}`, "qbittorrent/commands": `{"action":"pause","all":true}`} {
-		if code := request(handler, "POST", "/v1/addons/"+path, user, body).Code; code != 200 && code != 204 {
+	for path, body := range map[string]string{"titles/movie/12/request": `{}`, "downloads/all/pause": ""} {
+		if code := request(handler, "POST", "/v1/media/"+path, user, body).Code; code != 200 && code != 204 {
 			test.Fatal("user blocked", path)
 		}
-		if request(handler, "POST", "/v1/addons/"+path, widget, body).Code != 403 {
+		if request(handler, "POST", "/v1/media/"+path, widget, body).Code != 403 {
 			test.Fatal("widget allowed", path)
 		}
 	}

@@ -7,8 +7,6 @@ import (
 	"strconv"
 	"strings"
 
-	"go.yaml.in/yaml/v4"
-
 	"github.com/BenSuskins/homelab/apps/homelab-server/addons/plex"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/media"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/upstream"
@@ -16,35 +14,25 @@ import (
 )
 
 func Definition(area *addon.Area, products *media.Products) addon.Definition {
-	configure := addon.Service(func(connection addon.Connection) []addon.Operation {
+	configure := func(connection addon.Connection) []addon.Operation {
 		products.UseSignIn(plex.Accounts{Transport: connection.Transport})
 		products.UseCatalogue(Catalogue{client{connection}})
-		return append(legacyRoutes(connection, products.Watched), addon.Operation{
+		return []addon.Operation{{
 			Pattern:  "GET /v1/images/t/p/{size}/{file}",
 			Audience: addon.Members,
 			Handle:   poster(connection),
-		})
-	})
-	limit := addon.Options{"limit": addon.Limit}
-	requests := addon.Options{"limit": addon.Limit, "hide_when_empty": addon.Boolean}
+		}}
+	}
 	return addon.Definition{
 		ID:   "seerr",
 		Area: area,
 		Views: []addon.View{
-			{Area: area.ID, Name: "my_requests", Tab: "home", Options: requests},
-			{Area: area.ID, Name: "discovery", Tab: "media", Options: limit},
+			{Area: area.ID, Name: "my_requests", Tab: "home", Options: addon.Options{"limit": addon.Limit, "hide_when_empty": addon.Boolean}},
+			{Area: area.ID, Name: "discovery", Tab: "media", Options: addon.Options{"limit": addon.Limit}},
 			{Area: area.ID, Name: "requests", Tab: "media"},
-			// For apps that predate the media routes. See legacy.go.
-			{Name: "my_requests", Tab: "home", Options: requests},
-			{Name: "discovery", Tab: "media", Options: limit},
-			{Name: "requests", Tab: "media"},
 		},
-		Events: mediaEvents(),
-		Configure: func(node yaml.Node) (addon.Integration, error) {
-			integration, err := configure(node)
-			integration.Public = map[string]any{"discovery": discovery}
-			return integration, err
-		},
+		Events:    mediaEvents(),
+		Configure: addon.Service(configure),
 	}
 }
 

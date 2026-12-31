@@ -3,6 +3,7 @@ package plex
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/BenSuskins/homelab/apps/homelab-server/internal/media"
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
 )
 
@@ -49,24 +51,21 @@ func TestArrivalFailuresAreLoggedByStageWithoutCredentials(t *testing.T) {
 	defer slog.SetDefault(previous)
 	for _, testCase := range []struct {
 		stage, wantStage, category string
-		status                     int
+		reason                     error
 	}{
-		{"timeout", "identity", "timeout", 502},
-		{"unauthorized", "authorize", "http_error", 403},
-		{"not_shared", "authorize", "not_shared", 403},
-		{"invalid", "arrivals", "decode", 502},
+		{"timeout", "identity", "timeout", media.ErrUnavailable},
+		{"unauthorized", "authorize", "http_error", media.ErrNoAccess},
+		{"not_shared", "authorize", "not_shared", media.ErrNoAccess},
+		{"invalid", "arrivals", "decode", media.ErrUnavailable},
 	} {
 		t.Run(testCase.stage, func(t *testing.T) {
 			var logs bytes.Buffer
 			slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
-			handler := legacyArrivals(addon.Connection{Origin: "http://private-host", Transport: failingTransport{testCase.stage}})
-			request := httptest.NewRequest("GET", "/?secret=private-query", nil)
-			request.Header.Set("X-Homelab-Library", "private-credential")
-			response := httptest.NewRecorder()
-			handler(response, request)
+			library := Library{addon.Connection{Origin: "http://private-host", Transport: failingTransport{testCase.stage}}}
+			_, err := library.Arrivals(t.Context(), media.LibraryAccess{Token: "private-credential"})
 			output := logs.String()
-			if response.Code != testCase.status || !strings.Contains(output, `"stage":"`+testCase.wantStage+`"`) || !strings.Contains(output, `"category":"`+testCase.category+`"`) {
-				t.Fatalf("status %d logs %s", response.Code, output)
+			if !errors.Is(err, testCase.reason) || !strings.Contains(output, `"stage":"`+testCase.wantStage+`"`) || !strings.Contains(output, `"category":"`+testCase.category+`"`) {
+				t.Fatalf("error %v logs %s", err, output)
 			}
 			if strings.Contains(output, "private-") {
 				t.Fatalf("sensitive data in log: %s", output)
