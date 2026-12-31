@@ -28,8 +28,9 @@
   vars:
     image: ghcr.io/bensuskins/pubgolf-frontend:latest
 
-# The Cloudflare tunnel joins only this network, so it cannot reach the other
-# containers on the shared homelab network by name.
+# Pub Golf is public, so it and its tunnel stay off the shared homelab network.
+# A compromised container then cannot reach the other containers directly.
+# Traefik and Prometheus use the published host ports, so they are unaffected.
 - name: PUBGOLF-BACKEND - Create tunnel network
   community.docker.docker_network:
     name: pubgolf-tunnel
@@ -45,9 +46,13 @@
     pull: false
     # Match bind-mount ownership instead of the image's internal pubgolf UID.
     user: "{{ puid }}:{{ pgid }}"
+    cap_drop: [ALL]
+    security_opts: ["no-new-privileges:true"]
     networks:
-      - name: homelab
       - name: pubgolf-tunnel
+    # Leave the shared homelab network, which docker_container keeps by default.
+    comparisons:
+      networks: strict
     volumes:
       - "{{ base_dir }}/pubgolf-go:/data"
     ports:

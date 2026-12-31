@@ -14,9 +14,13 @@
     restart_policy: always
     state: started
     pull: false
+    cap_drop: [ALL]
+    security_opts: ["no-new-privileges:true"]
     networks:
-      - name: homelab
       - name: pubgolf-tunnel
+    # Leave the shared homelab network, which docker_container keeps by default.
+    comparisons:
+      networks: strict
     ports:
       - "3003:3000"
     env:

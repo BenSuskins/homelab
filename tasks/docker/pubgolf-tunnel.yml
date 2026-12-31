@@ -24,6 +24,8 @@
         state: started
         pull: false
         read_only: true
+        cap_drop: [ALL]
+        security_opts: ["no-new-privileges:true"]
         networks:
           - name: pubgolf-tunnel
         ports:
