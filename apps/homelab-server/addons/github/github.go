@@ -11,7 +11,7 @@ import (
 
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/upstream"
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 )
 
 func Definition() addon.Definition {

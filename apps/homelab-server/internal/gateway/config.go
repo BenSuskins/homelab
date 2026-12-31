@@ -11,7 +11,7 @@ import (
 
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/access"
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 )
 
 type Config struct {

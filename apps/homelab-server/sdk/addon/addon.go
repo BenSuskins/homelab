@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"slices"
 
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // Component renders a label with a detail value, or a status badge when detail is absent.
