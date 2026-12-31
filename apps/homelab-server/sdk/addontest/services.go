@@ -6,7 +6,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"strconv"
 	"sync"
 )
 
@@ -52,12 +51,11 @@ func (fake Prometheus) ServeHTTP(response http.ResponseWriter, request *http.Req
 			fake.Host,
 		)
 	case "/api/v1/query_range":
-		writeFormatted(
-			response,
-			`{"status":"success","data":{"result":[{"metric":{"host":%q},"values":[[1,"NaN"],[%s,"0.25"]]}]}}`,
-			fake.Host,
-			request.URL.Query().Get("end"),
-		)
+		end := json.Number(request.URL.Query().Get("end"))
+		writeJSON(response, map[string]any{"status": "success", "data": map[string]any{"result": []any{map[string]any{
+			"metric": map[string]string{"host": fake.Host},
+			"values": [][]any{{1, "NaN"}, {end, "0.25"}},
+		}}}})
 	default:
 		http.NotFound(response, request)
 	}
@@ -156,7 +154,7 @@ type Queue struct {
 	mutex       sync.Mutex
 	stopped     bool
 	alternative bool
-	download    int
+	download    string
 }
 
 func (fake *Queue) ServeHTTP(response http.ResponseWriter, request *http.Request) {
@@ -190,14 +188,12 @@ func (fake *Queue) ServeHTTP(response http.ResponseWriter, request *http.Request
 	case "POST /api/v2/transfer/setSpeedLimitsMode":
 		fake.alternative = request.PostFormValue("mode") == "1"
 	case "POST /api/v2/transfer/setDownloadLimit":
-		limit, err := strconv.Atoi(request.PostFormValue("limit"))
-		if err != nil {
-			response.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		fake.download = limit
+		fake.download = request.PostFormValue("limit")
 	case "GET /api/v2/transfer/downloadLimit":
-		writeText(response, strconv.Itoa(fake.download))
+		if fake.download == "" {
+			fake.download = "0"
+		}
+		writeText(response, fake.download)
 	case "GET /api/v2/transfer/uploadLimit":
 		writeText(response, "0")
 	default:
