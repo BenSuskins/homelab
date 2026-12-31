@@ -27,10 +27,13 @@ Home Assistant are also left out. Home Assistant makes its own backups.
 
 ## One-time setup
 
-1. In TrueNAS, share `/mnt/vault/backups` over NFS. Set Maproot User to `root`
-   and allow only the five hosts above.
-2. Add `BACKUP_PASSWORD` (20 or more characters) to the Ansible vault. **Keep a
-   copy in a password manager.** Without it the backups can't be read.
+1. In TrueNAS, share `/mnt/vault/backups` over SMB as `backups`.
+2. Create a TrueNAS user called `homelab-backup` with SMB access, and give it
+   Full Control of the `backups` dataset. It needs no access to anything else.
+3. Add both passwords to the Ansible vault:
+   - `BACKUP_SMB_PASSWORD` is that user's password.
+   - `BACKUP_PASSWORD` (20 or more characters) encrypts the backups. **Keep a copy
+     in a password manager.** Without it the backups can't be read.
 
 ## Run or inspect a backup
 

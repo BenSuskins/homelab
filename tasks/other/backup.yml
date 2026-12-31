@@ -4,14 +4,18 @@
     that:
       - BACKUP_PASSWORD is defined
       - BACKUP_PASSWORD | length >= 20
-    fail_msg: "BACKUP_PASSWORD (20+ characters) must be set in the vault. See docs/BACKUPS.md."
+      - BACKUP_SMB_PASSWORD is defined
+      - BACKUP_SMB_PASSWORD | length > 0
+    fail_msg: >-
+      BACKUP_PASSWORD (20+ characters) and BACKUP_SMB_PASSWORD must be set in the
+      vault. See docs/BACKUPS.md.
     quiet: true
 
 - name: BACKUP - Install packages
   ansible.builtin.apt:
     name:
       - restic
-      - nfs-common
+      - cifs-utils
     state: present
 
 - name: BACKUP - Create private directories
@@ -34,14 +38,25 @@
     group: "{{ username }}"
     mode: "0750"
 
+- name: BACKUP - Write share credentials
+  ansible.builtin.copy:
+    content: |
+      username={{ backup_share_user }}
+      password={{ BACKUP_SMB_PASSWORD }}
+    dest: /etc/homelab-backup/share
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+
 # noauto: the script mounts it only while it runs, so a NAS outage can't hold up
 # a boot, and nothing else on the host can reach the backups in between.
 - name: BACKUP - Define NAS mount
   ansible.posix.mount:
-    src: "{{ backup_export }}"
+    src: "{{ backup_share }}"
     path: "{{ backup_mount }}"
-    fstype: nfs
-    opts: rw,noauto,_netdev,noexec,nosuid,nodev
+    fstype: cifs
+    opts: "credentials=/etc/homelab-backup/share,vers=3.1.1,uid=0,gid=0,file_mode=0600,dir_mode=0700,rw,noauto,_netdev,noexec,nosuid,nodev"
     state: present
 
 - name: BACKUP - Write repository password

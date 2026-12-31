@@ -53,7 +53,8 @@ packages:
 
 # Nightly app data backups, see docs/BACKUPS.md. Every host saves its whole
 # base_dir, except the paths in backup_excludes (relative to base_dir).
-backup_export: "{{ nas_ip }}:/mnt/vault/backups"
+backup_share: "//{{ nas_ip }}/backups"
+backup_share_user: homelab-backup
 backup_mount: /mnt/backups
 backup_excludes: []
 backup_postgres: []

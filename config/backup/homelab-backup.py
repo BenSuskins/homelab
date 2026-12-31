@@ -40,6 +40,8 @@ class Backup:
             "RESTIC_REPOSITORY": str(self.repository),
             "RESTIC_PASSWORD_FILE": config["password_file"],
             "RESTIC_CACHE_DIR": "/var/cache/homelab-backup",
+            # restic's documented workaround for SMB (restic issue 2659).
+            "GODEBUG": "asyncpreemptoff=1",
         }
 
     def restic(self, *arguments, check=True, quiet=False):
