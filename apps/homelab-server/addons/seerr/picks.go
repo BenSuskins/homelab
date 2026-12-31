@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"strconv"
+
+	"github.com/BenSuskins/homelab/apps/homelab-server/internal/media"
 )
 
 type shelf struct {
@@ -97,8 +99,11 @@ func (provider client) picks(response http.ResponseWriter, request *http.Request
 
 	ranking := ranking{excluded: map[identity]bool{}}
 	watched := source{name: "watched"}
-	for _, item := range history(request) {
-		key := identity{item.Type, item.ID}
+	access := media.LibraryAccess{
+		Device: request.Header.Get("X-Homelab-Device"), Token: request.Header.Get("X-Homelab-Library"),
+	}
+	for _, item := range history(ctx, access) {
+		key := identity{string(item.Kind), item.ID}
 		watched.seeds = append(watched.seeds, key)
 		ranking.excluded[key] = true
 	}

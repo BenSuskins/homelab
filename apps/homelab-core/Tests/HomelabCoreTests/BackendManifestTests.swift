@@ -86,7 +86,11 @@ extension BackendManifestTests {
         #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer app-session")
         #expect(request.value(forHTTPHeaderField: "Cookie") == nil)
         #expect(request.value(forHTTPHeaderField: "X-Homelab-Media") == "media-session")
-        #expect(throws: URLError.self) { try backend.routed(search, service: .plex) }
+        let shared = try backend.routed(search, service: .homelab)
+        #expect(shared.url?.absoluteString == "https://lab.example.org/v1/search?query=a%2Bb")
+        let disabled = Data(String(decoding: data, as: UTF8.self).replacingOccurrences(of: "seerr", with: "loki").utf8)
+        let without = try JSONDecoder().decode(Backend.self, from: disabled)
+        #expect(throws: URLError.self) { try without.routed(search, service: .seerr) }
         let external = URLRequest(url: URL(string: "https://provider.example.org/search")!)
         #expect(throws: URLError.self) { try backend.routed(external, service: .seerr) }
     }

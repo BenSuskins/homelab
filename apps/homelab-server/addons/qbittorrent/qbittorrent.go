@@ -16,28 +16,27 @@ import (
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
 )
 
-const name = "qBittorrent"
-
-// Routes offers a download client to the app. It receives the product's display name.
-type Routes func(name string, downloads *media.Downloads) []addon.Operation
-
-func Definition(routes Routes) addon.Definition {
+func Definition(area *addon.Area, products *media.Products) addon.Definition {
 	return addon.Definition{
-		ID: "qbittorrent",
+		ID:   "qbittorrent",
+		Area: area,
 		Views: []addon.View{
-			{Area: "media", Name: "downloads", Tab: "media"},
+			{Area: area.ID, Name: "downloads", Tab: "media"},
 			// For apps that predate the media routes. See legacy.go.
 			{Name: "downloads", Tab: "media"},
 		},
 		SecretEnv: "QBITTORRENT_API_KEY",
 		Configure: addon.Service(func(connection addon.Connection) []addon.Operation {
-			downloads := media.NewDownloads(&client{connection})
-			return append(routes(name, downloads), legacyRoutes(downloads)...)
+			adapter := &client{connection}
+			products.UseDownloads(adapter)
+			return legacyRoutes(media.NewDownloads(adapter))
 		}),
 	}
 }
 
 type client struct{ addon.Connection }
+
+func (c *client) Name() string { return "qBittorrent" }
 
 var errUpstream = errors.New("qBittorrent unavailable")
 

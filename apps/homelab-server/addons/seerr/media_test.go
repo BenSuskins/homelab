@@ -1,6 +1,7 @@
 package seerr
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -9,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/BenSuskins/homelab/apps/homelab-server/addons/plex"
+	"github.com/BenSuskins/homelab/apps/homelab-server/internal/media"
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addontest"
 )
@@ -44,7 +45,9 @@ func (fake *mediaFake) run(test *testing.T, method, path string, status int, tar
 	test.Helper()
 	connection := addon.Connection{Origin: "https://media.test", Transport: addontest.InMemory{Service: fake}}
 	routes := http.NewServeMux()
-	for _, operation := range operations(connection, func(*http.Request) []plex.Seed { return []plex.Seed{{Type: "movie", ID: 10}} }) {
+	for _, operation := range operations(connection, func(context.Context, media.LibraryAccess) []media.TitleID {
+		return []media.TitleID{{Kind: media.Movie, ID: 10}}
+	}) {
 		routes.HandleFunc(operation.Pattern, operation.Handle)
 	}
 	request := httptest.NewRequest(method, "/v1/addons/seerr/"+path, nil)
@@ -261,7 +264,9 @@ func TestOptionalLookupRotatesCookieWithoutCommittingResponse(test *testing.T) {
 	provider.picks(
 		response,
 		request,
-		func(*http.Request) []plex.Seed { return []plex.Seed{{Type: "movie", ID: 10}} },
+		func(context.Context, media.LibraryAccess) []media.TitleID {
+			return []media.TitleID{{Kind: media.Movie, ID: 10}}
+		},
 	)
 	if response.Code != 200 || response.Result().Header.Get("X-Homelab-Media") != "rotated" ||
 		!json.Valid(response.Body.Bytes()) ||

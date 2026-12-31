@@ -1,7 +1,7 @@
 import Observation
 
 @Observable @MainActor
-public final class PlexCredential {
+public final class LibraryCredential {
     public enum Warning: Equatable {
         case saveFailed
         case clearFailed

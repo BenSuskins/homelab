@@ -67,8 +67,17 @@ type Integration struct {
 	Operations func(Connection) []Operation
 }
 
+// Area is a subject that several addons serve together. Its routes are mounted once if
+// any of them is enabled. The addons supply the products behind it.
+type Area struct {
+	ID         string
+	Operations []Operation
+}
+
 type Definition struct {
-	ID    string
+	ID string
+	// Area is optional.
+	Area  *Area
 	Views []View
 	// Events is optional. It adds rows to the Home feed.
 	Events    *Events

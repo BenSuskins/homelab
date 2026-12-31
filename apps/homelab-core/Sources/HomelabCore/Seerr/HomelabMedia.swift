@@ -211,19 +211,16 @@ public struct SeerrRequest: Decodable, Identifiable, Sendable, Equatable {
 
 public struct HomelabMedia: Sendable {
     let transport: any ServerTransport
-    let library: any ServerTransport
     let clientIdentifier: String
     private let tokens: any TokenStoring
     private let baseURL = URL(string: "/")!
 
     public init(
         transport: any ServerTransport = HomelabTransport(),
-        library: any ServerTransport = HomelabTransport(service: .plex),
         clientIdentifier: String = UUID().uuidString,
         tokens: any TokenStoring
     ) {
         self.transport = transport
-        self.library = library
         self.clientIdentifier = clientIdentifier
         self.tokens = tokens
     }
@@ -356,9 +353,9 @@ public struct HomelabMedia: Sendable {
         catch { throw .malformedResponse(String(describing: error)) }
     }
 
-    public func match(_ arrival: PlexArrival) async throws(SeerrFailure) -> SeerrSearchResult? {
-        var query = [URLQueryItem(name: "title", value: arrival.item.grandparentTitle ?? arrival.item.title)]
-        if arrival.item.grandparentTitle != nil { query.append(URLQueryItem(name: "series", value: "1")) }
+    public func match(_ arrival: LibraryArrival) async throws(SeerrFailure) -> SeerrSearchResult? {
+        var query = [URLQueryItem(name: "title", value: arrival.title)]
+        if arrival.kind == .tv { query.append(URLQueryItem(name: "series", value: "1")) }
         return try await decode("match", query: query, as: SearchPayload.self).results.first
     }
 

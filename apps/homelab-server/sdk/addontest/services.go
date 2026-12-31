@@ -103,9 +103,12 @@ func (fake Plex) ServeHTTP(response http.ResponseWriter, request *http.Request) 
 	case "/library/sections/1/all":
 		writeFormatted(
 			response,
-			`{"MediaContainer":{"Metadata":[{"ratingKey":"1","title":%q,"addedAt":12}]}}`,
+			`{"MediaContainer":{"Metadata":[{"ratingKey":"1","title":%q,"addedAt":12,"thumb":"/library/metadata/1/thumb/12"}]}}`,
 			fake.Title,
 		)
+	case "/library/metadata/1/thumb/12":
+		response.Header().Set("Content-Type", "image/jpeg")
+		writeText(response, "poster")
 	default:
 		http.NotFound(response, request)
 	}
@@ -146,7 +149,8 @@ func (fake *Seerr) ServeHTTP(response http.ResponseWriter, request *http.Request
 		}
 		writeJSON(response, map[string]any{"results": fake.requests, "pageInfo": map[string]int{"results": len(fake.requests)}})
 	default:
-		http.NotFound(response, request)
+		// Seerr takes Plex accounts, so its sign-in goes to Plex.
+		Plex{}.ServeHTTP(response, request)
 	}
 }
 

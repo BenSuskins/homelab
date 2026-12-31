@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/BenSuskins/homelab/apps/homelab-server/internal/media"
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
 )
 
@@ -53,18 +54,22 @@ func TestLibraryUsesOnlyConfiguredServer(test *testing.T) {
 	response := httptest.NewRecorder()
 	request := httptest.NewRequest("GET", "/", nil)
 	request.Header.Set("X-Homelab-Library", "person")
-	arrivals(connection)(response, request)
+	legacyArrivals(connection)(response, request)
 	if response.Code != 200 || !strings.Contains(response.Body.String(), expected) ||
 		strings.Contains(response.Body.String(), "secret") {
 		test.Fatalf("unexpected library response %d %s", response.Code, response.Body.String())
 	}
-	var history History
-	if history.Watched(request) != nil {
+	products := new(media.Products)
+	access := media.LibraryAccess{Token: "person"}
+	if products.Watched(request.Context(), access) != nil {
 		test.Fatal("disabled library returned history")
 	}
-	history.connection.Store(&connection)
-	seeds := history.Watched(request)
-	if len(seeds) != 1 || seeds[0].Type != "tv" || seeds[0].ID != 42 {
-		test.Fatal(seeds)
+	products.UseLibrary(Library{connection})
+	titles := products.Watched(request.Context(), access)
+	if len(titles) != 1 || titles[0] != (media.TitleID{Kind: media.Series, ID: 42}) {
+		test.Fatal(titles)
+	}
+	if products.Watched(request.Context(), media.LibraryAccess{}) != nil {
+		test.Fatal("history without a grant")
 	}
 }

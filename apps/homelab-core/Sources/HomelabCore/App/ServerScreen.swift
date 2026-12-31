@@ -33,9 +33,16 @@ public struct ScreenEmpty: Decodable, Sendable {
     public let title, message, symbol: String
 }
 
+public struct ScreenLink: Decodable, Sendable {
+    public let label, symbol: String
+    public let url: URL
+}
+
 /// A refusal from the server, in the server's own words where it sent any.
 public struct ScreenFailure: Error, Equatable {
     public let message: String
+
+    init(message: String) { self.message = message }
 
     init(response: ServerResponse) {
         struct Payload: Decodable { let message: String }
@@ -52,13 +59,26 @@ public struct ScreenFailure: Error, Equatable {
 /// Loads screens and posts their actions. Paths come from the server, relative to /v1.
 public struct ScreenClient: Sendable {
     private let transport: any ServerTransport
+    private let headers: [String: String]
 
-    public init(transport: any ServerTransport = HomelabTransport(service: .homelab)) {
+    public init(
+        transport: any ServerTransport = HomelabTransport(service: .homelab), headers: [String: String] = [:]
+    ) {
         self.transport = transport
+        self.headers = headers
     }
 
     public func load<Screen: Decodable>(_ path: String) async throws -> Screen {
-        let data = try await send(path, method: "GET")
+        try JSONDecoder().decode(Screen.self, from: await data(path))
+    }
+
+    public func data(_ path: String) async throws -> Data {
+        try await send(path, method: "GET")
+    }
+
+    /// Posts and reads the screen that comes back.
+    public func submit<Screen: Decodable>(_ path: String) async throws -> Screen {
+        let data = try await send(path, method: "POST")
         return try JSONDecoder().decode(Screen.self, from: data)
     }
 
@@ -72,6 +92,7 @@ public struct ScreenClient: Sendable {
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.httpBody = body
+        for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
         let response = try await transport.send(request)
         guard (200..<300).contains(response.statusCode) else { throw ScreenFailure(response: response) }
         return response.data

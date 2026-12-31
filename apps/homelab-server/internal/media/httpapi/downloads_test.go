@@ -17,6 +17,8 @@ type fakeClient struct {
 	items []media.Download
 }
 
+func (f fakeClient) Name() string { return "Client" }
+
 func (f fakeClient) List(context.Context) ([]media.Download, error) { return f.items, nil }
 
 func (f fakeClient) Speeds(context.Context) (media.Speeds, error) {
@@ -29,7 +31,7 @@ func TestPageWithoutSpeedsStillShowsTheQueue(test *testing.T) {
 		{ID: "a", Name: "Broken", State: media.MissingFiles, Progress: 0.5, Position: 2},
 	}}
 	response := httptest.NewRecorder()
-	downloads{"Client", media.NewDownloads(client)}.page(response, httptest.NewRequest(http.MethodGet, "/", nil))
+	downloads{media.NewDownloads(client)}.page(response, httptest.NewRequest(http.MethodGet, "/", nil))
 	var page downloadsPage
 	if err := json.Unmarshal(response.Body.Bytes(), &page); err != nil {
 		test.Fatal(err)

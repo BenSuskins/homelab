@@ -1,24 +1,25 @@
 package plex
 
 import (
+	"context"
 	"encoding/json"
-	"errors"
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
 	"time"
 
-	"github.com/BenSuskins/homelab/apps/homelab-server/internal/upstream"
-	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
+	"github.com/BenSuskins/homelab/apps/homelab-server/internal/media"
 )
 
-func SignIn(connection addon.Connection, id string) []addon.Operation {
-	base := "/v1/addons/" + id + "/login"
-	return []addon.Operation{
-		{Pattern: "POST " + base, Audience: addon.Members, Handle: login(connection, false)},
-		{Pattern: "GET " + base + "/{id}", Audience: addon.Members, Handle: login(connection, true)},
-	}
-}
+// defaultGrantLife applies when Plex doesn't say how long a code lasts.
+const defaultGrantLife = 300 * time.Second
+
+// Accounts signs people in with their Plex account. Seerr accepts the same grant,
+// so it works without a configured Plex server.
+type Accounts struct{ Transport http.RoundTripper }
+
+func (a Accounts) Name() string { return productName }
 
 type plexPIN struct {
 	ID              int
@@ -26,73 +27,58 @@ type plexPIN struct {
 	Expires         int `json:"expires_in"`
 }
 
-func login(connection addon.Connection, poll bool) http.HandlerFunc {
-	return func(response http.ResponseWriter, request *http.Request) {
-		outbound, identifier, err := pinRequest(request, poll)
-		if err != nil {
-			response.WriteHeader(400)
-			return
-		}
-		outbound.Header = plexHeaders(request)
-		result, err := connection.Transport.RoundTrip(outbound)
-		if err != nil {
-			response.WriteHeader(502)
-			return
-		}
-		defer func() {
-			if err := result.Body.Close(); err != nil {
-				slog.Error("Failed to close connection")
-			}
-		}()
-		var pin plexPIN
-		if result.StatusCode/100 != 2 || json.NewDecoder(result.Body).Decode(&pin) != nil {
-			response.WriteHeader(502)
-			return
-		}
-		response.Header().Set("Content-Type", "application/json")
-		if poll {
-			if err := json.NewEncoder(response).Encode(map[string]string{"token": pin.AuthToken}); err != nil {
-				slog.Error("Failed to write JSON response")
-			}
-			return
-		}
-		writeGrant(response, identifier, pin)
+func (a Accounts) Begin(ctx context.Context, device string) (media.Grant, error) {
+	pin, err := a.pin(ctx, http.MethodPost, "?strong=true", device)
+	if err != nil {
+		return media.Grant{}, err
 	}
-}
-
-func pinRequest(request *http.Request, poll bool) (*http.Request, string, error) {
-	identifier := request.Header.Get("X-Homelab-Device")
-	if identifier == "" {
-		return nil, "", errors.New("missing device identifier")
-	}
-	path := "/api/v2/pins?strong=true"
-	if poll {
-		path = upstream.NumericPath(request, "/api/v2/pins/{id}")
-	}
-	if path == "" {
-		return nil, "", errors.New("invalid pin identifier")
-	}
-	outbound, err := http.NewRequestWithContext(request.Context(), request.Method, "https://plex.tv"+path, nil)
-	return outbound, identifier, err
-}
-
-func writeGrant(response http.ResponseWriter, identifier string, pin plexPIN) {
 	if pin.ID <= 0 || pin.Code == "" {
-		response.WriteHeader(502)
-		return
+		return media.Grant{}, media.ErrUnavailable
 	}
-	if pin.Expires <= 0 {
-		pin.Expires = 300
+	life := time.Duration(pin.Expires) * time.Second
+	if life <= 0 {
+		life = defaultGrantLife
 	}
 	params := url.Values{
-		"clientID":                 {identifier},
+		"clientID":                 {device},
 		"code":                     {pin.Code},
 		"context[device][product]": {"Homelab iOS"},
 	}
-	if err := json.NewEncoder(response).Encode(map[string]any{
-		"id": pin.ID, "authorizationURL": "https://app.plex.tv/auth#?" + params.Encode(),
-		"expiresAt": time.Now().Unix() + int64(pin.Expires),
-	}); err != nil {
-		slog.Error("Failed to write JSON response")
+	return media.Grant{
+		ID: pin.ID, URL: "https://app.plex.tv/auth#?" + params.Encode(), Expires: time.Now().Add(life),
+	}, nil
+}
+
+func (a Accounts) Token(ctx context.Context, device string, grant int) (string, error) {
+	pin, err := a.pin(ctx, http.MethodGet, "/"+strconv.Itoa(grant), device)
+	return pin.AuthToken, err
+}
+
+func (a Accounts) pin(ctx context.Context, method, suffix, device string) (plexPIN, error) {
+	var pin plexPIN
+	if device == "" {
+		return pin, media.ErrInvalid
 	}
+	outbound, err := http.NewRequestWithContext(ctx, method, "https://plex.tv/api/v2/pins"+suffix, nil)
+	if err != nil {
+		return pin, media.ErrInvalid
+	}
+	outbound.Header = plexHeaders(device)
+	result, err := a.Transport.RoundTrip(outbound)
+	if err != nil {
+		return pin, media.ErrUnavailable
+	}
+	defer func() {
+		if err := result.Body.Close(); err != nil {
+			slog.Error("Failed to close connection")
+		}
+	}()
+	// Plex forgets a code once it expires.
+	if method == http.MethodGet && result.StatusCode == http.StatusNotFound {
+		return pin, media.ErrExpired
+	}
+	if result.StatusCode/100 != 2 || json.NewDecoder(result.Body).Decode(&pin) != nil {
+		return pin, media.ErrUnavailable
+	}
+	return pin, nil
 }

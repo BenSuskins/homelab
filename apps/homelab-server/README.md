@@ -177,7 +177,7 @@ layout:
       - view: homelab.events
     deployments: [github.workflows, github.run_history, github.pull_requests]
     health: [prometheus.services, prometheus.hosts, loki.logs]
-    media: [seerr.discovery, seerr.requests, plex.recently_added, media.downloads, qbittorrent.downloads]
+    media: [seerr.discovery, seerr.requests, media.recently_added, plex.recently_added, media.downloads, qbittorrent.downloads]
   widgets: [github.status, github.pull_requests, prometheus.health]
 ```
 
@@ -188,8 +188,9 @@ Without it, Home features one workflow and Deployments retains its existing
 cards. The optional refresh interval applies while Home is open, from 10s to
 1h. Invalid options, unavailable views and duplicate placements fail startup.
 
-`media.downloads` replaces `qbittorrent.downloads`. A custom layout needs both
-until every phone has an app built after this change.
+`media.downloads` replaces `qbittorrent.downloads`, and `media.recently_added`
+replaces `plex.recently_added`. A custom layout needs both of each until every
+phone has an app built after this change.
 
 ## Home feed
 
@@ -291,6 +292,16 @@ update. A failed request returns a `message` to show.
 `GET /v1/media/downloads` returns the Downloads screen. If speed limits can't be
 read within three seconds, it returns the queue with a notice. The older
 `/v1/addons/qbittorrent` routes serve existing app builds until they are removed.
+
+`GET /v1/media/library` lists recent additions, with their artwork under
+`/library/artwork/{id}`. `GET /v1/media/sign-in` describes the sign-in, `POST`
+starts one and `GET /sign-in/{id}` returns a token once the person approves it.
+The phone keeps that token and sends it as `X-Homelab-Library`. The older
+`/v1/addons/plex` routes also serve existing app builds until they are removed.
+
+Each media addon hands its adapter to `media.Products` when it is mounted, and
+shares one `addon.Area` that owns the routes. A route whose product is not
+enabled returns 404.
 
 ### Media responses
 
