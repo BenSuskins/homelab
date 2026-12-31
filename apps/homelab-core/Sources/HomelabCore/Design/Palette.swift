@@ -154,7 +154,7 @@ public struct Palette: Sendable, Equatable {
         case "hosts", "cpu": accent
         case "services", "load": inProgress
         case "pulls", "memory": .pink
-        case "disk": .orange
+        case "disk", "requests": .orange
         default: textSecondary
         }
     }

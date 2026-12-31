@@ -38,11 +38,16 @@ final class MediaStore {
 
     private(set) var discover: DiscoverPage?
     private(set) var discoverFailure: String?
+    /// Pages of titles and genres, and why some didn't load, by their paths.
     private(set) var titles: [String: TitlesPage] = [:]
     private(set) var genres: [String: GenresPage] = [:]
-    private(set) var rowFailures: [String: String] = [:]
-    private var loadingRows: Set<String> = []
-    private(set) var shelves: [SuggestionsPage.Shelf] = []
+    private(set) var pageFailures: [String: String] = [:]
+    private var loadingPages: Set<String> = []
+    private(set) var suggestions: SuggestionsPage?
+
+    /// The counts for downloads and requests. Downloads need no sign-in to media.
+    private(set) var activity: ActivityPage?
+    private(set) var activityFailure: String?
 
     private var lastSearch = ""
     private(set) var isSearching = false
@@ -126,6 +131,18 @@ extension MediaStore {
         }
     }
 
+    /// Finishes the sign-in once the person approves it in the browser.
+    func waitForSignIn() async {
+        guard let grant = signInGrant else { return }
+        while !Task.isCancelled, signInGrant?.id == grant.id {
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            if let token = await pollSignIn() {
+                await completeSignIn(using: token)
+                return
+            }
+        }
+    }
+
     func completeSignIn(using token: String) async {
         do {
             if usesCatalogue { _ = try await screens.post("media/session", form: ["token": token]) }
@@ -168,9 +185,11 @@ extension MediaStore {
         sessionID = UUID()
         titles = [:]
         genres = [:]
-        rowFailures = [:]
-        loadingRows = []
-        shelves = []
+        pageFailures = [:]
+        loadingPages = []
+        suggestions = nil
+        activity = nil
+        activityFailure = nil
         lastSearch = ""
         isSearching = false
         searchPage = nil
@@ -244,25 +263,30 @@ extension MediaStore {
             catch { discoverFailure = message(for: error) }
         }
         await withTaskGroup(of: Void.self) { group in
-            for row in discover?.rows ?? [] {
-                group.addTask { await self.refresh(row, onlyMissing: onlyMissing) }
+            for section in discover?.sections ?? [] {
+                group.addTask { await self.refreshTitles(section.featured, onlyMissing: onlyMissing) }
             }
         }
     }
 
-    func refresh(_ row: DiscoverPage.Row, onlyMissing: Bool = false) async {
-        if onlyMissing, titles[row.path] != nil || genres[row.path] != nil { return }
-        guard isSignedIn, loadingRows.insert(row.path).inserted else { return }
-        defer { loadingRows.remove(row.path) }
-        rowFailures[row.path] = nil
-        do {
-            if row.genres {
-                if let page: GenresPage = try await load(row.path) { genres[row.path] = page }
-            } else if let page: TitlesPage = try await load(row.path) {
-                titles[row.path] = page
-            }
-        } catch {
-            rowFailures[row.path] = message(for: error)
+    func refreshTitles(_ path: String, onlyMissing: Bool = false) async {
+        if onlyMissing, titles[path] != nil { return }
+        if let page: TitlesPage = await reload(path) { titles[path] = page }
+    }
+
+    func refreshGenres(_ path: String) async {
+        if let page: GenresPage = await reload(path) { genres[path] = page }
+    }
+
+    /// Keeps the failure for the screen to show. The result is nil then, or if it is already loading.
+    private func reload<Page: Decodable & Sendable>(_ path: String) async -> Page? {
+        guard isSignedIn, loadingPages.insert(path).inserted else { return nil }
+        defer { loadingPages.remove(path) }
+        pageFailures[path] = nil
+        do { return try await load(path) }
+        catch {
+            pageFailures[path] = message(for: error)
+            return nil
         }
     }
 
@@ -273,7 +297,7 @@ extension MediaStore {
         let page: SuggestionsPage? = try? await load(path, using: ScreenClient(
             transport: transport, headers: library.headers(token: libraryCredential.token), session: sessionTokens
         ))
-        if let page { shelves = page.shelves }
+        if let page { suggestions = page }
     }
 
     func search(_ query: String) async {
@@ -302,6 +326,18 @@ extension MediaStore {
 // MARK: Titles and requests
 
 extension MediaStore {
+    func refreshActivity() async {
+        guard !isRestoring else { return }
+        let session = sessionID
+        activityFailure = nil
+        do {
+            let page: ActivityPage = try await screens.load(ActivityPage.path)
+            if session == sessionID, !Task.isCancelled { activity = page }
+        } catch {
+            if session == sessionID, !Task.isCancelled { activityFailure = message(for: error) }
+        }
+    }
+
     func titlePage(_ path: String) async throws -> TitlePage? { try await load(path) }
 
     func requestsPage(_ path: String) async throws -> RequestsPage? { try await load(path) }

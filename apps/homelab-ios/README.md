@@ -122,8 +122,8 @@ inferred it.
 
 ### Request progress
 
-Pull to refresh Media, the request list or an individual requested title.
-When the catalogue includes queue data, request posters and details show the transfer
+Pull to refresh Media or the request list. The list groups requests by what is
+left to do. When the catalogue includes queue data, its rows and the title's page show the transfer
 stage and, where sizes are known, the percentage of queued bytes downloaded.
 The figure covers the current queue for the requested quality and seasons.
 A downloaded file can still be waiting for library import. Only a single
@@ -143,21 +143,23 @@ If an action fails, check the
 queue before trying again. The queue includes all torrents visible to the
 signed-in qBittorrent account, including other users' downloads.
 
-The queue refreshes every eight seconds while visible. A library label reflects
-the last matching personal request reading, not proof of a successful import.
+The queue refreshes every eight seconds while visible. Tap one
+for its release name, exact figures and library label, which reflects the last
+matching personal request reading, not proof of a successful import.
 Retry asks stalled trackers to reannounce or rechecks files on errors.
 Removing a torrent keeps files unless you separately confirm deletion.
 
 #### Queue and speed controls
 
-Pause all and Resume all ask for confirmation. They apply to the whole
+The menu at the top of Downloads holds Pause all and Resume all, which ask for
+confirmation. They apply to the whole
 qBittorrent server, including seeds. Resume all also restarts torrents
 that were paused individually. Removal is always limited to one torrent.
 
 The server sends this screen's buttons, wording and confirmations. The app draws
 them and posts the chosen action back.
 
-Turtle mode switches to qBittorrent's alternative speed limits. Tap Download
+Speed limits has a page of its own. Turtle mode switches to qBittorrent's alternative speed limits. Tap Download
 or Upload to change that direction for the active profile in KiB/s. Enter
 0 for unlimited. Switching profiles preserves each profile's settings.
 If a schedule switches profiles during editing, reopen the editor to check

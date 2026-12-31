@@ -34,49 +34,65 @@ struct MediaGenresView: View {
                     }
                 }
                 .screenMargins()
-            } else if let failure = media.rowFailures[row.path] {
-                RequestFailure(message: failure) { await media.refresh(row) }
+            } else if let failure = media.pageFailures[row.path] {
+                RequestFailure(message: failure) { await media.refreshGenres(row.path) }
                     .padding(.horizontal, Metrics.gutter)
             } else {
                 SkeletonGrid(poster: SkeletonPoster(aspectRatio: 16.0 / 9, titleLines: 1))
                     .skeleton("Loading genres")
                     .screenMargins()
-                    .task { await media.refresh(row) }
+                    .task { await media.refreshGenres(row.path) }
             }
         }
         .pushedScreen(row.title)
     }
 }
 
+/// Every suggestion, on shelves that say why it was picked.
+struct MediaSuggestionsView: View {
+    @Environment(MediaStore.self) private var media
+    @State private var selection: MediaTitle?
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
+                if let shelves = media.suggestions?.shelves {
+                    ForEach(shelves) { shelf in
+                        VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
+                            SectionHeader(shelf.title)
+                            PosterStrip(items: shelf.titles, select: { selection = $0 }, tile: { title in
+                                MediaPosterTile(title: title)
+                            })
+                        }
+                    }
+                } else {
+                    EmptyState(title: "No suggestions", message: "Return to Media to refresh them.")
+                }
+            }
+            .screenMargins()
+        }
+        .pushedScreen(media.suggestions?.title ?? "For you")
+        .sheet(item: $selection) { title in
+            NavigationStack { MediaDetailView(title: title, media: media) }
+                .presentationDetents([.large])
+        }
+    }
+}
+
 struct MediaArrivalsView: View {
     @Environment(MediaStore.self) private var media
-    @Environment(\.dynamicTypeSize) private var textSize
     @State private var selection: LibraryArrival?
-
-    private var columns: [GridItem] { posterColumns(for: textSize) }
 
     var body: some View {
         ScrollView {
             if let arrivals = media.arrivals, !arrivals.isEmpty {
-                LazyVGrid(columns: columns, alignment: .leading, spacing: 20) {
-                    ForEach(arrivals) { arrival in
-                        Button { selection = arrival } label: {
-                            PosterTile(title: arrival.title,
-                                       subtitle: arrival.subtitle) {
-                                LibraryPoster(arrival: arrival)
-                            }
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .screenMargins()
+                PosterGrid(items: arrivals, select: { selection = $0 }, tile: { ArrivalTile(arrival: $0) })
+                    .screenMargins()
             } else if let failure = media.arrivalsFailure {
-                RequestFailure(message: failure) {
-                    await media.refreshArrivals()
-                }
-                .padding(.horizontal, Metrics.gutter)
+                RequestFailure(message: failure) { await media.refreshArrivals() }
+                    .padding(.horizontal, Metrics.gutter)
             } else {
-                SkeletonGrid()
+                SkeletonGrid(poster: SkeletonPoster(titleLines: 1))
                     .skeleton("Loading recent additions")
                     .screenMargins()
                     .task { await media.refreshArrivals() }
@@ -92,7 +108,6 @@ struct MediaArrivalsView: View {
 
 struct MediaTitlesView: View {
     @Environment(MediaStore.self) private var media
-    @Environment(\.dynamicTypeSize) private var textSize
 
     let row: DiscoverPage.Row
     @State private var titles: [MediaTitle]?
@@ -128,12 +143,7 @@ struct MediaTitlesView: View {
     @ViewBuilder private var content: some View {
         let shown = titles ?? media.titles[row.path]?.titles ?? []
         if !shown.isEmpty {
-            LazyVGrid(columns: posterColumns(for: textSize), alignment: .leading, spacing: 20) {
-                ForEach(shown) { title in
-                    Button { selection = title } label: { MediaPosterTile(title: title) }
-                        .buttonStyle(.plain)
-                }
-            }
+            PosterGrid(items: shown, select: { selection = $0 }, tile: { MediaPosterTile(title: $0) })
         } else if let empty, failure == nil {
             EmptyState(title: empty.title, message: empty.message, symbol: empty.symbol)
         }

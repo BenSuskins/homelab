@@ -7,8 +7,9 @@ public struct LibraryPage: Decodable, Sendable {
 
 public struct LibraryArrival: Decodable, Identifiable, Sendable {
     public struct Detail: Decodable, Sendable {
-        public let heading: String
-        public let lines: [String]
+        /// Names the episode, for an arrival that is one.
+        public let caption: String?
+        public let overview: String?
         public let link: ScreenLink
     }
 

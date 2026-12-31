@@ -3,10 +3,9 @@ import SwiftUI
 
 struct MediaRequestsView: View {
     @Environment(MediaStore.self) private var media
-    @Environment(\.dynamicTypeSize) private var textSize
     @State private var path = RequestsPage.path
     @State private var page: RequestsPage?
-    @State private var requests: [RequestsPage.Request] = []
+    @State private var sections: [RequestsPage.Section] = []
     @State private var next: String?
     @State private var failure: String?
     @State private var load: UUID?
@@ -14,26 +13,22 @@ struct MediaRequestsView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: Metrics.cardSpacing) {
+            LazyVStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
                 if media.isRestoring {
-                    SkeletonGrid().skeleton("Restoring media session")
+                    skeleton.skeleton("Restoring media session")
                 } else if !media.isSignedIn {
                     EmptyState(title: "Media is signed out", message: "Return to Media to sign in.")
                 } else {
-                    ForEach(page?.filters ?? []) { filter in picker(filter) }
                     if let failure { RequestFailure(message: failure) { await reload() } }
                     list
                 }
             }
             .screenMargins()
         }
-        .pushedScreen(page?.title ?? "Your requests")
+        .pushedScreen(page?.title ?? "Requests")
         .toolbar {
-            if media.isSignedIn {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Refresh requests", systemImage: "arrow.clockwise") { Task { await reload() } }
-                        .disabled(load != nil)
-                }
+            if media.isSignedIn, let page, !page.filters.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) { filterMenu(page) }
             }
         }
         // Before the sheet, which would otherwise refresh when pulled down.
@@ -48,39 +43,62 @@ struct MediaRequestsView: View {
     }
 
     @ViewBuilder private var list: some View {
-        if requests.isEmpty {
+        let shown = sections.filter { !$0.requests.isEmpty }
+        if shown.isEmpty {
             if load != nil || page == nil && failure == nil {
-                SkeletonGrid().skeleton("Loading requests")
+                skeleton.skeleton("Loading requests")
             } else if let empty = page?.empty, failure == nil {
                 EmptyState(title: empty.title, message: empty.message, symbol: empty.symbol)
             }
         } else {
-            LazyVGrid(columns: posterColumns(for: textSize), alignment: .leading, spacing: 20) {
-                ForEach(requests) { request in
-                    Button { selection = request } label: {
-                        RequestPosterTile(request: request, card: request.card.flatMap { media.cards[$0] })
+            ForEach(shown) { section in
+                VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
+                    SectionHeader(section.heading)
+                    RowCard(dividerInset: Metrics.textInset(after: RequestRow.posterWidth)) {
+                        ForEach(section.requests) { request in row(request) }
                     }
-                    .buttonStyle(.plain)
-                    .task(id: request.id) { await media.loadCard(for: request) }
                 }
             }
             if let next {
                 Button("Load more requests") { Task { await fetch(next, appending: true) } }
+                    .frame(maxWidth: .infinity, minHeight: 44)
                     .disabled(load != nil)
             }
         }
     }
 
-    @ViewBuilder
-    private func picker(_ filter: ScreenFilter) -> some View {
-        let choice = Picker(filter.label, selection: Binding(
-            get: { filter.selected },
-            set: { value in if let page { path = page.path(choosing: value, for: filter.name) } }
-        )) {
-            ForEach(filter.options, id: \.value) { Text($0.label).tag($0.value) }
+    private func row(_ request: RequestsPage.Request) -> some View {
+        Button { selection = request } label: {
+            RequestRow(request: request, card: request.card.flatMap { media.cards[$0] })
         }
+        .buttonStyle(.plain)
+        .task(id: request.id) { await media.loadCard(for: request) }
+    }
+
+    private var skeleton: some View {
+        VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
+            SectionHeader("On the way")
+            SkeletonRows(count: 6)
+        }
+    }
+
+    private func filterMenu(_ page: RequestsPage) -> some View {
+        Menu {
+            ForEach(page.filters) { filter in
+                Picker(filter.label, selection: Binding(
+                    get: { filter.selected },
+                    set: { path = page.path(choosing: $0, for: filter.name) }
+                )) {
+                    ForEach(filter.options) { Text($0.label).tag($0.value) }
+                }
+            }
+        } label: {
+            Label("Filter", systemImage: page.filtered
+                ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+        }
+        .pickerStyle(.inline)
         .disabled(load != nil)
-        if filter.isMenu { choice.pickerStyle(.menu) } else { choice.pickerStyle(.segmented) }
+        .accessibilityValue(page.filtered ? "On" : "Off")
     }
 
     /// The page for this request, under whatever name and poster are known so far.
@@ -88,7 +106,7 @@ struct MediaRequestsView: View {
         guard let path = request.path else { return nil }
         let card = request.card.flatMap { media.cards[$0] }
         return MediaTitle(path: path, title: card?.title ?? request.title, overview: card?.overview,
-                          poster: card?.poster, badge: request.badge)
+                          poster: card?.poster, badge: nil)
     }
 
     private func reload() async { await fetch(path, appending: false) }
@@ -100,10 +118,7 @@ struct MediaRequestsView: View {
         defer { if load == current { load = nil } }
         do {
             guard let latest = try await media.requestsPage(path), load == current else { return }
-            var updated = appending ? requests : []
-            var seen = Set(updated.map(\.id))
-            updated.append(contentsOf: latest.requests.filter { seen.insert($0.id).inserted })
-            requests = updated
+            sections = appending ? RequestsPage.join(sections, latest.sections) : latest.sections
             next = latest.next
             if !appending { page = latest }
         } catch {
@@ -113,32 +128,33 @@ struct MediaRequestsView: View {
     }
 }
 
-struct RequestStatusRow: View {
+/// The title and what it is waiting for, beside a small poster.
+private struct RequestRow: View {
+    static let posterWidth: CGFloat = 44
+
     @Environment(\.palette) private var palette
-    let status: RequestStatus
+    let request: RequestsPage.Request
+    let card: MediaTitle?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { badges }
-                VStack(alignment: .leading, spacing: 8) { badges }
+        HStack(spacing: Metrics.rowSpacing) {
+            MediaArtwork(path: card?.poster, aspectRatio: 2.0 / 3, size: "w185")
+                .frame(width: Self.posterWidth)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(card?.title ?? request.title)
+                    .font(Typeface.headline)
+                    .foregroundStyle(palette.textPrimary)
+                if let detail = request.detail {
+                    Text(detail)
+                        .font(Typeface.caption)
+                        .foregroundStyle(palette.color(forTone: request.tone ?? ""))
+                }
             }
-            if let transfer = status.transfer {
-                Text(transfer)
-                    .font(Typeface.caption.monospacedDigit())
-                    .foregroundStyle(palette.textSecondary)
-            }
-            if let progress = status.progress {
-                ProgressView(value: progress)
-                    .tint(palette.inProgress)
-                    .accessibilityHidden(true)
-            }
+            .multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+            RowAccessory()
         }
-    }
-
-    @ViewBuilder private var badges: some View {
-        ForEach(Array(status.badges.enumerated()), id: \.offset) { _, badge in
-            ComponentPill(component: badge)
-        }
+        .cardRow()
+        .accessibilityElement(children: .combine)
     }
 }
