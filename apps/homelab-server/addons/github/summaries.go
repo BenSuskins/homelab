@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -54,14 +55,28 @@ type pull struct {
 	URL       string                 `json:"url"`
 }
 
-func (provider client) pulls(response http.ResponseWriter, request *http.Request) {
+func (p pull) author() string {
+	if p.Author.Login == "" {
+		return "ghost"
+	}
+	return p.Author.Login
+}
+
+func (p pull) readiness() string {
+	readiness := strings.ToLower(p.Mergeable)
+	if readiness != "mergeable" && readiness != "conflicting" {
+		return "unknown"
+	}
+	return readiness
+}
+
+func (provider client) open(ctx context.Context) ([]pull, error) {
 	owner, name, _ := strings.Cut(provider.Repository, "/")
 	body, err := json.Marshal(
 		map[string]any{"query": openPulls, "variables": map[string]string{"owner": owner, "name": name}},
 	)
 	if err != nil {
-		response.WriteHeader(500)
-		return
+		return nil, err
 	}
 	var result struct {
 		Errors []json.RawMessage
@@ -69,25 +84,27 @@ func (provider client) pulls(response http.ResponseWriter, request *http.Request
 			Repository struct{ PullRequests struct{ Nodes []pull } }
 		}
 	}
-	err = provider.fetch(request.Context(), "POST", "/graphql", bytes.NewReader(body), &result)
+	if err := provider.fetch(ctx, "POST", "/graphql", bytes.NewReader(body), &result); err != nil {
+		return nil, err
+	}
 	nodes := result.Data.Repository.PullRequests.Nodes
-	if err != nil || len(result.Errors) != 0 || nodes == nil {
+	if len(result.Errors) != 0 || nodes == nil {
+		return nil, errors.New("GitHub sent no pull requests")
+	}
+	return nodes, nil
+}
+
+func (provider client) pulls(response http.ResponseWriter, request *http.Request) {
+	nodes, err := provider.open(request.Context())
+	if err != nil {
 		response.WriteHeader(502)
 		return
 	}
 	summaries := make([]map[string]any, 0, len(nodes))
 	for _, node := range nodes {
-		author := node.Author.Login
-		if author == "" {
-			author = "ghost"
-		}
-		readiness := strings.ToLower(node.Mergeable)
-		if readiness != "mergeable" && readiness != "conflicting" {
-			readiness = "unknown"
-		}
 		summaries = append(summaries, map[string]any{
-			"number": node.Number, "title": node.Title, "authorLogin": author, "isDraft": node.Draft,
-			"readiness": readiness, "createdAt": node.CreatedAt, "url": node.URL,
+			"number": node.Number, "title": node.Title, "authorLogin": node.author(), "isDraft": node.Draft,
+			"readiness": node.readiness(), "createdAt": node.CreatedAt, "url": node.URL,
 		})
 	}
 	response.Header().Set("Content-Type", "application/json")
@@ -126,6 +143,21 @@ func (workflow run) status() string {
 	}
 }
 
+func (provider client) recent(ctx context.Context, workflow string, limit int) ([]run, error) {
+	query := url.Values{"branch": {provider.Branch}, "per_page": {strconv.Itoa(limit)}}
+	route := "/repos/" + provider.Repository + "/actions/workflows/" + workflow + "/runs?" + query.Encode()
+	var result struct {
+		Runs []run `json:"workflow_runs"`
+	}
+	if err := provider.fetch(ctx, "GET", route, nil, &result); err != nil {
+		return nil, err
+	}
+	if result.Runs == nil {
+		return nil, errors.New("GitHub sent no runs")
+	}
+	return result.Runs, nil
+}
+
 func (provider client) runs(response http.ResponseWriter, request *http.Request) {
 	workflow := request.PathValue("workflow")
 	limit, err := strconv.Atoi(request.URL.Query().Get("limit"))
@@ -133,17 +165,13 @@ func (provider client) runs(response http.ResponseWriter, request *http.Request)
 		response.WriteHeader(400)
 		return
 	}
-	query := url.Values{"branch": {provider.Branch}, "per_page": {strconv.Itoa(limit)}}
-	route := "/repos/" + provider.Repository + "/actions/workflows/" + workflow + "/runs?" + query.Encode()
-	var result struct {
-		Runs []run `json:"workflow_runs"`
-	}
-	if err := provider.fetch(request.Context(), "GET", route, nil, &result); err != nil || result.Runs == nil {
+	found, err := provider.recent(request.Context(), workflow, limit)
+	if err != nil {
 		response.WriteHeader(502)
 		return
 	}
-	summaries := make([]map[string]any, 0, len(result.Runs))
-	for _, entry := range result.Runs {
+	summaries := make([]map[string]any, 0, len(found))
+	for _, entry := range found {
 		status := entry.status()
 		var finished *time.Time
 		if status == "succeeded" || status == "failed" || status == "cancelled" {

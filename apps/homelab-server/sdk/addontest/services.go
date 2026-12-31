@@ -36,6 +36,20 @@ func (fake *GitHub) ServeHTTP(response http.ResponseWriter, request *http.Reques
 			fake.runs = []map[string]any{}
 		}
 		writeJSON(response, map[string]any{"workflow_runs": fake.runs})
+	case "GET /repos/example/infrastructure/actions/workflows/terraform.yml/runs",
+		"GET /repos/example/infrastructure/actions/workflows/clean.yml/runs":
+		writeText(response, `{"workflow_runs":[]}`)
+	case "POST /repos/example/infrastructure/actions/runs/1/cancel":
+		response.WriteHeader(http.StatusAccepted)
+	case "POST /graphql":
+		writeText(response, `{"data":{"repository":{"pullRequests":{"nodes":[
+			{"number":3,"title":"Update images","mergeable":"MERGEABLE","createdAt":"2026-01-01T12:00:00Z"}]}}}}`)
+	case "GET /repos/example/infrastructure/pulls/3":
+		writeText(response, `{"number":3,"title":"Update images","state":"open","mergeable":true,
+			"created_at":"2026-01-01T12:00:00Z","base":{"ref":"main"}}`)
+	case "PUT /repos/example/infrastructure/pulls/3/merge":
+		response.WriteHeader(http.StatusConflict)
+		writeText(response, `{"message":"Base branch was modified"}`)
 	default:
 		http.NotFound(response, request)
 	}

@@ -102,6 +102,12 @@ that comes back. The server decides the wording, the thresholds, the numbers
 and the tones, in `internal/health`. Home and the widget still work out their
 own summary from the older `/v1/addons/prometheus` readings.
 
+## Deployments
+
+The app draws `GET /v1/deployments` and posts the path of a button to use it.
+The server decides which buttons a person gets, what Face ID says and how soon to
+refresh. Home and the widgets still read the older `/v1/addons/github` summaries.
+
 ## Logs under Health
 
 The app sends every choice to `GET /v1/logs` and draws the page that comes back:

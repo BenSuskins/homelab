@@ -27,6 +27,7 @@ public final class Session {
     public private(set) var healthScreens = HealthScreens()
     private static let healthPage = ScreenCache(name: "health")
     public private(set) var logScreens = LogScreens()
+    public private(set) var deploymentScreens = DeploymentScreens()
 
     public let configuration: HomelabConfiguration
 
@@ -111,6 +112,7 @@ public final class Session {
         healthScreens = HealthScreens(client: ScreenClient(), cache: Self.healthPage)
         logScreens.pause()
         logScreens = LogScreens(client: ScreenClient())
+        deploymentScreens = DeploymentScreens(client: ScreenClient(), authorisation: writeAuthorisation)
         let manifest = connection.manifest
         let repository = manifest.repository ?? .homelab
         let client = connection.deployments
@@ -190,6 +192,7 @@ public final class Session {
 #if os(iOS)
         healthScreens = HealthScreens(client: ScreenClient(transport: DemoHealthTransport()))
         logScreens = LogScreens(client: ScreenClient(transport: DemoLogTransport()))
+        deploymentScreens = DeploymentScreens(client: ScreenClient(transport: DemoDeploymentTransport()))
 #endif
         let client = GitHubClient(transport: DemoGitHubTransport())
         appState = AppState(client: client, cache: SnapshotCache(fileURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)), writeAuthorisation: AlwaysAuthorised())
@@ -210,6 +213,7 @@ public final class Session {
 #if os(iOS)
             healthScreens = HealthScreens(cache: Self.healthPage)
             logScreens = LogScreens()
+            deploymentScreens = DeploymentScreens()
 #endif
             isDemo = false
         } else {
@@ -228,6 +232,7 @@ public final class Session {
             Self.healthPage.clear()
             healthScreens = HealthScreens()
             logScreens = LogScreens()
+            deploymentScreens = DeploymentScreens()
 #else
             try? await tokens.clear()
 #endif

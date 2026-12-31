@@ -20,7 +20,7 @@
 		916AD62C84ADB22FFBB8EEA2 /* HomelabWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 7CFB96D029BCCA6191D25A4C /* HomelabWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		D2697C8422D16608BEB4C3EA /* HomelabCore in Frameworks */ = {isa = PBXBuildFile; productRef = BF9F2C480EDC92B38EA01F0C /* HomelabCore */; };
 		F5A70C89719CED83AAD5EC8F /* HomelabCore in Frameworks */ = {isa = PBXBuildFile; productRef = A99FA89E97B1CA43B6B380A3 /* HomelabCore */; };
-		FB5443B7248604C6A9F388B4 /* PullRequestsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF443BA5FAAB8C677D6234F6 /* PullRequestsView.swift */; };
+		FB5443B7248604C6A9F388B4 /* DeploymentsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF443BA5FAAB8C677D6234F6 /* DeploymentsView.swift */; };
 		B363C57058B9A44FEACE1330 /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = B76672711341EBD1A610E06C /* Components.swift */; };
 		FB3894CBD0A1C376A8774AED /* ChartViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3101E0EE7B0F14C353831E11 /* ChartViews.swift */; };
 		AC278CFE1FC4F9BA6AB0CAA1 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DAED6035946E6EE8C0D76B9 /* HomeView.swift */; };
@@ -80,7 +80,7 @@
 		A54BA803DDC07167998D5FB7 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		B311B40B03C7E98009525D02 /* HomelabWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = HomelabWidget.entitlements; sourceTree = "<group>"; };
 		E34738F61AA891FEB73B68F9 /* homelab-core */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "homelab-core"; path = "../homelab-core"; sourceTree = SOURCE_ROOT; };
-		EF443BA5FAAB8C677D6234F6 /* PullRequestsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PullRequestsView.swift; sourceTree = "<group>"; };
+		EF443BA5FAAB8C677D6234F6 /* DeploymentsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeploymentsView.swift; sourceTree = "<group>"; };
 		B76672711341EBD1A610E06C /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
 		3101E0EE7B0F14C353831E11 /* ChartViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChartViews.swift; sourceTree = "<group>"; };
 		8DAED6035946E6EE8C0D76B9 /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
@@ -180,7 +180,7 @@
 				19EC8964D626BCD3CC42EAEB /* HomelabApp.swift */,
 				D34B437C26CAA758CFD7BBBB /* RecoveryView.swift */,
 				0EA05B531B5F95F3CEE5D217 /* Info.plist */,
-				EF443BA5FAAB8C677D6234F6 /* PullRequestsView.swift */,
+				EF443BA5FAAB8C677D6234F6 /* DeploymentsView.swift */,
 				A54BA803DDC07167998D5FB7 /* RootView.swift */,
 				A05C5B72EFC5C657A0A935D1 /* SignInView.swift */,
 				B76672711341EBD1A610E06C /* Components.swift */,
@@ -300,7 +300,7 @@
 				1D4A7C0F5B2F48A39C610FD2 /* LogDetailView.swift in Sources */,
 				57FC1BBA724745A745B01F1C /* HomelabApp.swift in Sources */,
 				20F04D55D92EA57ED20071AB /* RecoveryView.swift in Sources */,
-				FB5443B7248604C6A9F388B4 /* PullRequestsView.swift in Sources */,
+				FB5443B7248604C6A9F388B4 /* DeploymentsView.swift in Sources */,
 				54F9BED11CD44E9EAC48334F /* RootView.swift in Sources */,
 				2F61DFE5A67347DA4F00080F /* SignInView.swift in Sources */,
 				B363C57058B9A44FEACE1330 /* Components.swift in Sources */,

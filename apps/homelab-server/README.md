@@ -275,6 +275,15 @@ and watch history. Prometheus and Loki generate queries from metric IDs and
 filters. The server builds dashboards, streams log entries, calculates
 transfer progress and applies queue commands. GitHub recovery uses the device's own grant.
 
+### Deployments
+
+`internal/deployments` decides which workflows can start, which pull requests can
+merge and how soon to look again. It remembers a workflow that was started until
+the new run shows up. Its `Forge` port is for a product that hosts the code, and
+`addons/github` implements it. `GET /v1/deployments` returns the screen and
+`GET /v1/deployments/pulls/{number}` one pull request. Administrators get actions
+to start, cancel and merge. An action with `authorize` asks for Face ID first.
+
 ### Logs
 
 `internal/logs` takes a line apart and finds its level, time, message and fields.

@@ -138,6 +138,59 @@ public struct DemoLogTransport: ServerTransport {
     }
 }
 
+/// Remembers what was started and merged, so that the buttons do something.
+public actor DemoDeploymentTransport: ServerTransport {
+    private var merged = false
+    private var started: Set<String> = []
+
+    public init() {}
+
+    public func send(_ request: URLRequest) async throws -> ServerResponse {
+        let path = request.url?.path ?? ""
+        if request.httpMethod == "POST" {
+            if path.hasSuffix("/merge") { merged = true } else { started.insert(path) }
+            return ServerResponse(statusCode: 204, headers: [:], data: Data())
+        }
+        let page = path == "/deployments" ? board : pull
+        return ServerResponse(statusCode: 200, headers: [:], data: Data(page.utf8))
+    }
+
+    private var board: String {
+        let workflows = [("Update", "Ansible across all hosts"), ("Terraform", "Plan and apply all three roots"),
+                         ("Clean", "Prune Docker and system files")].map { name, detail in
+            let path = "deployments/workflows/\(name)/start"
+            let status = started.contains("/" + path) ? "passed · just now · 4m 00s" : "passed · 2h ago · 4m 00s"
+            return """
+            {"title":"\(name)","detail":"\(detail)","status":"\(status)","tone":"positive","active":false,
+             "url":"https://example.com/run","action":{"label":"Run","symbol":"play.fill","path":"\(path)"}}
+            """
+        }.joined(separator: ",")
+        let row = """
+        {"path":"deployments/pulls/42","name":"Pull request #42","title":"Update service images",
+         "detail":"#42 · renovate · 1d ago","symbol":"arrow.trianglehead.pull",
+         "status":{"label":"Ready","tone":"positive"},"action":\(merge)}
+        """
+        return """
+        {"wait":300,"workflows":{"heading":"Workflows","summary":"3 available","rows":[\(workflows)]},"runs":[],
+         "pulls":{"heading":"Pull requests","summary":"\(merged ? 0 : 1) open","rows":[\(merged ? "" : row)],
+           "empty":{"title":"No open pull requests","message":"Nothing to merge.","symbol":"checkmark.circle"}}}
+        """
+    }
+
+    private var merge: String {
+        #"{"label":"Merge","symbol":"arrow.triangle.merge","path":"deployments/pulls/42/merge"}"#
+    }
+
+    private var pull: String {
+        """
+        {"title":"Update service images","detail":"#42 · renovate · 1d ago","target":"Target: main",
+         "status":"\(merged ? "This pull request is no longer open." : "Ready to merge")",
+         "action":\(merged ? "null" : merge),"body":"Example changes for the demo.","empty":"No description provided",
+         "link":{"label":"Open on GitHub","symbol":"arrow.up.right","url":"https://example.com/pull/42"}}
+        """
+    }
+}
+
 public struct DemoEvents: HomeEventProviding {
     public init() {}
 

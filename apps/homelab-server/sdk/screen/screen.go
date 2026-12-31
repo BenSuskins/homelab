@@ -10,6 +10,10 @@ type Action struct {
 	// Path is relative to /v1.
 	Path    string   `json:"path,omitempty"`
 	Confirm *Confirm `json:"confirm,omitempty"`
+	// Authorize asks for Face ID or the passcode first, and gives the reason to show.
+	Authorize string `json:"authorize,omitempty"`
+	// Spoken replaces the label for people who use VoiceOver.
+	Spoken string `json:"spoken,omitempty"`
 }
 
 // Confirm asks before acting. The app adds its own Cancel button.

@@ -9,6 +9,8 @@ import (
 	"github.com/BenSuskins/homelab/apps/homelab-server/addons/radarr"
 	"github.com/BenSuskins/homelab/apps/homelab-server/addons/seerr"
 	"github.com/BenSuskins/homelab/apps/homelab-server/addons/sonarr"
+	"github.com/BenSuskins/homelab/apps/homelab-server/internal/deployments"
+	deploymentsapi "github.com/BenSuskins/homelab/apps/homelab-server/internal/deployments/httpapi"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/health"
 	healthapi "github.com/BenSuskins/homelab/apps/homelab-server/internal/health/httpapi"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/logs"
@@ -24,8 +26,9 @@ func Builtins() []addon.Definition {
 	area := mediaapi.Area(products)
 	monitors := new(health.Products)
 	sources := new(logs.Products)
+	desk := new(deployments.Desk)
 	return []addon.Definition{
-		github.Definition(),
+		github.Definition(deploymentsapi.Area(desk), desk),
 		prometheus.Definition(healthapi.Area(monitors), monitors),
 		loki.Definition(logsapi.Area(sources), sources),
 		qbittorrent.Definition(area, products),

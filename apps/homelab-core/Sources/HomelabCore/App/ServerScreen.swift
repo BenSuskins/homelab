@@ -11,9 +11,14 @@ public struct ScreenAction: Decodable, Identifiable, Sendable {
     public let symbol: String?
     public let path: String?
     public let confirm: Confirmation?
+    /// Asks for Face ID or the passcode first, with this reason.
+    let authorize: String?
+    let spoken: String?
     let destructive, disabled: Bool?
 
     public var id: String { label }
+    /// What VoiceOver says.
+    public var spokenLabel: String { spoken ?? label }
     public var isDestructive: Bool { destructive ?? false }
     public var isDisabled: Bool { disabled ?? false }
 }

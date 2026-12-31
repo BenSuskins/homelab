@@ -9,14 +9,18 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/BenSuskins/homelab/apps/homelab-server/internal/deployments"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/upstream"
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
 	"go.yaml.in/yaml/v4"
 )
 
-func Definition() addon.Definition {
+// Definition offers the summaries that Home and the widgets still draw themselves,
+// and puts GitHub behind the deployments port.
+func Definition(area *addon.Area, desk *deployments.Desk) addon.Definition {
 	return addon.Definition{
-		ID: "github",
+		ID:   "github",
+		Area: area,
 		Views: []addon.View{
 			{
 				Name:    "activity",
@@ -35,7 +39,17 @@ func Definition() addon.Definition {
 		},
 		Events:    deploymentEvents(),
 		SecretEnv: "GITHUB_TOKEN",
-		Configure: configure,
+		Configure: func(node yaml.Node) (addon.Integration, error) {
+			integration, err := configure(node)
+			if operations := integration.Operations; operations != nil {
+				config, _ := integration.Public.(settings)
+				integration.Operations = func(connection addon.Connection) []addon.Operation {
+					desk.UseForge(forge{client{config, connection}})
+					return operations(connection)
+				}
+			}
+			return integration, err
+		},
 	}
 }
 
