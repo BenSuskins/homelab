@@ -7,7 +7,6 @@ struct DownloadsView: View {
     @Environment(MediaStore.self) private var media
     @Environment(\.palette) private var palette
     @Environment(\.scenePhase) private var phase
-    @Environment(\.dismiss) private var dismiss
     @State private var page: DownloadsPage?
     @State private var available = false
     @State private var restored = false
@@ -49,16 +48,15 @@ struct DownloadsView: View {
             .screenMargins()
         }
         .scrollIndicators(.hidden)
-        .pinnedHeader {
-            ScreenHeader(title: "Downloads", backTitle: "Media", onBack: { dismiss() })
-        }
+        .pushedScreen("Downloads")
+        // Before the sheet, which would otherwise refresh when pulled down.
+        .refreshable { await refresh() }
         .confirms($confirmation) { perform($0) }
         .sheet(item: $editing) { field in
             NumberFieldEditor(field: field) { value in
                 Task { await refresh(after: Change(path: field.path, value: value)) }
             }
         }
-        .refreshable { await refresh() }
         .task(id: phase) {
             guard phase == .active else { return }
             if !restored {
@@ -229,5 +227,6 @@ private struct NumberFieldEditor: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
     }
 }

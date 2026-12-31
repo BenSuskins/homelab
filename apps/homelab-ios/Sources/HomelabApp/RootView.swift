@@ -247,7 +247,7 @@ private struct SignedInView: View {
         }
         .sheet(isPresented: $showingRecovery) {
             if let backend = session.backend, backend.manifest.isAdmin {
-                NavigationStack { RecoveryView(backend: backend) }
+                NavigationStack { RecoveryView(backend: backend).sheetCloseButton() }
             }
         }
         .environment(state)

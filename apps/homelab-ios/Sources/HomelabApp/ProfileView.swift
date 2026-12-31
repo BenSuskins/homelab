@@ -38,13 +38,7 @@ struct ProfileView: View {
             .screenBackground()
             .navigationTitle("Profile")
             .navigationBarTitleDisplayMode(.large)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
-                        .font(Typeface.caption)
-                        .foregroundStyle(palette.accent)
-                }
-            }
+            .sheetCloseButton()
         }
     }
 

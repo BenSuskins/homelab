@@ -275,7 +275,6 @@ struct HostDetailView: View {
     let hostName: String
     @Environment(Session.self) private var session
     @Environment(\.palette) private var palette
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var isShowingProfile = false
 
@@ -329,14 +328,7 @@ struct HostDetailView: View {
             .screenMargins()
         }
         .scrollIndicators(.hidden)
-        .pinnedHeader {
-            ScreenHeader(
-                title: hostName,
-                backTitle: "Health",
-                onBack: { dismiss() },
-                profileAction: { isShowingProfile = true }
-            )
-        }
+        .pushedScreen(hostName, profileAction: { isShowingProfile = true })
         .task { await monitor.refresh() }
         .refreshable { await monitor.refresh() }
         .sheet(isPresented: $isShowingProfile) { ProfileView() }
