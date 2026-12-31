@@ -21,7 +21,7 @@ struct HomeView: View {
             LazyVStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
                     if displaysSummary { summary }
-                    if !tiles.isEmpty || showsMediaTile { tileGrid }
+                    if !tiles.isEmpty || showsMediaTile || loadsSummary { tileGrid }
                 }
                 if displaysEvents { eventRows }
             }
@@ -62,6 +62,10 @@ struct HomeView: View {
 
     private var tiles: [ScreenTile] { displaysSummary ? home.page?.tiles ?? [] : [] }
 
+    private var loadsSummary: Bool {
+        displaysSummary && home.page == nil && (home.failure == nil || home.isRefreshing)
+    }
+
     @ViewBuilder private var summary: some View {
         if let failure = home.failure {
             RequestFailure(message: screenMessage(failure)) { await home.refresh() }
@@ -75,8 +79,8 @@ struct HomeView: View {
                 }
             }
             overview(page)
-        } else if home.isRefreshing {
-            LoadingRow("Loading homelab…")
+        } else if loadsSummary {
+            Card { SkeletonLabel() }.skeleton("Loading homelab")
         }
     }
 
@@ -110,14 +114,16 @@ struct HomeView: View {
     }
 
     private var tileGrid: some View {
-        let column = GridItem(.flexible(), spacing: Metrics.cardSpacing)
-        let columns = Array(repeating: column, count: textSize.isAccessibilitySize ? 1 : 2)
-        return LazyVGrid(columns: columns, spacing: Metrics.cardSpacing) {
+        LazyVGrid(columns: homeColumns(for: textSize), spacing: Metrics.cardSpacing) {
             ForEach(tiles) { tile in
                 Button { if let place = tile.opens { navigation.open(place) } } label: {
                     DashboardTile(tile, palette: palette)
                 }
                 .buttonStyle(.plain)
+            }
+            if loadsSummary {
+                // The card above already says that Home is loading.
+                ForEach(0..<3, id: \.self) { _ in SkeletonTile().skeleton("").accessibilityHidden(true) }
             }
             if showsMediaTile { mediaTile }
         }
@@ -141,15 +147,15 @@ struct HomeView: View {
             if events.lastRefreshedAt != nil {
                 EmptyState(title: "No activity yet", message: "Deployments and media requests appear here as they happen.")
             } else if !events.refreshFailed {
-                LoadingRow("Loading recent activity…")
+                SkeletonRows().skeleton("Loading recent activity")
             }
         } else if events.olderFailed {
             RequestFailure(message: "Could not load older activity.") { await events.loadOlder() }
                 .padding(.top, Metrics.cardSpacing)
         } else if events.hasOlder {
-            ProgressView()
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .accessibilityLabel("Loading older activity")
+            SkeletonRows(count: 2)
+                .skeleton("Loading older activity")
+                .padding(.top, Metrics.cardSpacing)
                 // The count starts another load if this is still in view after one.
                 .task(id: events.events.count) { await events.loadOlder() }
         }
@@ -176,22 +182,52 @@ struct HomeView: View {
         Button {
             if media.isSignedIn { navigation.openMediaRequests() } else { navigation.selectedTab = .media }
         } label: {
-            DashboardTile(
-                title: "Media requests", value: media.requests?.summary.count ?? "—", symbol: "list.bullet",
-                tint: palette.mediaRequests, detail: mediaDetail
-            )
+            if loadsMedia {
+                SkeletonTile().skeleton("Loading media requests")
+            } else {
+                DashboardTile(
+                    title: "Media requests", value: media.requests?.summary.count ?? "—", symbol: "list.bullet",
+                    tint: palette.mediaRequests, detail: mediaDetail
+                )
+            }
         }
         .buttonStyle(.plain)
     }
 
+    private var loadsMedia: Bool {
+        media.isRestoring || media.isSignedIn && media.requests == nil && media.requestsFailure == nil
+    }
+
     private var mediaDetail: String {
-        if media.isRestoring { return "Checking sign-in" }
         guard media.isSignedIn else { return "Not connected" }
-        guard let requests = media.requests else {
-            return media.requestsFailure == nil ? "Loading…" : "Unavailable"
-        }
+        guard let requests = media.requests else { return "Unavailable" }
         if media.requestsFailure != nil { return "Last known" }
         return requests.summary.headline
+    }
+}
+
+private func homeColumns(for textSize: DynamicTypeSize) -> [GridItem] {
+    Array(repeating: GridItem(.flexible(), spacing: Metrics.cardSpacing), count: textSize.isAccessibilitySize ? 1 : 2)
+}
+
+/// Home while the app checks who is signed in.
+struct HomeSkeleton: View {
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
+                Card { SkeletonLabel() }
+                LazyVGrid(columns: homeColumns(for: textSize), spacing: Metrics.cardSpacing) {
+                    ForEach(0..<4, id: \.self) { _ in SkeletonTile() }
+                }
+                SkeletonRows()
+            }
+            .skeleton("Loading homelab")
+            .screenMargins()
+        }
+        .scrollDisabled(true)
+        .pinnedHeader { ScreenHeader(title: "Home") }
     }
 }
 

@@ -165,7 +165,8 @@ The server names the tab icons, in [`layout.go`](../homelab-server/internal/gate
 
 - **Buttons.** Use `.homelabProminent` for the main action in a group and `.homelabCompact` for an action beside the thing it changes. Both dim when they cannot run and react to a press. Keep targets at least 44 points. In a list of long names, put the buttons below the text.
 - **Row accessory.** Use a chevron for a row that opens a screen and an arrow for one that leaves the app.
-- **Loading and failure.** Use `LoadingRow` for content that has not arrived and `RequestFailure` for a failed read. Do not put a card inside a card.
+- **Loading.** Show the shape of content that has not arrived, not a spinner. Build it from the pieces in `Skeletons.swift` and finish with `skeleton("Loading …")`, which greys it, pulses it and gives VoiceOver one label. Use about as many rows or tiles as usually arrive. Keep the small spinner for work the person started, such as a button that is sending, and for a refresh beside content that is already on screen.
+- **Failure.** Use `RequestFailure` for a failed read. Do not put a card inside a card.
 - **Dashboard tile.** Place the tinted symbol on the left and the tabular value on the right. Put the label and its detail below. Use a quiet wash of the symbol tint over the card surface.
 - **Dashboard link.** Align a tinted symbol badge, a title and supporting line, and a quiet trailing chevron. Keep the row as one accessible target.
 - **Activity feed.** Lead with the event's symbol tinted by status, then the title and detail. Put the status pill above the relative time. Rows have no tap action. Stack each row at accessibility text sizes.

@@ -107,17 +107,6 @@ struct RowAccessory: View {
     }
 }
 
-struct LoadingRow: View {
-    private let title: String
-
-    init(_ title: String) { self.title = title }
-
-    var body: some View {
-        ProgressView(title)
-            .frame(maxWidth: .infinity, minHeight: Metrics.touchTarget)
-    }
-}
-
 struct DashboardTile: View {
     @Environment(\.palette) private var palette
 
@@ -130,6 +119,8 @@ struct DashboardTile: View {
     var alert: Color? = nil
     var detail: String? = nil
     var trend: ScreenTrend? = nil
+    /// Leaves room for a trend that has not loaded.
+    var reservesTrend = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -162,6 +153,8 @@ struct DashboardTile: View {
                         .foregroundStyle(palette.textSecondary)
                         .frame(minHeight: 30, alignment: .topLeading)
                 }
+            } else if reservesTrend {
+                Color.clear.frame(height: 30)
             }
         }
         .padding(Metrics.cardPadding)
@@ -183,6 +176,7 @@ extension DashboardTile {
 }
 
 struct DashboardIcon: View {
+    @Environment(\.redactionReasons) private var redactionReasons
     let symbol: String
     let tint: Color
 
@@ -190,6 +184,8 @@ struct DashboardIcon: View {
         Image(systemName: symbol)
             .font(.system(size: 15, weight: .semibold))
             .foregroundStyle(tint)
+            // A skeleton shows the badge alone.
+            .opacity(redactionReasons.contains(.placeholder) ? 0 : 1)
             .frame(width: Metrics.iconBadge, height: Metrics.iconBadge)
             .background(tint.opacity(0.14), in: Circle())
             .accessibilityHidden(true)

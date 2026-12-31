@@ -38,7 +38,9 @@ struct MediaGenresView: View {
                 RequestFailure(message: failure) { await media.refresh(row) }
                     .padding(.horizontal, Metrics.gutter)
             } else {
-                LoadingRow("Loading genres…")
+                SkeletonGrid(poster: SkeletonPoster(aspectRatio: 16.0 / 9, titleLines: 1))
+                    .skeleton("Loading genres")
+                    .screenMargins()
                     .task { await media.refresh(row) }
             }
         }
@@ -74,7 +76,9 @@ struct MediaArrivalsView: View {
                 }
                 .padding(.horizontal, Metrics.gutter)
             } else {
-                LoadingRow("Loading recent additions…")
+                SkeletonGrid()
+                    .skeleton("Loading recent additions")
+                    .screenMargins()
                     .task { await media.refreshArrivals() }
             }
         }
@@ -103,7 +107,7 @@ struct MediaTitlesView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
                 if media.isRestoring {
-                    LoadingRow("Restoring media session…")
+                    SkeletonGrid().skeleton("Restoring media session")
                 } else if !media.isSignedIn {
                     EmptyState(title: "Media is signed out", message: "Return to Media to sign in.")
                 } else {
@@ -136,7 +140,7 @@ struct MediaTitlesView: View {
         if let failure, let failedPath {
             RequestFailure(message: failure) { await load(failedPath) }
         } else if isLoading {
-            LoadingRow("Loading titles…")
+            SkeletonGrid(count: shown.isEmpty ? 9 : 3).skeleton("Loading titles")
         } else if let next {
             Button("Load more") { Task { await load(next) } }
                 .frame(maxWidth: .infinity, minHeight: 44)

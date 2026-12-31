@@ -32,7 +32,7 @@ struct MediaView: View {
                     .buttonStyle(.plain)
                 }
                 if media.isRestoring {
-                    LoadingRow("Restoring media session…")
+                    browseSkeleton("Restoring media session")
                 } else if media.isSignedIn {
                     if hasQuery { searchSection } else { browseSections }
                 } else if offersSignIn {
@@ -116,11 +116,24 @@ struct MediaView: View {
             if let failure = media.discoverFailure {
                 RequestFailure(message: failure) { await media.refreshDiscovery() }
             }
+            if media.discover == nil && media.discoverFailure == nil { browseSkeleton("Loading suggestions") }
             ForEach(media.discover?.rows ?? []) { row in
                 if row.genres { genreSection(row) } else { titlesSection(row) }
             }
         }
         if session.displays("media.requests") { requestsLink }
+    }
+
+    private func browseSkeleton(_ label: String) -> some View {
+        VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
+            ForEach(0..<3, id: \.self) { _ in
+                VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
+                    SectionHeader("Suggestions")
+                    SkeletonStrip()
+                }
+            }
+        }
+        .skeleton(label)
     }
 
     private var signInCard: some View {
@@ -135,7 +148,7 @@ struct MediaView: View {
                         .foregroundStyle(palette.textSecondary)
                     signInButton(prompt)
                 } else if media.failure == nil {
-                    LoadingRow("Loading sign-in…")
+                    SkeletonActionRow().skeleton("Loading sign-in")
                 } else {
                     Button("Try again") { Task { await media.loadSignInPrompt() } }
                         .buttonStyle(.homelabCompact)
@@ -180,7 +193,7 @@ struct MediaView: View {
                 }
                 .pickerStyle(.segmented)
                 if media.isSearching {
-                    LoadingRow("Searching…")
+                    SkeletonGrid().skeleton("Searching")
                 } else if group.titles.isEmpty {
                     EmptyState(title: group.empty.title, message: group.empty.message, symbol: group.empty.symbol)
                 } else {
@@ -193,7 +206,7 @@ struct MediaView: View {
                 }
             }
         } else {
-            LoadingRow("Searching…")
+            SkeletonGrid().skeleton("Searching")
         }
     }
 
@@ -270,7 +283,7 @@ struct MediaView: View {
                     .fullWidthStrip()
                 }
             } else if media.arrivalsFailure == nil {
-                LoadingRow("Loading recent additions…")
+                SkeletonStrip().skeleton("Loading recent additions")
             }
         }
     }
@@ -302,7 +315,7 @@ struct MediaView: View {
                     posterStrip(titles)
                 }
             } else if media.rowFailures[row.path] == nil {
-                LoadingRow("Loading suggestions…")
+                SkeletonStrip().skeleton("Loading suggestions")
             }
         }
     }
@@ -345,7 +358,8 @@ struct MediaView: View {
                 }
                 .fullWidthStrip()
             } else if media.rowFailures[row.path] == nil {
-                LoadingRow("Loading genres…")
+                SkeletonStrip(poster: SkeletonPoster(aspectRatio: 16.0 / 9, titleLines: 1), width: 150)
+                    .skeleton("Loading genres")
             }
         }
     }

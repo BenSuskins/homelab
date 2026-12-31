@@ -8,6 +8,7 @@ struct MediaDetailView: View {
     @State private var order: Order?
     @State private var isRequesting = false
     @State private var isManaging = false
+    @State private var hasLoaded = false
     @State private var message: String?
 
     /// What the list knew about the title. It is nil while an arrival is being matched.
@@ -42,6 +43,13 @@ struct MediaDetailView: View {
                 if let arrival { arrivalInformation(arrival) }
                 if let status = page?.status ?? status { RequestStatusRow(status: status) }
                 if let page { details(page) } else { overview(title?.overview) }
+                if isLoading {
+                    VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
+                        SectionHeader("Quality")
+                        SkeletonBlock(cornerRadius: Metrics.controlHeight / 2).frame(height: Metrics.controlHeight)
+                    }
+                    .skeleton("Loading more about this title")
+                }
                 if let message { Text(message).font(Typeface.caption).foregroundStyle(palette.negative) }
                 if let path = page?.search { CopiesSection(path: path, media: media) }
                 if let cast = page?.cast, !cast.isEmpty { castSection(cast) }
@@ -62,8 +70,11 @@ struct MediaDetailView: View {
         .sheetCloseButton(isDisabled: isManaging)
     }
 
+    private var isLoading: Bool { title != nil && page == nil && !hasLoaded }
+
     private func load() async {
         guard let path = title?.path else { return }
+        defer { if !Task.isCancelled { hasLoaded = true } }
         do {
             guard let latest = try await media.titlePage(path) else { return }
             page = latest
@@ -176,6 +187,12 @@ struct MediaDetailView: View {
                         .font(Typeface.caption)
                         .foregroundStyle(palette.textSecondary)
                 }
+            } else if isLoading {
+                Text("Year · length · rating")
+                    .font(Typeface.caption)
+                    .foregroundStyle(palette.textSecondary)
+                    .skeleton("")
+                    .accessibilityHidden(true)
             }
         }
         .fixedSize(horizontal: false, vertical: true)

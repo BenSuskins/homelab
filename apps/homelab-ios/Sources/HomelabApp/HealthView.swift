@@ -57,8 +57,12 @@ struct HealthView: View {
             if let hosts = page.hosts, session.displays("prometheus.hosts") {
                 section(hosts.heading) { hostList(hosts.rows) }
             }
-        } else if health.isRefreshing {
-            LoadingRow("Loading health…")
+        } else if health.failure == nil || health.isRefreshing {
+            VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
+                SkeletonTileGrid(count: 4)
+                section("Hosts") { SkeletonRows() }
+            }
+            .skeleton("Loading health")
         }
     }
 
@@ -124,11 +128,26 @@ private struct TileGrid: View {
     let tiles: [ScreenTile]
 
     var body: some View {
-        let width: GridItem.Size = textSize.isAccessibilitySize ? .flexible() : .adaptive(minimum: 140)
-        LazyVGrid(columns: [GridItem(width, spacing: Metrics.cardSpacing)], spacing: Metrics.cardSpacing) {
+        LazyVGrid(columns: tileColumns(for: textSize), spacing: Metrics.cardSpacing) {
             ForEach(tiles) { DashboardTile($0, palette: palette) }
         }
     }
+}
+
+private struct SkeletonTileGrid: View {
+    @Environment(\.dynamicTypeSize) private var textSize
+    let count: Int
+
+    var body: some View {
+        LazyVGrid(columns: tileColumns(for: textSize), spacing: Metrics.cardSpacing) {
+            ForEach(0..<count, id: \.self) { _ in SkeletonTile(hasTrend: true) }
+        }
+    }
+}
+
+private func tileColumns(for textSize: DynamicTypeSize) -> [GridItem] {
+    let width: GridItem.Size = textSize.isAccessibilitySize ? .flexible() : .adaptive(minimum: 140)
+    return [GridItem(width, spacing: Metrics.cardSpacing)]
 }
 
 private struct HostRow: View {
@@ -210,7 +229,15 @@ struct HostDetailView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
                 if let failure { RequestFailure(message: failure) { await load() } }
-                if let page { content(page) } else if failure == nil { LoadingRow("Loading host…") }
+                if let page {
+                    content(page)
+                } else if failure == nil {
+                    VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
+                        Card { SkeletonLabel() }
+                        SkeletonTileGrid(count: 4)
+                    }
+                    .skeleton("Loading host")
+                }
                 NavigationLink(value: HealthDestination.logs(hostName)) {
                     DashboardLinkLabel(
                         title: "View this host’s logs",
