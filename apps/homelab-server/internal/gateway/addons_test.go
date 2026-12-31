@@ -159,6 +159,7 @@ func exerciseAddons(check func(string, string, string, string, int, string), use
 	check(user, "GET", "seerr/request?kind=all&status=all&offset=0&scope=mine", "", 200, "pending")
 	check(user, "GET", "seerr/request?kind=all&status=all&offset=0&scope=all", "", 403, "")
 	exerciseDownloads(check, user, widget)
+	exerciseLibrary(check, user, widget)
 	const commands = "qbittorrent/commands"
 	check(user, "GET", "qbittorrent/queue", "", 200, "Stalled")
 	check(user, "POST", commands, `{"action":"pause","all":true}`, 204, "")
@@ -211,4 +212,19 @@ func exerciseDownloads(check func(string, string, string, string, int, string), 
 	check(user, "GET", page, "", 200, "Current limit · 30 KiB/s")
 	check(user, "POST", page+"/all/resume", "", 204, "")
 	check(user, "POST", page+"/speeds/normal", "", 204, "")
+}
+
+func exerciseLibrary(check func(string, string, string, string, int, string), user, widget string) {
+	check(widget, "GET", "media/library", "", 403, "")
+	check(user, "GET", "media/library", "", 200, `"title":"Arrival"`)
+	check(user, "GET", "media/library", "", 200, `"url":"https://app.plex.tv/desktop/#!/server/home/details?key=%2Flibrary%2Fmetadata%2F1"`)
+	check(user, "GET", "media/library", "", 200, `"artwork":"media/library/artwork/1-12"`)
+	check(user, "GET", "media/library/artwork/1-12", "", 200, "poster")
+	check(user, "GET", "media/library/artwork/1-13", "", 502, "Could not load")
+	check(user, "GET", "media/library/artwork/identity", "", 400, "")
+	check(user, "GET", "media/sign-in", "", 200, "Continue with Plex")
+	check(user, "POST", "media/sign-in", "", 200, "code=sample")
+	check(user, "GET", "media/sign-in/42", "", 200, `"token":"library"`)
+	check(user, "GET", "media/sign-in/43", "", 410, "expired")
+	check(user, "GET", "media/sign-in/x", "", 400, "Start again")
 }

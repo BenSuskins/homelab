@@ -3,6 +3,7 @@ package gateway
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/observability"
@@ -23,6 +24,11 @@ func (server *server) protectedRoutes() http.Handler {
 			mux.HandleFunc(operation.Pattern, server.authorize(operation.Audience, operation.Handle))
 		}
 	}
+	for _, area := range server.config.areas() {
+		for _, operation := range area.Operations {
+			mux.HandleFunc(operation.Pattern, server.authorize(operation.Audience, operation.Handle))
+		}
+	}
 	mux.HandleFunc("GET /v1/manifest", server.authenticated(server.manifest))
 	if server.events != nil {
 		mux.HandleFunc("GET /v1/events", server.authorize(addon.Members, server.feed))
@@ -36,6 +42,16 @@ func (server *server) protectedRoutes() http.Handler {
 		),
 	)
 	return mux
+}
+
+func (config Config) areas() []*addon.Area {
+	var areas []*addon.Area
+	for _, instance := range config.Addons {
+		if area := instance.definition.Area; area != nil && !slices.Contains(areas, area) {
+			areas = append(areas, area)
+		}
+	}
+	return areas
 }
 
 func (instance Instance) withComponents(

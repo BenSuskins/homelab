@@ -293,32 +293,6 @@ struct HomelabMediaTests {
     }
 }
 
-@Suite("Plex PIN contract")
-struct MediaLoginTests {
-    @Test("creates the Plex authorization URL and polls for the transient token")
-    func pinLogin() async throws {
-        let transport = FakeServerTransport(responses: [
-            .init(statusCode: 200, headers: [:], data: Data(#"{"id":456,"authorizationURL":"https://app.plex.tv/auth#?code=pin-code","expiresAt":4102444800}"#.utf8)),
-            .init(statusCode: 200, headers: [:], data: Data(#"{"token":"temporary-plex-token"}"#.utf8)),
-        ])
-        let client = HomelabMedia(
-            library: transport, clientIdentifier: "test-client-id", tokens: InMemoryTokenStore()
-        )
-
-        let grant = try await client.createGrant()
-        let token = try await client.poll(grant)
-
-        #expect(grant.id == 456)
-        #expect(token == "temporary-plex-token")
-        #expect(grant.authorizationURL.absoluteString.contains("app.plex.tv/auth#?"))
-        #expect(grant.authorizationURL.absoluteString.contains("pin-code"))
-        let requests = await transport.requests
-        #expect(requests[0].url?.path == "/login")
-        #expect(requests[0].value(forHTTPHeaderField: "X-Homelab-Device") == "test-client-id")
-        #expect(requests[1].url?.path == "/login/456")
-    }
-}
-
 actor FakeServerTransport: ServerTransport {
     private var responses: [ServerResponse]
     private(set) var requests: [URLRequest] = []

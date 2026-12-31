@@ -1,6 +1,7 @@
 package seerr
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -12,18 +13,22 @@ import (
 	"go.yaml.in/yaml/v4"
 
 	"github.com/BenSuskins/homelab/apps/homelab-server/addons/plex"
+	"github.com/BenSuskins/homelab/apps/homelab-server/internal/media"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/upstream"
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
 )
 
-type History func(*http.Request) []plex.Seed
+// History returns what a person watched, latest first.
+type History func(context.Context, media.LibraryAccess) []media.TitleID
 
-func Definition(history History) addon.Definition {
+func Definition(area *addon.Area, products *media.Products) addon.Definition {
 	configure := addon.Service(func(connection addon.Connection) []addon.Operation {
-		return operations(connection, history)
+		products.UseSignIn(plex.Accounts{Transport: connection.Transport})
+		return operations(connection, products.Watched)
 	})
 	return addon.Definition{
-		ID: "seerr",
+		ID:   "seerr",
+		Area: area,
 		Views: []addon.View{
 			{
 				Name:    "my_requests",
@@ -43,7 +48,7 @@ func Definition(history History) addon.Definition {
 }
 
 func operations(connection addon.Connection, history History) []addon.Operation {
-	routes := append(plex.SignIn(connection, "seerr"), requestRoutes(connection)...)
+	routes := append(plex.LegacySignIn(connection, "seerr"), requestRoutes(connection)...)
 	routes = append(
 		routes,
 		addon.Operation{

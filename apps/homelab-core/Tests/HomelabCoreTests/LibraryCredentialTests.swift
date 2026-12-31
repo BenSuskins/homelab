@@ -1,7 +1,7 @@
 import Testing
 @testable import HomelabCore
 
-private actor FailingPlexTokens: TokenStoring {
+private actor FailingTokens: TokenStoring {
     var stored: String?
     var failSave = false
     var failClear = false
@@ -26,12 +26,12 @@ private actor FailingPlexTokens: TokenStoring {
     enum StorageFailure: Error { case failed }
 }
 
-@Suite("Plex credential")
+@Suite("library credential")
 @MainActor
-struct PlexCredentialTests {
+struct LibraryCredentialTests {
     @Test("keeps the current token and warns when saving fails")
     func saveFailure() async {
-        let credential = PlexCredential(store: FailingPlexTokens(failSave: true))
+        let credential = LibraryCredential(store: FailingTokens(failSave: true))
         await credential.save("token")
         #expect(credential.token == "token")
         #expect(credential.warning == .saveFailed)
@@ -39,8 +39,8 @@ struct PlexCredentialTests {
 
     @Test("clears the local token and allows retry when storage removal fails")
     func clearFailure() async {
-        let store = FailingPlexTokens(token: "token", failClear: true)
-        let credential = PlexCredential(store: store)
+        let store = FailingTokens(token: "token", failClear: true)
+        let credential = LibraryCredential(store: store)
         credential.restore("token")
         await credential.clear()
         #expect(credential.token == nil)

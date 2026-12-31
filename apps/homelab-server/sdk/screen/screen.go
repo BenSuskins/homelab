@@ -43,6 +43,13 @@ type NumberField struct {
 	Path    string `json:"path"`
 }
 
+// Link opens a page outside the app.
+type Link struct {
+	Label  string `json:"label"`
+	Symbol string `json:"symbol"`
+	URL    string `json:"url"`
+}
+
 // Empty fills a list that has no rows.
 type Empty struct {
 	Title   string `json:"title"`

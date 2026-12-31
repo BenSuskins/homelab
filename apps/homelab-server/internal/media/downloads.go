@@ -84,6 +84,8 @@ type Speeds struct {
 
 // DownloadClient is the port for a product that downloads files.
 type DownloadClient interface {
+	// Name is the product's name, for wording shown to people.
+	Name() string
 	List(ctx context.Context) ([]Download, error)
 	Apply(ctx context.Context, action DownloadAction, id string) error
 	// ApplyToAll accepts only Pause and Resume.
@@ -101,6 +103,8 @@ type Downloads struct {
 func NewDownloads(client DownloadClient) *Downloads {
 	return &Downloads{client: client}
 }
+
+func (d *Downloads) Name() string { return d.client.Name() }
 
 // List returns unfinished downloads first, then follows the queue order.
 func (d *Downloads) List(ctx context.Context) ([]Download, error) {

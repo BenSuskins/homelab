@@ -25,21 +25,26 @@ const (
 	speedsTimeout = 3 * time.Second
 )
 
-type downloads struct {
-	// product is the name to show for the service behind the port.
-	product string
-	media   *media.Downloads
-}
+type downloads struct{ media *media.Downloads }
 
-// Downloads returns the routes behind the Downloads screen.
-func Downloads(product string, service *media.Downloads) []addon.Operation {
-	routes := downloads{product, service}
+func downloadRoutes(products *media.Products) []addon.Operation {
+	handle := func(serve func(downloads, http.ResponseWriter, *http.Request)) http.HandlerFunc {
+		return func(response http.ResponseWriter, request *http.Request) {
+			service := products.Downloads()
+			if service == nil {
+				missing(response, "downloads")
+				return
+			}
+			serve(downloads{service}, response, request)
+		}
+	}
+	const base = "/v1/media/downloads"
 	return []addon.Operation{
-		{Pattern: "GET /v1/media/downloads", Audience: addon.Members, Handle: routes.page},
-		{Pattern: "POST /v1/media/downloads/all/{action}", Audience: addon.Members, Handle: routes.changeAll},
-		{Pattern: "POST /v1/media/downloads/items/{id}/{action}", Audience: addon.Members, Handle: routes.change},
-		{Pattern: "POST /v1/media/downloads/speeds/{mode}", Audience: addon.Members, Handle: routes.changeMode},
-		{Pattern: "POST /v1/media/downloads/speeds/{mode}/{direction}", Audience: addon.Members, Handle: routes.changeSpeed},
+		{Pattern: "GET " + base, Audience: addon.Members, Handle: handle(downloads.page)},
+		{Pattern: "POST " + base + "/all/{action}", Audience: addon.Members, Handle: handle(downloads.changeAll)},
+		{Pattern: "POST " + base + "/items/{id}/{action}", Audience: addon.Members, Handle: handle(downloads.change)},
+		{Pattern: "POST " + base + "/speeds/{mode}", Audience: addon.Members, Handle: handle(downloads.changeMode)},
+		{Pattern: "POST " + base + "/speeds/{mode}/{direction}", Audience: addon.Members, Handle: handle(downloads.changeSpeed)},
 	}
 }
 
@@ -74,7 +79,7 @@ func (d downloads) page(response http.ResponseWriter, request *http.Request) {
 		return
 	}
 	page := downloadsPage{
-		Heading: d.product,
+		Heading: d.media.Name(),
 		Actions: queueActions(items),
 		Items:   make([]downloadRow, 0, len(items)),
 		Empty: screen.Empty{
@@ -250,7 +255,7 @@ func (d downloads) finish(response http.ResponseWriter, err error) {
 }
 
 func (d downloads) fail(response http.ResponseWriter, err error) {
-	status, message := http.StatusBadGateway, d.product+" is unavailable. Pull to refresh before trying again."
+	status, message := http.StatusBadGateway, d.media.Name()+" is unavailable. Pull to refresh before trying again."
 	switch {
 	case errors.Is(err, media.ErrInvalid):
 		status, message = http.StatusBadRequest, "That is no longer possible. Pull to refresh."

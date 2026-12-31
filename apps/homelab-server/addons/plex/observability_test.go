@@ -59,7 +59,7 @@ func TestArrivalFailuresAreLoggedByStageWithoutCredentials(t *testing.T) {
 		t.Run(testCase.stage, func(t *testing.T) {
 			var logs bytes.Buffer
 			slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
-			handler := arrivals(addon.Connection{Origin: "http://private-host", Transport: failingTransport{testCase.stage}})
+			handler := legacyArrivals(addon.Connection{Origin: "http://private-host", Transport: failingTransport{testCase.stage}})
 			request := httptest.NewRequest("GET", "/?secret=private-query", nil)
 			request.Header.Set("X-Homelab-Library", "private-credential")
 			response := httptest.NewRecorder()

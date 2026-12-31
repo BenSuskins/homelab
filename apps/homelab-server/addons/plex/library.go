@@ -13,8 +13,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync/atomic"
 
+	"github.com/BenSuskins/homelab/apps/homelab-server/internal/media"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/observability"
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
 )
@@ -131,9 +131,8 @@ type (
 	}
 )
 
-type Seed struct {
-	Type   string `json:"type"`
-	ID     int    `json:"id"`
+type seed struct {
+	media.TitleID
 	viewed int64
 }
 
@@ -162,21 +161,22 @@ func (client library) items(ctx context.Context, source section, history bool) (
 	return result.MediaContainer.Metadata, err
 }
 
-func watched(item metadata, kind string) (Seed, bool) {
+func watched(item metadata, kind string) (seed, bool) {
 	if item.Count <= 0 && item.Leaves <= 0 {
-		return Seed{}, false
+		return seed{}, false
 	}
 	for _, guid := range item.Guids {
 		value, found := strings.CutPrefix(guid.ID, "tmdb://")
 		identifier, err := strconv.Atoi(value)
 		if found && err == nil && identifier > 0 {
+			title := media.TitleID{Kind: media.Movie, ID: identifier}
 			if kind == "show" {
-				kind = "tv"
+				title.Kind = media.Series
 			}
-			return Seed{kind, identifier, item.Viewed}, true
+			return seed{title, item.Viewed}, true
 		}
 	}
-	return Seed{}, false
+	return seed{}, false
 }
 
 func (client library) sections(ctx context.Context) ([]section, error) {
@@ -211,77 +211,4 @@ func (client library) arrivals(ctx context.Context) ([]metadata, error) {
 		return left.AddedAt > right.AddedAt
 	})
 	return arrivals[:min(24, len(arrivals))], nil
-}
-
-func arrivals(connection addon.Connection) http.HandlerFunc {
-	return func(response http.ResponseWriter, request *http.Request) {
-		client := library{connection, plexHeaders(request)}
-		ctx := request.Context()
-		serverID, err := client.connect(ctx)
-		if err != nil {
-			logFailure(ctx, "identity", err)
-			response.WriteHeader(502)
-			return
-		}
-		if err := client.authorize(ctx, serverID, request.Header.Get("X-Homelab-Library")); err != nil {
-			logFailure(ctx, "authorize", err)
-			response.WriteHeader(403)
-			return
-		}
-		items, err := client.arrivals(ctx)
-		if err != nil {
-			logFailure(ctx, "arrivals", err)
-			response.WriteHeader(502)
-			return
-		}
-		response.Header().Set("Content-Type", "application/json")
-		if err := json.NewEncoder(response).Encode(map[string]any{"server": serverID, "items": items}); err != nil {
-			slog.Error("Failed to write JSON response")
-		}
-	}
-}
-
-// History follows the mounted Plex connection, including test transport swaps.
-// An installation without Plex still supports request-based recommendations.
-type History struct {
-	connection atomic.Pointer[addon.Connection]
-}
-
-func (history *History) Watched(request *http.Request) []Seed {
-	connection := history.connection.Load()
-	token := request.Header.Get("X-Homelab-Library")
-	if token == "" || connection == nil {
-		return nil
-	}
-	client := library{*connection, plexHeaders(request)}
-	ctx := request.Context()
-	identifier, err := client.connect(ctx)
-	if err != nil {
-		logFailure(ctx, "history_identity", err)
-		return nil
-	}
-	if err := client.authorize(ctx, identifier, token); err != nil {
-		logFailure(ctx, "history_authorize", err)
-		return nil
-	}
-	sources, err := client.sections(ctx)
-	if err != nil {
-		logFailure(ctx, "history_sections", err)
-		return nil
-	}
-	var seeds []Seed
-	for _, source := range sources {
-		items, err := client.items(ctx, source, true)
-		if err != nil {
-			logFailure(ctx, "history_items", err)
-			return nil
-		}
-		for _, item := range items {
-			if seed, ok := watched(item, source.Type); ok {
-				seeds = append(seeds, seed)
-			}
-		}
-	}
-	sort.SliceStable(seeds, func(first, second int) bool { return seeds[first].viewed > seeds[second].viewed })
-	return seeds
 }

@@ -6,14 +6,17 @@ import UIKit
 @Observable @MainActor
 final class MediaStore {
     private let client: HomelabMedia
+    private let library: LibraryClient
     let isDemo: Bool
-    private let plexTokens: any TokenStoring
-    private let plexCredential: PlexCredential
+    private let libraryTokens: any TokenStoring
+    private let libraryCredential: LibraryCredential
     private var arrivalLoad: UUID?
-    private(set) var arrivals: [PlexArrival]?
-    private(set) var arrivalsFailed = false
-    var hasPlexAccess: Bool { plexCredential.token != nil }
-    var credentialWarning: PlexCredential.Warning? { plexCredential.warning }
+    private(set) var arrivals: [LibraryArrival]?
+    private(set) var noArrivals = ""
+    private(set) var arrivalsFailure: String?
+    private(set) var signInPrompt: SignInPrompt?
+    var hasLibraryAccess: Bool { libraryCredential.token != nil }
+    var credentialWarning: LibraryCredential.Warning? { libraryCredential.warning }
     private enum Access { case checking, signedOut, signedIn }
     private var access = Access.checking
     var isRestoring: Bool { access == .checking }
@@ -46,7 +49,7 @@ final class MediaStore {
     private(set) var personalShelves: [RecommendationShelf] = []
     private(set) var picksRevision = 0
     private var sessionID = UUID()
-    private(set) var pinGrant: PlexPINGrant?
+    private(set) var signInGrant: SignInGrant?
     private(set) var failure: String?
 
     private let usesSeerr: Bool
@@ -56,42 +59,50 @@ final class MediaStore {
         discovery = isDemo ? DemoMediaTransport.discovery :
             manifest?.addons.first { $0.id == "seerr" }?.settings?.discovery ?? []
         usesSeerr = isDemo || manifest?.layout.tabs.values.joined().contains { $0.view.hasPrefix("seerr.") } == true
-        usesLibrary = manifest?.placement("plex.recently_added") != nil
+        usesLibrary = manifest?.placement("media.recently_added") != nil
         self.isDemo = isDemo
         let preferences = UserDefaults.standard
         let identifierKey = "plex.clientIdentifier"
         let clientIdentifier = preferences.string(forKey: identifierKey) ?? UUID().uuidString
         preferences.set(clientIdentifier, forKey: identifierKey)
         #if targetEnvironment(simulator)
-        plexTokens = InMemoryTokenStore()
+        libraryTokens = InMemoryTokenStore()
         let tokens = InMemoryTokenStore()
         #else
-        plexTokens = KeychainTokenStore(account: "plex-library")
+        libraryTokens = KeychainTokenStore(account: "plex-library")
         let tokens = KeychainTokenStore(account: "seerr-session")
         #endif
-        plexCredential = PlexCredential(store: plexTokens)
+        libraryCredential = LibraryCredential(store: libraryTokens)
+        library = LibraryClient(device: clientIdentifier)
         client = isDemo ? HomelabMedia(transport: DemoMediaTransport(), tokens: InMemoryTokenStore(token: "demo")) : HomelabMedia(clientIdentifier: clientIdentifier, tokens: tokens)
     }
 
     func restore() async {
         guard isRestoring else { return }
         let savedSession = usesSeerr ? await client.hasSession() : false
-        let savedPlexToken = usesLibrary && (!usesSeerr || savedSession) && !isDemo ? await plexTokens.token() : nil
+        let savedLibraryToken = usesLibrary && (!usesSeerr || savedSession) && !isDemo ? await libraryTokens.token() : nil
         // If the scene became inactive, the next activation can retry the check.
         guard !Task.isCancelled, isRestoring else { return }
-        plexCredential.restore(savedPlexToken)
-        access = (savedSession || savedPlexToken != nil) ? .signedIn : .signedOut
+        libraryCredential.restore(savedLibraryToken)
+        access = (savedSession || savedLibraryToken != nil) ? .signedIn : .signedOut
         if savedSession { await refreshRequests() }
+    }
+
+    func loadSignInPrompt() async {
+        guard !isDemo, signInPrompt == nil else { return }
+        failure = nil
+        do { signInPrompt = try await library.signInPrompt() }
+        catch { failure = screenMessage(error) }
     }
 
     func beginLogin() async -> URL? {
         failure = nil
         do {
-            let grant = try await client.createGrant()
-            pinGrant = grant
-            return grant.authorizationURL
+            let grant = try await library.beginSignIn()
+            signInGrant = grant
+            return grant.link.url
         } catch {
-            failure = error.displayMessage
+            failure = screenMessage(error)
             return nil
         }
     }
@@ -99,22 +110,22 @@ final class MediaStore {
     func completeLogin(using token: String) async {
         do {
             if usesSeerr { try await client.login(plexToken: token) }
-            pinGrant = nil
-            await plexCredential.save(token)
+            signInGrant = nil
+            await libraryCredential.save(token)
             access = .signedIn
             await refreshRequests()
         } catch {
             failure = error.displayMessage
-            pinGrant = nil
+            signInGrant = nil
         }
     }
 
-    func pollPIN() async -> String? {
-        guard let pinGrant else { return nil }
-        do { return try await client.poll(pinGrant) }
+    func pollSignIn() async -> String? {
+        guard let signInGrant else { return nil }
+        do { return try await library.token(for: signInGrant) }
         catch {
-            failure = error.displayMessage
-            self.pinGrant = nil
+            failure = screenMessage(error)
+            self.signInGrant = nil
             return nil
         }
     }
@@ -155,7 +166,7 @@ final class MediaStore {
         }
     }
 
-    func matchingResult(for arrival: PlexArrival) async -> SeerrSearchResult? {
+    func matchingResult(for arrival: LibraryArrival) async -> SeerrSearchResult? {
         try? await client.match(arrival)
     }
 
@@ -163,30 +174,32 @@ final class MediaStore {
         guard usesSeerr else { return }
         guard isSignedIn, !isDemo else { return }
         let session = sessionID
-        let rows = (try? await client.personalPicks(token: plexCredential.token)) ?? []
+        let rows = (try? await client.personalPicks(token: libraryCredential.token)) ?? []
         guard sessionID == session, isSignedIn, !Task.isCancelled else { return }
         personalShelves = rows
     }
 
     func refreshArrivals(onlyMissing: Bool = false) async {
-        guard usesLibrary, let plexToken = plexCredential.token, isSignedIn, arrivalLoad == nil,
+        guard usesLibrary, let token = libraryCredential.token, isSignedIn, arrivalLoad == nil,
               !onlyMissing || arrivals == nil else { return }
         let load = UUID()
         arrivalLoad = load
-        arrivalsFailed = false
+        arrivalsFailure = nil
         defer { if arrivalLoad == load { arrivalLoad = nil } }
         do {
-            let items = try await client.recent(using: plexToken)
+            let page = try await library.page(token: token)
             guard arrivalLoad == load, !Task.isCancelled else { return }
-            arrivals = items
+            arrivals = page.arrivals
+            noArrivals = page.empty
         } catch {
             guard arrivalLoad == load, !Task.isCancelled else { return }
-            arrivalsFailed = true
+            arrivalsFailure = screenMessage(error)
         }
     }
 
-    func artwork(for arrival: PlexArrival) async -> UIImage? {
-        guard isSignedIn, let data = try? await client.artwork(for: arrival),
+    func artwork(for arrival: LibraryArrival) async -> UIImage? {
+        guard isSignedIn, let token = libraryCredential.token,
+              let data = try? await library.artwork(for: arrival, token: token),
               isSignedIn, !Task.isCancelled else { return nil }
         return UIImage(data: data)
     }
@@ -380,14 +393,14 @@ final class MediaStore {
         do {
             if usesSeerr { try await client.signOut() }
             clearSessionContent()
-            await plexCredential.clear()
+            await libraryCredential.clear()
         } catch {
             handle(error)
         }
     }
 
-    func retryPlexTokenRemoval() async {
-        await plexCredential.retryClear()
+    func retryLibraryTokenRemoval() async {
+        await libraryCredential.retryClear()
     }
 
     private func handle(_ error: Error) {
@@ -424,11 +437,15 @@ final class MediaStore {
         results = []
         requestDetails = [:]
         sessionID = UUID()
-        plexCredential.restore(nil)
+        libraryCredential.restore(nil)
         arrivals = nil
-        arrivalsFailed = false
+        arrivalsFailure = nil
         arrivalLoad = nil
     }
+}
+
+private func screenMessage(_ error: Error) -> String {
+    (error as? ScreenFailure)?.message ?? "The Homelab server did not answer. Check your connection."
 }
 
 struct MediaView: View {
@@ -442,13 +459,13 @@ struct MediaView: View {
     @State private var searchMediaType: SeerrMediaTypeFilter = .all
     @State private var selection: SeerrSearchResult?
     @State private var isShowingProfile = false
-    @State private var arrivalSelection: PlexArrival?
+    @State private var arrivalSelection: LibraryArrival?
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
                 if media.credentialWarning == .saveFailed {
-                    Text("Plex access may need sign-in again after restarting because the credential could not be saved.")
+                    Text("You may need to sign in again after restarting because the sign-in could not be saved.")
                         .font(Typeface.footnote)
                         .foregroundStyle(palette.negative)
                 }
@@ -463,7 +480,7 @@ struct MediaView: View {
                     LoadingRow("Restoring media session…")
                 } else if media.isSignedIn {
                     if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        if session.displays("plex.recently_added"), media.hasPlexAccess { arrivalsSection }
+                        if session.displays("media.recently_added"), media.hasLibraryAccess { arrivalsSection }
                         if session.displays("seerr.discovery") {
                             ForEach(media.personalShelves) { shelf in
                                 VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
@@ -485,8 +502,8 @@ struct MediaView: View {
                     } else {
                         searchSection
                     }
-                } else if session.displays("seerr.discovery") || session.displays("seerr.requests") || session.displays("plex.recently_added") {
-                    signInCard
+                } else if session.displays("seerr.discovery") || session.displays("seerr.requests") || session.displays("media.recently_added") {
+                    signInCard.task { await media.loadSignInPrompt() }
                 }
             }
             .screenMargins()
@@ -504,11 +521,11 @@ struct MediaView: View {
             do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
             await media.search(query)
         }
-        .task(id: media.pinGrant?.id) {
-            guard let grant = media.pinGrant else { return }
-            while !Task.isCancelled && Date() < grant.expiresAt {
+        .task(id: media.signInGrant?.id) {
+            guard let grant = media.signInGrant else { return }
+            while !Task.isCancelled, media.signInGrant?.id == grant.id {
                 do { try await Task.sleep(for: .seconds(2)) } catch { return }
-                if let token = await media.pollPIN() {
+                if let token = await media.pollSignIn() {
                     await media.completeLogin(using: token)
                     return
                 }
@@ -517,11 +534,11 @@ struct MediaView: View {
         .task(id: media.isSignedIn) {
             await media.refreshHomeDiscovery(onlyMissing: true)
         }
-        .task(id: [media.picksRevision, media.hasPlexAccess ? 1 : 0]) {
+        .task(id: [media.picksRevision, media.hasLibraryAccess ? 1 : 0]) {
             do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
             if session.displays("seerr.discovery") { await media.refreshPicks() }
         }
-        .task(id: media.hasPlexAccess) { await media.refreshArrivals(onlyMissing: true) }
+        .task(id: media.hasLibraryAccess) { await media.refreshArrivals(onlyMissing: true) }
         .refreshable {
             if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 async let requests: Void = media.refreshRequests(all: false)
@@ -554,34 +571,46 @@ struct MediaView: View {
     private var signInCard: some View {
         Card {
             VStack(alignment: .leading, spacing: 12) {
-                Label("Seerr", systemImage: "play.rectangle.on.rectangle")
-                    .font(Typeface.headline)
-                    .foregroundStyle(palette.textPrimary)
-                Text("Sign in with Plex to search your library and request movies or TV.")
-                    .font(Typeface.caption)
-                    .foregroundStyle(palette.textSecondary)
-                if let grant = media.pinGrant {
-                    Text("Waiting for Plex authorization")
-                        .font(Typeface.caption.weight(.semibold))
+                if let prompt = media.signInPrompt {
+                    Label(prompt.title, systemImage: prompt.symbol)
+                        .font(Typeface.headline)
                         .foregroundStyle(palette.textPrimary)
-                    Link(destination: grant.authorizationURL) {
-                        Label("Open Plex", systemImage: "arrow.up.right")
-                    }
-                    .buttonStyle(.homelabProminent)
+                    Text(prompt.message)
+                        .font(Typeface.caption)
+                        .foregroundStyle(palette.textSecondary)
+                    signInButton(prompt)
+                } else if media.failure == nil {
+                    LoadingRow("Loading sign-in…")
                 } else {
-                    Button {
-                        Task {
-                            if let url = await media.beginLogin() { openURL(url) }
-                        }
-                    } label: {
-                        Label("Continue with Plex", systemImage: "person.badge.key")
-                    }
-                    .buttonStyle(.homelabProminent)
+                    Button("Try again") { Task { await media.loadSignInPrompt() } }
+                        .buttonStyle(.homelabCompact)
                 }
                 if let failure = media.failure {
                     Text(failure).font(Typeface.footnote).foregroundStyle(palette.negative)
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func signInButton(_ prompt: SignInPrompt) -> some View {
+        if let grant = media.signInGrant {
+            Text(grant.waiting)
+                .font(Typeface.caption.weight(.semibold))
+                .foregroundStyle(palette.textPrimary)
+            Link(destination: grant.link.url) {
+                Label(grant.link.label, systemImage: grant.link.symbol)
+            }
+            .buttonStyle(.homelabProminent)
+        } else {
+            Button {
+                Task {
+                    if let url = await media.beginLogin() { openURL(url) }
+                }
+            } label: {
+                Label(prompt.button, systemImage: "person.badge.key")
+            }
+            .buttonStyle(.homelabProminent)
         }
     }
 
@@ -666,24 +695,24 @@ struct MediaView: View {
                     .accessibilityLabel("See all recent additions")
                 }
             }
-            if media.arrivalsFailed {
-                RequestFailure(message: "Could not load recent additions from Plex.") {
+            if let failure = media.arrivalsFailure {
+                RequestFailure(message: failure) {
                     await media.refreshArrivals()
                 }
             }
             if let arrivals = media.arrivals {
                 if arrivals.isEmpty {
-                    Text("No recent additions.")
+                    Text(media.noArrivals)
                         .font(Typeface.caption)
                         .foregroundStyle(palette.textSecondary)
                 } else {
                     ScrollView(.horizontal) {
                         LazyHStack(alignment: .top, spacing: 12) {
-                            ForEach(arrivals.prefix(session.options("plex.recently_added")?.limit ?? Int.max)) { arrival in
+                            ForEach(arrivals.prefix(session.options("media.recently_added")?.limit ?? Int.max)) { arrival in
                                 Button { arrivalSelection = arrival } label: {
-                                    PosterTile(title: arrival.item.grandparentTitle ?? arrival.item.title,
-                                               subtitle: arrival.episodeNumber) {
-                                        PlexPoster(arrival: arrival)
+                                    PosterTile(title: arrival.title,
+                                               subtitle: arrival.subtitle) {
+                                        LibraryPoster(arrival: arrival)
                                     }
                                     .frame(width: 112)
                                 }
@@ -693,7 +722,7 @@ struct MediaView: View {
                     }
                     .fullWidthStrip()
                 }
-            } else if !media.arrivalsFailed {
+            } else if media.arrivalsFailure == nil {
                 LoadingRow("Loading recent additions…")
             }
         }
@@ -844,7 +873,7 @@ struct MediaArrivalsView: View {
     @Environment(MediaStore.self) private var media
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var textSize
-    @State private var selection: PlexArrival?
+    @State private var selection: LibraryArrival?
 
     private var columns: [GridItem] { posterColumns(for: textSize) }
 
@@ -854,17 +883,17 @@ struct MediaArrivalsView: View {
                 LazyVGrid(columns: columns, alignment: .leading, spacing: 20) {
                     ForEach(arrivals) { arrival in
                         Button { selection = arrival } label: {
-                            PosterTile(title: arrival.item.grandparentTitle ?? arrival.item.title,
-                                       subtitle: arrival.episodeNumber) {
-                                PlexPoster(arrival: arrival)
+                            PosterTile(title: arrival.title,
+                                       subtitle: arrival.subtitle) {
+                                LibraryPoster(arrival: arrival)
                             }
                         }
                         .buttonStyle(.plain)
                     }
                 }
                 .screenMargins()
-            } else if media.arrivalsFailed {
-                RequestFailure(message: "Could not load recent additions from Plex.") {
+            } else if let failure = media.arrivalsFailure {
+                RequestFailure(message: failure) {
                     await media.refreshArrivals()
                 }
                 .padding(.horizontal, Metrics.gutter)
@@ -908,7 +937,7 @@ struct MediaDiscoveryView: View {
                 if media.isRestoring {
                     LoadingRow("Restoring media session…")
                 } else if !media.isSignedIn {
-                    EmptyState(title: "Seerr is disconnected", message: "Return to Media to sign in with Plex.")
+                    EmptyState(title: "Seerr is disconnected", message: "Return to Media to sign in.")
                 } else {
                     let titles = results ?? discoveryTitles
                     if !titles.isEmpty {
@@ -1053,19 +1082,11 @@ private struct PosterTile<Artwork: View>: View {
     }
 }
 
-private extension PlexArrival {
-    var episodeNumber: String? {
-        guard let season = item.parentIndex, let episode = item.index,
-              item.grandparentTitle != nil else { return nil }
-        return String(format: "S%02dE%02d", season, episode)
-    }
-}
-
-private struct PlexPoster: View {
+private struct LibraryPoster: View {
     @Environment(MediaStore.self) private var media
     @Environment(\.palette) private var palette
     @State private var image: UIImage?
-    let arrival: PlexArrival
+    let arrival: LibraryArrival
 
     var body: some View {
         Rectangle()
@@ -1085,15 +1106,15 @@ private struct PlexPoster: View {
 }
 
 private struct MediaArrivalDetailView: View {
-    let arrival: PlexArrival
+    let arrival: LibraryArrival
     let media: MediaStore
     @State private var result: SeerrSearchResult?
 
     private var fallbackResult: SeerrSearchResult {
         SeerrSearchResult(
             id: -1,
-            mediaType: arrival.item.grandparentTitle == nil ? .movie : .tv,
-            title: arrival.item.grandparentTitle ?? arrival.item.title
+            mediaType: arrival.kind,
+            title: arrival.title
         )
     }
 
@@ -1126,7 +1147,7 @@ struct MediaRequestsView: View {
                 if media.isRestoring {
                     LoadingRow("Restoring media session…")
                 } else if !media.isSignedIn {
-                    EmptyState(title: "Seerr is disconnected", message: "Return to Media to sign in with Plex.")
+                    EmptyState(title: "Seerr is disconnected", message: "Return to Media to sign in.")
                 } else {
                     if media.viewer?.canManageRequests == true {
                         Picker("Requests", selection: Binding(
@@ -1381,7 +1402,7 @@ private struct MediaDetailView: View {
     let result: SeerrSearchResult
     let media: MediaStore
     var request: SeerrRequest? = nil
-    var arrival: PlexArrival? = nil
+    var arrival: LibraryArrival? = nil
 
     @State private var requestRefreshFailed = false
     private var displayedRequest: SeerrRequest? { presentation?.current ?? request }
@@ -1484,23 +1505,16 @@ private struct MediaDetailView: View {
     }
 
     @ViewBuilder
-    private func arrivalInformation(_ arrival: PlexArrival) -> some View {
+    private func arrivalInformation(_ arrival: LibraryArrival) -> some View {
         VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
-            SectionHeader("In your library")
-            if let series = arrival.item.grandparentTitle {
-                Text([series, arrival.episodeNumber].compactMap { $0 }.joined(separator: " · "))
-                    .font(Typeface.body)
-                    .foregroundStyle(palette.textSecondary)
+            SectionHeader(arrival.detail.heading)
+            ForEach(arrival.detail.lines, id: \.self) { line in
+                Text(line).font(Typeface.body).foregroundStyle(palette.textSecondary)
             }
-            if let summary = arrival.item.summary, !summary.isEmpty {
-                Text(summary).font(Typeface.body).foregroundStyle(palette.textSecondary)
+            Link(destination: arrival.detail.link.url) {
+                Label(arrival.detail.link.label, systemImage: arrival.detail.link.symbol)
             }
-            if let url = arrival.webURL {
-                Link(destination: url) {
-                    Label("Open in Plex", systemImage: "arrow.up.right")
-                }
-                .buttonStyle(.homelabProminent)
-            }
+            .buttonStyle(.homelabProminent)
         }
     }
 
@@ -1546,7 +1560,7 @@ private struct MediaDetailView: View {
                 titleBlock
             } else if let arrival, result.id <= 0 {
                 HStack(alignment: .center, spacing: 16) {
-                    PlexPoster(arrival: arrival).frame(width: 96)
+                    LibraryPoster(arrival: arrival).frame(width: 96)
                     titleBlock
                 }
             } else if let poster = details?.posterPath ?? result.posterPath {
