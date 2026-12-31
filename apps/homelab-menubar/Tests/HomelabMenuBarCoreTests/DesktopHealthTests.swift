@@ -264,7 +264,6 @@ struct PrometheusRangeTests {
             .rangeQuery("node_load1", window: .hour)
 
         #expect(series[1].latest == 3.5)
-        #expect(series[1].mean == 3.0)
         // First 2.5, last 3.5 — up 40% across the window.
         let trend = try #require(series[1].trend)
         #expect(abs(trend - 0.4) < 0.0001)

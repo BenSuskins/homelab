@@ -59,17 +59,6 @@ func NumericPath(request *http.Request, template string) string {
 	return strings.Join(parts, "/")
 }
 
-func Params(request *http.Request, names ...string) url.Values {
-	input := request.URL.Query()
-	result := url.Values{}
-	for _, name := range names {
-		if input.Has(name) {
-			result.Set(name, input.Get(name))
-		}
-	}
-	return result
-}
-
 // Send is for operations that stream the provider's response body as-is.
 // Build a fresh request so app credentials and caller headers stay local.
 func (outbound Request) Send(response http.ResponseWriter, request *http.Request, transport http.RoundTripper) {

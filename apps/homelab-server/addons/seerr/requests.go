@@ -7,14 +7,15 @@ import (
 	"net/url"
 	"strconv"
 
+	"github.com/BenSuskins/homelab/apps/homelab-server/internal/media"
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
 )
 
 type client struct{ addon.Connection }
 
 type account struct {
-	ID          int `json:"id"`
-	Permissions int `json:"permissions"`
+	ID          int
+	Permissions int
 }
 
 func (user account) managesRequests() bool { return user.Permissions&(2|16) != 0 }
@@ -102,8 +103,8 @@ func (session *session) requests(ctx context.Context, status, kind, scope string
 }
 
 type selection struct {
-	Profile *int  `json:"profile"`
-	Seasons []int `json:"seasons"`
+	Profile *int
+	Seasons []int
 }
 
 type editableRequest struct {
@@ -113,26 +114,21 @@ type editableRequest struct {
 	Tags              json.RawMessage
 }
 
-func (session *session) create(ctx context.Context, kind string, id int, input selection) (mediaRequest, error) {
-	body := map[string]any{"mediaType": kind, "mediaId": id}
+func (session *session) create(ctx context.Context, title media.TitleID, input selection) error {
+	body := map[string]any{"mediaType": title.Kind, "mediaId": title.ID}
 	if input.Profile != nil {
 		body["profileId"] = input.Profile
 	}
-	if kind == "tv" {
+	if title.Kind == media.Series {
 		body["seasons"] = "all"
 		if input.Seasons != nil && len(input.Seasons) == 0 {
-			return mediaRequest{}, rejection{status: http.StatusBadRequest}
+			return rejection{status: http.StatusBadRequest}
 		}
 		if input.Seasons != nil {
 			body["seasons"] = input.Seasons
 		}
 	}
-	var item mediaRequest
-	if err := session.call(ctx, "POST", "request", body, &item); err != nil {
-		return mediaRequest{}, err
-	}
-	item.prepare()
-	return item, nil
+	return session.call(ctx, "POST", "request", body, nil)
 }
 
 func (session *session) edit(ctx context.Context, id int, input selection) (mediaRequest, error) {
@@ -162,11 +158,11 @@ func (session *session) edit(ctx context.Context, id int, input selection) (medi
 	return updated, nil
 }
 
-func (item mediaRequest) kind() string {
+func (item mediaRequest) kind() media.Kind {
 	if item.Media != nil && item.Media.Type != "" {
-		return item.Media.Type
+		return media.Kind(item.Media.Type)
 	}
-	return item.Type
+	return media.Kind(item.Type)
 }
 
 func (session *session) remove(ctx context.Context, id int) error {

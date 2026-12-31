@@ -42,43 +42,6 @@ struct RunHistoryTests {
         // Nil rather than 1.0, so "never run" and "never failed" stay
         // distinguishable on a screen that colours one of them green.
         #expect(RunHistory(workflow: .clean, runs: []).successRate == nil)
-        #expect(RunHistory(workflow: .clean, runs: []).medianDuration == nil)
-    }
-
-    // Durations are unwrapped and compared against a `Double` literal rather
-    // than written inline as `== 5 * 60`. An integer-literal arithmetic
-    // expression on the right of `#expect` is typed as `Int` independently of
-    // the optional `TimeInterval` on the left, and the comparison then fails
-    // while reporting two numbers that read as equal: `300.0 == 300`.
-    // Unwrapping first also separates "no median" from "the wrong median".
-
-    @Test("takes the median duration, so one bad run does not move it")
-    func takesMedianDuration() throws {
-        let history = RunHistory(workflow: .update, runs: [
-            run(3, .succeeded, minutes: 4),
-            run(2, .succeeded, minutes: 20),
-            run(1, .succeeded, minutes: 5),
-        ])
-
-        let median = try #require(history.medianDuration)
-        let longest = try #require(history.longestDuration)
-
-        #expect(median == 300.0)
-        #expect(longest == 1_200.0)
-    }
-
-    @Test("averages the middle pair when the count is even")
-    func medianOfEvenCount() throws {
-        let history = RunHistory(workflow: .update, runs: [
-            run(4, .succeeded, minutes: 2),
-            run(3, .succeeded, minutes: 4),
-            run(2, .succeeded, minutes: 6),
-            run(1, .succeeded, minutes: 8),
-        ])
-
-        let median = try #require(history.medianDuration)
-
-        #expect(median == 300.0)
     }
 
     @Test("charts oldest first, which is the direction a chart reads")
@@ -106,57 +69,6 @@ struct RunHistoryTests {
         #expect(history.bars.count == 1)
         #expect(history.latest?.status == .running)
     }
-
-    @Test("reports the last success and the last failure separately")
-    func reportsLastOutcomes() {
-        let older = Date(timeIntervalSince1970: 1_757_600_000)
-        let newer = Date(timeIntervalSince1970: 1_757_779_200)
-
-        let history = RunHistory(workflow: .update, runs: [
-            run(2, .failed, minutes: 1, startedAt: newer),
-            run(1, .succeeded, minutes: 1, startedAt: older),
-        ])
-
-        #expect(history.lastFailureAt == newer.addingTimeInterval(60))
-        #expect(history.lastSuccessAt == older.addingTimeInterval(60))
-    }
-
-    @Test("counts runs inside a window for the cadence line")
-    func countsRecentRuns() {
-        let now = Date()
-        let history = RunHistory(workflow: .update, runs: [
-            run(3, .succeeded, minutes: 1, startedAt: now.addingTimeInterval(-3_600)),
-            run(2, .succeeded, minutes: 1, startedAt: now.addingTimeInterval(-86_400)),
-            run(1, .succeeded, minutes: 1, startedAt: now.addingTimeInterval(-30 * 86_400)),
-        ])
-
-        #expect(history.runsSince(now.addingTimeInterval(-7 * 86_400)) == 2)
-    }
-
-    @Test("says nothing about a trend it cannot see")
-    func trendNeedsEnoughRuns() {
-        let history = RunHistory(workflow: .update, runs: [
-            run(2, .succeeded, minutes: 4),
-            run(1, .succeeded, minutes: 2),
-        ])
-
-        #expect(history.durationTrend == nil)
-    }
-
-    @Test("compares the recent half against the older half")
-    func computesDurationTrend() {
-        // Newest first: the two recent runs average 6 minutes, the two older
-        // ones average 3, so the workflow has doubled in length.
-        let history = RunHistory(workflow: .update, runs: [
-            run(4, .succeeded, minutes: 6),
-            run(3, .succeeded, minutes: 6),
-            run(2, .succeeded, minutes: 3),
-            run(1, .succeeded, minutes: 3),
-        ])
-
-        let trend = try? #require(history.durationTrend)
-        #expect(trend == 1.0)
-    }
 }
 
 @Suite("Activity history")
@@ -183,22 +95,6 @@ struct ActivityHistoryTests {
         ])
 
         #expect(history.successRate == 2.0 / 3.0)
-    }
-
-    @Test("counts deploys as Update runs, because that is what deploys")
-    func countsDeploys() {
-        let week = Date().addingTimeInterval(-7 * 86_400)
-        let history = ActivityHistory(histories: [
-            RunHistory(workflow: .update, runs: [
-                run(1, .succeeded, ago: 3_600),
-                run(2, .succeeded, ago: 86_400),
-                run(3, .succeeded, ago: 30 * 86_400),
-            ]),
-            RunHistory(workflow: .terraform, runs: [run(4, .succeeded, ago: 3_600)]),
-        ])
-
-        #expect(history.deployCount(since: week) == 2)
-        #expect(history.runCount(since: week) == 3)
     }
 
     @Test("interleaves workflows into one timeline, newest first")

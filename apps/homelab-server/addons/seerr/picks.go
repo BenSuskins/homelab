@@ -7,42 +7,37 @@ import (
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/media"
 )
 
-type shelf struct {
-	ID     string `json:"id"`
-	Title  string `json:"title"`
-	Titles []card `json:"titles"`
-}
 type source struct {
 	name  string
-	seeds []identity
+	seeds []media.TitleID
 }
 type genre struct {
 	ID   int
 	Name string
 }
 type ranking struct {
-	excluded map[identity]bool
-	rows     []shelf
-	gems     []card
+	excluded map[media.TitleID]bool
+	rows     []media.Shelf
+	gems     []media.Title
 }
 
 type genrePreferences struct {
-	used   map[identity]bool
-	counts map[string]map[int]int
-	names  map[string]map[int]string
-	best   map[string]int
+	used   map[media.TitleID]bool
+	counts map[media.Kind]map[int]int
+	names  map[media.Kind]map[int]string
+	best   map[media.Kind]int
 }
 
-func (ranking *ranking) add(id, name, kind string, items []candidate) {
-	row := shelf{ID: id, Title: name}
+func (ranking *ranking) add(name string, kind media.Kind, items []candidate) {
+	row := media.Shelf{Name: name}
 	for _, entry := range items {
-		item := entry.ready(kind)
-		if item.ID <= 0 || item.Title == "" {
+		item := entry.title(kind)
+		if item.ID <= 0 || item.Name == "" {
 			continue
 		}
 		if info := entry.MediaInfo; info != nil &&
 			(info.Status > 1 || info.Status4K > 1 || len(info.Requests) > 0) {
-			ranking.excluded[item.key()] = true
+			ranking.excluded[item.TitleID] = true
 		}
 		if entry.VoteAverage >= 7 && entry.VoteCount >= 30 && entry.VoteCount <= 500 {
 			ranking.gems = append(ranking.gems, item)
@@ -52,12 +47,12 @@ func (ranking *ranking) add(id, name, kind string, items []candidate) {
 	ranking.rows = append(ranking.rows, row)
 }
 
-func (ranking ranking) shelves() []shelf {
-	seen := map[identity]bool{}
-	selectTitles := func(items []card, limit int) []card {
-		var result []card
+func (ranking ranking) shelves() []media.Shelf {
+	seen := map[media.TitleID]bool{}
+	selectTitles := func(items []media.Title, limit int) []media.Title {
+		var result []media.Title
 		for _, item := range items {
-			key := item.key()
+			key := item.TitleID
 			if seen[key] || ranking.excluded[key] {
 				continue
 			}
@@ -74,7 +69,7 @@ func (ranking ranking) shelves() []shelf {
 		clear(seen)
 		hidden = nil
 	}
-	rows := []shelf{}
+	rows := []media.Shelf{}
 	for _, row := range ranking.rows {
 		row.Titles = selectTitles(row.Titles, 10)
 		if len(row.Titles) > 0 {
@@ -82,46 +77,45 @@ func (ranking ranking) shelves() []shelf {
 		}
 	}
 	if len(hidden) > 0 {
-		rows = append(rows, shelf{"gems", "Hidden gems", hidden})
+		rows = append(rows, media.Shelf{Name: "Hidden gems", Titles: hidden})
 	}
 	return rows
 }
 
-func (session *session) picks(ctx context.Context, history []media.TitleID) ([]shelf, error) {
+func (session *session) picks(ctx context.Context, history []media.TitleID) ([]media.Shelf, error) {
 	var viewer account
 	if err := session.get(ctx, "auth/me", &viewer); err != nil {
 		return nil, err
 	}
-	ranking := ranking{excluded: map[identity]bool{}}
+	ranking := ranking{excluded: map[media.TitleID]bool{}}
 	watched := source{name: "watched"}
 	for _, item := range history {
-		key := identity{string(item.Kind), item.ID}
-		watched.seeds = append(watched.seeds, key)
-		ranking.excluded[key] = true
+		watched.seeds = append(watched.seeds, item)
+		ranking.excluded[item] = true
 	}
 	requested := session.requestedSeeds(ctx, viewer, &ranking)
 	preferences := genrePreferences{
-		used:   map[identity]bool{},
-		counts: map[string]map[int]int{"movie": {}, "tv": {}},
-		names:  map[string]map[int]string{"movie": {}, "tv": {}},
-		best:   map[string]int{},
+		used:   map[media.TitleID]bool{},
+		counts: map[media.Kind]map[int]int{media.Movie: {}, media.Series: {}},
+		names:  map[media.Kind]map[int]string{media.Movie: {}, media.Series: {}},
+		best:   map[media.Kind]int{},
 	}
 	for _, group := range []source{watched, requested} {
 		session.recommendations(ctx, group, &ranking, &preferences)
 	}
-	for _, kind := range []string{"movie", "tv"} {
+	for _, kind := range []media.Kind{media.Movie, media.Series} {
 		genreID := preferences.best[kind]
 		if genreID == 0 {
 			continue
 		}
-		path, label := "movies", "Movies"
-		if kind == "tv" {
-			path, label = "tv", "TV"
+		label := "Movies"
+		if kind == media.Series {
+			label = "TV"
 		}
 		var suggestions catalogPage
-		route := "discover/" + path + "/genre/" + strconv.Itoa(genreID) + "?page=1"
+		route := discoverPath(kind) + "/genre/" + strconv.Itoa(genreID) + "?page=1"
 		if session.get(ctx, route, &suggestions) == nil {
-			ranking.add(kind, "More "+preferences.names[kind][genreID]+" · "+label, kind, suggestions.Results)
+			ranking.add("More "+preferences.names[kind][genreID]+" · "+label, kind, suggestions.Results)
 		}
 	}
 	return ranking.shelves(), nil
@@ -141,7 +135,7 @@ func (session *session) requestedSeeds(ctx context.Context, viewer account, rank
 			item.RequestedBy != nil && item.RequestedBy.ID != viewer.ID {
 			continue
 		}
-		key := identity{item.kind(), *item.Media.TMDB}
+		key := media.TitleID{Kind: item.kind(), ID: *item.Media.TMDB}
 		ranking.excluded[key] = true
 		if item.Status != 3 && item.Status != 4 {
 			requested.seeds = append(requested.seeds, key)
@@ -161,7 +155,7 @@ func (session *session) recommendations(ctx context.Context, group source, ranki
 		}
 		preferences.used[key] = true
 		attempts++
-		route := key.Kind + "/" + strconv.Itoa(key.ID)
+		route := string(key.Kind) + "/" + strconv.Itoa(key.ID)
 		var detail struct {
 			Title, Name string
 			Genres      []genre
@@ -178,19 +172,12 @@ func (session *session) recommendations(ctx context.Context, group source, ranki
 			len(suggestions.Results) == 0 {
 			continue
 		}
-		ranking.add(group.name, "Because you "+group.name+" "+recommendationTitle(detail.Title, detail.Name), key.Kind, suggestions.Results)
+		ranking.add("Because you "+group.name+" "+firstName(detail.Title, detail.Name), key.Kind, suggestions.Results)
 		found = true
 	}
 }
 
-func recommendationTitle(title, name string) string {
-	if title != "" {
-		return title
-	}
-	return name
-}
-
-func (preferences *genrePreferences) recordGenres(kind string, genres []genre) {
+func (preferences *genrePreferences) recordGenres(kind media.Kind, genres []genre) {
 	for _, genre := range genres {
 		if genre.ID <= 0 {
 			continue

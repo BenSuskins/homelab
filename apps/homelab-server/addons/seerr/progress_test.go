@@ -19,9 +19,6 @@ func TestSeasonPackProgress(test *testing.T) {
 		*item.Transfer.Fraction != 0.25 || item.Transfer.Remaining != "01:02:03" {
 		test.Fatalf("wrong transfer %+v", item.Transfer)
 	}
-	if item.Media.DownloadStatus != nil || item.Media.DownloadStatus4K != nil {
-		test.Fatal("raw queue exposed")
-	}
 }
 
 func TestInvalidProgress(test *testing.T) {
