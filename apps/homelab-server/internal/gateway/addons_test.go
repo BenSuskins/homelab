@@ -121,7 +121,8 @@ func addonChecker(test *testing.T, handler http.Handler) func(string, string, st
 
 // route leaves subjects alone and puts product paths under their addon.
 func route(path string) string {
-	if strings.HasPrefix(path, "media/") || strings.HasPrefix(path, "health") || strings.HasPrefix(path, "logs") {
+	if strings.HasPrefix(path, "media/") || strings.HasPrefix(path, "health") || strings.HasPrefix(path, "logs") ||
+		strings.HasPrefix(path, "deployments") {
 		return "/v1/" + path
 	}
 	return "/v1/addons/" + path
@@ -146,6 +147,14 @@ func exerciseAddons(check func(string, string, string, string, int, string), use
 	check(user, "POST", "github/dispatch/update.yml", "", 403, "")
 	check(admin, "POST", "github/dispatch/update.yml", "", 204, "")
 	check(user, "GET", "github/runs/update.yml?limit=1", "", 200, "queued")
+	check(user, "GET", "deployments", "", 200, `"status":"queued"`)
+	check(widget, "GET", "deployments", "", 403, "")
+	check(user, "POST", "deployments/workflows/clean.yml/start", "", 403, "")
+	check(admin, "POST", "deployments/workflows/update.yml/start", "", 409, "already running")
+	check(admin, "POST", "deployments/runs/1/cancel", "", 204, "")
+	check(user, "POST", "deployments/pulls/3/merge", "", 403, "")
+	check(user, "GET", "deployments/pulls/3", "", 200, "Ready to merge")
+	check(admin, "POST", "deployments/pulls/3/merge", "", 409, "GitHub refused: Base branch was modified")
 	check(widget, "GET", "prometheus/services", "", 200, "web")
 	check(user, "GET", "prometheus/dashboard/hour", "", 200, "0.25")
 	check(user, "GET", "health", "", 200, `"selected":"sixHours"`)

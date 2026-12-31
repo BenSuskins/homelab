@@ -102,9 +102,15 @@ public struct PullRequestDescriptionView: View {
     }
 }
 
-private struct DescriptionMarkdown: View {
+/// The Markdown that pull requests use, tables and details included.
+public struct DescriptionMarkdown: View {
     let source: String
     let baseURL: URL
+
+    public init(source: String, baseURL: URL) {
+        self.source = source
+        self.baseURL = baseURL
+    }
 
     @Environment(\.palette) private var palette
 
@@ -144,7 +150,7 @@ private struct DescriptionMarkdown: View {
         }
     }
 
-    var body: some View { bodyView }
+    public var body: some View { bodyView }
 
     private enum Block {
         case text(String), heading(String, Int), code(String), quote(String), table([[String]]), divider
