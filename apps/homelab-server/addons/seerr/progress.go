@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
+	"github.com/BenSuskins/homelab/apps/homelab-server/internal/media"
 )
 
 type queueItem struct {
@@ -16,52 +16,46 @@ type queueItem struct {
 }
 
 type transfer struct {
-	Label     string   `json:"label"`
-	Stage     string   `json:"stage"`
-	Fraction  *float64 `json:"fraction,omitempty"`
-	Remaining string   `json:"remaining,omitempty"`
+	Label     string
+	Stage     string
+	Fraction  *float64
+	Remaining string
 }
 
 type mediaRequest struct {
-	ID          int    `json:"id"`
-	Status      int    `json:"status"`
-	Is4K        *bool  `json:"is4k,omitempty"`
-	Type        string `json:"type,omitempty"`
-	ServerID    *int   `json:"serverId,omitempty"`
-	ProfileID   *int   `json:"profileId,omitempty"`
-	RequestedBy *struct {
-		ID int `json:"id"`
-	} `json:"requestedBy,omitempty"`
-	Seasons         []season          `json:"seasons"`
-	Cover           *addon.Component  `json:"badge"`
-	Badges          []addon.Component `json:"badges"`
-	Subtitle        string            `json:"subtitle,omitempty"`
-	Media           *title            `json:"media,omitempty"`
-	Category        string            `json:"category"`
-	Transfer        *transfer         `json:"transfer,omitempty"`
-	LibraryReadings map[string]string `json:"libraryReadings,omitempty"`
+	ID, Status          int
+	Is4K                *bool
+	Type                string
+	ServerID, ProfileID *int
+	RequestedBy         *struct{ ID int }
+	Seasons             []season
+	Media               *title
+
+	// The rest is worked out from the fields above.
+	Cover           *media.Badge      `json:"-"`
+	Badges          []media.Badge     `json:"-"`
+	Subtitle        string            `json:"-"`
+	Category        string            `json:"-"`
+	Transfer        *transfer         `json:"-"`
+	LibraryReadings map[string]string `json:"-"`
 }
 
 type title struct {
-	ID         *int   `json:"id,omitempty"`
-	TMDB       *int   `json:"tmdbId,omitempty"`
-	TVDB       *int   `json:"tvdbId,omitempty"`
-	Title      string `json:"title,omitempty"`
-	Name       string `json:"name,omitempty"`
-	Type       string `json:"mediaType,omitempty"`
-	Status     int    `json:"status,omitempty"`
-	Status4K   int    `json:"status4k,omitempty"`
-	Service    *int   `json:"serviceId,omitempty"`
-	Service4K  *int   `json:"serviceId4k,omitempty"`
-	External   *int   `json:"externalServiceId,omitempty"`
-	External4K *int   `json:"externalServiceId4k,omitempty"`
-	Requests   []struct {
-		ID     int   `json:"id"`
-		Is4K   *bool `json:"is4k,omitempty"`
-		Status int   `json:"status,omitempty"`
-	} `json:"requests,omitempty"`
-	DownloadStatus   []queueItem `json:"downloadStatus,omitempty"`
-	DownloadStatus4K []queueItem `json:"downloadStatus4k,omitempty"`
+	ID               *int
+	TMDB             *int `json:"tmdbId"`
+	Title, Name      string
+	Type             string `json:"mediaType"`
+	Status, Status4K int
+	Service          *int `json:"serviceId"`
+	Service4K        *int `json:"serviceId4k"`
+	External         *int `json:"externalServiceId"`
+	External4K       *int `json:"externalServiceId4k"`
+	Requests         []struct {
+		ID     int
+		Is4K   *bool
+		Status int
+	}
+	DownloadStatus, DownloadStatus4K []queueItem
 }
 
 func (source *mediaRequest) prepare() string {
@@ -72,8 +66,6 @@ func (source *mediaRequest) prepare() string {
 		if source.Is4K != nil && *source.Is4K {
 			availability, queue = source.Media.Status4K, source.Media.DownloadStatus4K
 		}
-		source.Media.DownloadStatus = nil
-		source.Media.DownloadStatus4K = nil
 	}
 	var current *transfer
 	if source.Status == 2 && availability != 5 && availability != 6 && availability != 7 {
@@ -196,13 +188,13 @@ func progress(items []queueItem) *transfer {
 func (source *mediaRequest) decorate(availability int) {
 	approval, ok := requestBadges[source.Status]
 	if !ok {
-		approval = addon.Component{Symbol: "clock", Label: "Request status unknown", Tone: "warning"}
+		approval = media.Badge{Symbol: "clock", Label: "Request status unknown", Tone: "warning"}
 	}
-	source.Badges = []addon.Component{approval}
+	source.Badges = []media.Badge{approval}
 	if source.Transfer == nil || availability == 4 {
 		state, ok := availabilityBadges[availability]
 		if !ok {
-			state = addon.Component{Symbol: "clock", Label: "Availability unknown", Tone: "secondary"}
+			state = media.Badge{Symbol: "clock", Label: "Availability unknown", Tone: "secondary"}
 		}
 		if availability == 2 {
 			state.Tone = "secondary"
@@ -221,7 +213,7 @@ func (source *mediaRequest) decorateTransfer() {
 	if symbol == "" {
 		symbol = "clock"
 	}
-	source.Cover = &addon.Component{Symbol: symbol, Label: current.Stage, Tone: "progress"}
+	source.Cover = &media.Badge{Symbol: symbol, Label: current.Stage, Tone: "progress"}
 	if current.Stage == "Download failed" {
 		source.Cover.Tone = "negative"
 	}

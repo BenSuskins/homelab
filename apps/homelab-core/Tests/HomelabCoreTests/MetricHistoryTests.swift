@@ -109,15 +109,10 @@ struct HealthHistoryTests {
     }
 }
 
-@Suite("Health snapshot availability")
-struct HealthAvailabilityTests {
-    @Test("availability is nil when nothing is monitored")
-    func emptyIsNotPerfect() {
-        #expect(HealthSnapshot().availability == nil)
-    }
-
-    @Test("counts the share of endpoints passing")
-    func countsAvailability() {
+@Suite("Health snapshot")
+struct HealthSnapshotTests {
+    @Test("lists the services that are down")
+    func listsDownServices() {
         let snapshot = HealthSnapshot(services: [
             ServiceHealth(name: "plex", host: "Media", isUp: true),
             ServiceHealth(name: "sonarr", host: "Media", isUp: false),
@@ -125,10 +120,8 @@ struct HealthAvailabilityTests {
             ServiceHealth(name: "loki", host: "Monitoring", isUp: true),
         ])
 
-        #expect(snapshot.availability == 0.75)
         #expect(snapshot.downServices.map(\.name) == ["sonarr"])
     }
-
 }
 
 @Suite("Log levels")

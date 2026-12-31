@@ -44,7 +44,7 @@ func (fake *mediaFake) session() *session {
 	return client{connection}.visit(&media.Session{})
 }
 
-func (fake *mediaFake) picks(test *testing.T) []shelf {
+func (fake *mediaFake) picks(test *testing.T) []media.Shelf {
 	test.Helper()
 	rows, err := fake.session().picks(test.Context(), []media.TitleID{{Kind: media.Movie, ID: 10}})
 	if err != nil {
@@ -55,7 +55,7 @@ func (fake *mediaFake) picks(test *testing.T) []shelf {
 
 func (fake *mediaFake) present(test *testing.T, selected int) presentation {
 	test.Helper()
-	plan, err := fake.session().present(test.Context(), "tv", 8, selected)
+	plan, err := fake.session().present(test.Context(), media.TitleID{Kind: media.Series, ID: 8}, selected)
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -63,9 +63,9 @@ func (fake *mediaFake) present(test *testing.T, selected int) presentation {
 }
 
 // remove expects Seerr's answer to have the given status, or 0 for success.
-func (fake *mediaFake) remove(test *testing.T, kind string, title, record, status int) {
+func (fake *mediaFake) remove(test *testing.T, kind media.Kind, title, record, status int) {
 	test.Helper()
-	err := fake.session().deleteTitle(test.Context(), kind, title, record)
+	err := fake.session().deleteTitle(test.Context(), media.TitleID{Kind: kind, ID: title}, record)
 	var failure rejection
 	if err != nil && !errors.As(err, &failure) || failure.status != status {
 		test.Fatalf("deleting %d got %v, want status %d", record, err, status)
@@ -91,7 +91,7 @@ func TestRankedPicks(test *testing.T) {
 	var labels []string
 	var ids []int
 	for _, row := range rows {
-		labels = append(labels, row.Title)
+		labels = append(labels, row.Name)
 		for _, item := range row.Titles {
 			ids = append(ids, item.ID)
 		}
@@ -110,7 +110,7 @@ func TestRankedPicks(test *testing.T) {
 	}
 	delete(fake.routes, "movie/10")
 	rows = fake.picks(test)
-	if len(rows) == 0 || rows[0].ID != "requested" {
+	if len(rows) == 0 || rows[0].Name != "Because you requested Arrival" {
 		test.Fatalf("lost request fallback: %v", rows)
 	}
 }
@@ -254,7 +254,7 @@ func TestOptionalLookupRotatesCookie(test *testing.T) {
 	}
 	visitor := media.Session{Token: "first"}
 	rows, err := provider.visit(&visitor).picks(test.Context(), []media.TitleID{{Kind: media.Movie, ID: 10}})
-	if err != nil || visitor.Token != "rotated" || len(rows) != 1 || rows[0].Titles[0].Title != "Contact" {
+	if err != nil || visitor.Token != "rotated" || len(rows) != 1 || rows[0].Titles[0].Name != "Contact" {
 		test.Fatalf("%+v %+v %v", visitor, rows, err)
 	}
 }

@@ -49,21 +49,6 @@ public struct MetricSeries: Decodable, Sendable, Equatable, Identifiable {
 
     public var peak: Double? { points.map(\.value).max() }
 
-    public var mean: Double? {
-        guard !points.isEmpty else { return nil }
-        return points.reduce(0) { $0 + $1.value } / Double(points.count)
-    }
-
-    /// The y-axis range a chart should use, padded so a flat line does not sit
-    /// on the axis and a noisy one is not clipped.
-    public var bounds: ClosedRange<Double>? {
-        let values = points.map(\.value)
-        guard let low = values.min(), let high = values.max() else { return nil }
-        if low == high { return (low - 0.5)...(high + 0.5) }
-        let padding = (high - low) * 0.15
-        return (low - padding)...(high + padding)
-    }
-
     /// The change across the window, as a fraction of the first reading —
     /// the arrow beside a KPI. Nil when there is nothing to compare against.
     public var trend: Double? {

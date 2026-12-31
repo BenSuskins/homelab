@@ -3,6 +3,8 @@ package seerr
 import (
 	"strconv"
 	"strings"
+
+	"github.com/BenSuskins/homelab/apps/homelab-server/internal/media"
 )
 
 type titleDetails struct {
@@ -14,9 +16,9 @@ type titleDetails struct {
 	EpisodeRunTime            []int
 }
 
-func (details titleDetails) summary(kind string) string {
+func (details titleDetails) summary(kind media.Kind) string {
 	name, date := "Movie", details.ReleaseDate
-	if kind == "tv" {
+	if kind == media.Series {
 		name, date = "TV series", details.FirstAirDate
 	}
 	fields := []string{name}
@@ -25,9 +27,9 @@ func (details titleDetails) summary(kind string) string {
 			fields = append(fields, date[:4])
 		}
 	}
-	if kind == "movie" && details.Runtime > 0 {
+	if kind == media.Movie && details.Runtime > 0 {
 		fields = append(fields, movieRuntime(details.Runtime))
-	} else if kind == "tv" {
+	} else if kind == media.Series {
 		for _, minutes := range details.EpisodeRunTime {
 			if minutes > 0 {
 				fields = append(fields, strconv.Itoa(minutes)+" min per episode")

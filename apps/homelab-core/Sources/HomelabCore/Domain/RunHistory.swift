@@ -44,36 +44,6 @@ public struct RunHistory: Equatable, Sendable, Codable, Identifiable {
         return Double(successCount) / Double(judged.count)
     }
 
-    /// Median, not mean: one twenty-minute run that hit a retry should not move
-    /// the number a whole screen is read through.
-    public var medianDuration: TimeInterval? {
-        let durations = judged.compactMap { $0.duration(now: Date()) }.sorted()
-        guard !durations.isEmpty else { return nil }
-        let middle = durations.count / 2
-        if durations.count.isMultiple(of: 2) {
-            return (durations[middle - 1] + durations[middle]) / 2
-        }
-        return durations[middle]
-    }
-
-    public var longestDuration: TimeInterval? {
-        judged.compactMap { $0.duration(now: Date()) }.max()
-    }
-
-    public var lastSuccessAt: Date? {
-        runs.first { $0.status == .succeeded }.flatMap { $0.finishedAt ?? $0.startedAt }
-    }
-
-    public var lastFailureAt: Date? {
-        runs.first { $0.status == .failed }.flatMap { $0.finishedAt ?? $0.startedAt }
-    }
-
-    /// How many of these runs started in the last week — the cadence line under
-    /// a card, which for Update is really "how often did something deploy".
-    public func runsSince(_ date: Date) -> Int {
-        runs.filter { ($0.startedAt ?? .distantPast) >= date }.count
-    }
-
     /// Oldest first, which is the direction a chart reads. Carries its own
     /// index so bars stay put when two runs share a start time and so a chart
     /// has something stable to identify them by.
@@ -91,23 +61,6 @@ public struct RunHistory: Equatable, Sendable, Codable, Identifiable {
                     url: run.url
                 )
             }
-    }
-
-    /// Whether the recent half is slower than the older half, by enough to be
-    /// worth an arrow. Nil when there are too few runs to say anything.
-    public var durationTrend: Double? {
-        let durations = completed.compactMap { $0.duration(now: Date()) }
-        guard durations.count >= 4 else { return nil }
-
-        let half = durations.count / 2
-        // `durations` is newest first, so the front half is the recent one.
-        let recent = Array(durations.prefix(half))
-        let older = Array(durations.suffix(half))
-
-        let recentMean = recent.reduce(0, +) / Double(recent.count)
-        let olderMean = older.reduce(0, +) / Double(older.count)
-        guard olderMean > 0 else { return nil }
-        return (recentMean - olderMean) / olderMean
     }
 }
 
@@ -163,16 +116,6 @@ public struct ActivityHistory: Equatable, Sendable, Codable {
         guard !judged.isEmpty else { return nil }
         let succeeded = judged.filter { $0.status == .succeeded }.count
         return Double(succeeded) / Double(judged.count)
-    }
-
-    public func runCount(since date: Date) -> Int {
-        histories.reduce(0) { $0 + $1.runsSince(date) }
-    }
-
-    /// Deploys specifically — every push to `main` runs Update, so this is the
-    /// honest answer to "how much changed this week".
-    public func deployCount(since date: Date) -> Int {
-        history(for: .update)?.runsSince(date) ?? 0
     }
 
     /// Every completed run across every workflow, newest first — the activity

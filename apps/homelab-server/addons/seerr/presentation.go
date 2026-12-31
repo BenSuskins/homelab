@@ -9,16 +9,14 @@ import (
 	"sort"
 	"strconv"
 	"sync"
+
+	"github.com/BenSuskins/homelab/apps/homelab-server/internal/media"
 )
 
 type season struct {
-	Number   int    `json:"seasonNumber"`
-	Name     string `json:"name,omitempty"`
-	Episodes *int   `json:"episodeCount,omitempty"`
-}
-type profile struct {
-	ID   int    `json:"id"`
-	Name string `json:"name"`
+	Number   int `json:"seasonNumber"`
+	Name     string
+	Episodes *int `json:"episodeCount"`
 }
 type service struct {
 	ID              int
@@ -30,15 +28,15 @@ type presentation struct {
 	Summary        string
 	Details        json.RawMessage
 	Current        *mediaRequest
-	Requested      []season
-	Remaining      []season
+	Requested      []media.Season
+	Remaining      []media.Season
 	EditSeasons    []int
 	SeasonHeading  string
 	RequestLabel   string
 	More           bool
 	Notice         string
 	Quality        string
-	Profiles       []profile
+	Profiles       []media.Quality
 	DefaultLabel   string
 	Edit           bool
 	DeleteRequest  bool
@@ -54,21 +52,21 @@ func (item mediaRequest) removable(viewer account) bool {
 	return viewer.managesRequests() || item.Status == 1 && item.ownedBy(viewer)
 }
 
-func (item mediaRequest) editable(viewer account, kind string) bool {
+func (item mediaRequest) editable(viewer account, kind media.Kind) bool {
 	return item.Status == 1 &&
-		(viewer.managesRequests() || item.ownedBy(viewer) && (kind == "tv" || viewer.advanced()))
+		(viewer.managesRequests() || item.ownedBy(viewer) && (kind == media.Series || viewer.advanced()))
 }
 
 func (viewer account) advanced() bool {
 	return viewer.managesRequests() || viewer.Permissions&8192 != 0
 }
 
-func (plan *presentation) seasons(kind string, available []season, items []mediaRequest, incomplete bool) {
+func (plan *presentation) seasons(kind media.Kind, available []season, items []mediaRequest, incomplete bool) {
 	plan.SeasonHeading = "Requested seasons"
 	if len(items) == 0 && !incomplete {
 		plan.RequestLabel = "Request title"
 	}
-	if kind != "tv" {
+	if kind != media.Series {
 		return
 	}
 	requested, all, partlyAvailable := requestedSeasons(items)
@@ -83,7 +81,7 @@ func (plan *presentation) seasons(kind string, available []season, items []media
 	}
 	plan.partitionSeasons(available, requested, edit, all, incomplete)
 	for number := range requested {
-		plan.Requested = append(plan.Requested, season{Number: number})
+		plan.Requested = append(plan.Requested, media.Season{Number: number})
 	}
 	for number := range edit {
 		plan.EditSeasons = append(plan.EditSeasons, number)
@@ -126,7 +124,8 @@ func requestedSeasons(items []mediaRequest) (map[int]bool, bool, bool) {
 }
 
 func (plan *presentation) partitionSeasons(available []season, requested, edit map[int]bool, all, incomplete bool) {
-	for _, entry := range available {
+	for _, found := range available {
+		entry := media.Season(found)
 		if entry.Number > 0 {
 			edit[entry.Number] = true
 		}
@@ -141,7 +140,7 @@ func (plan *presentation) partitionSeasons(available []season, requested, edit m
 
 // Both reads and deletes use a fresh title and the caller's current permissions.
 type loadedTitle struct {
-	kind        string
+	kind        media.Kind
 	viewer      account
 	detail      titleDetails
 	raw         json.RawMessage
@@ -205,7 +204,7 @@ func (session *session) quality(ctx context.Context, plan *presentation, loaded 
 		if !matchesService(entry, explicit) {
 			continue
 		}
-		var settings struct{ Profiles []profile }
+		var settings struct{ Profiles []media.Quality }
 		if session.get(ctx, loaded.servicePath+"/"+strconv.Itoa(entry.ID), &settings) != nil {
 			return
 		}
@@ -236,7 +235,7 @@ func (plan *presentation) initialQuality(item *mediaRequest) (string, *int) {
 	return prefix, item.ServerID
 }
 
-func (plan *presentation) describeProfiles(entry service, item *mediaRequest, profiles []profile, prefix string) {
+func (plan *presentation) describeProfiles(entry service, item *mediaRequest, profiles []media.Quality, prefix string) {
 	for _, option := range profiles {
 		if entry.ActiveProfileID != nil && option.ID == *entry.ActiveProfileID {
 			plan.DefaultLabel = "Service default (" + option.Name + ")"
@@ -254,24 +253,24 @@ func matchesService(entry service, explicit *int) bool {
 	return entry.IsDefault
 }
 
-func (session *session) loadTitle(ctx context.Context, kind string, titleID int) (loadedTitle, error) {
+func (session *session) loadTitle(ctx context.Context, title media.TitleID) (loadedTitle, error) {
 	var loaded loadedTitle
-	path := strconv.Itoa(titleID)
-	if (kind != "tv" && kind != "movie") || titleID < 0 {
+	kind := title.Kind
+	if (kind != media.Series && kind != media.Movie) || title.ID < 0 {
 		return loaded, rejection{status: http.StatusBadRequest}
 	}
 	loaded.kind = kind
 	if err := session.get(ctx, "auth/me", &loaded.viewer); err != nil {
 		return loaded, err
 	}
-	if err := session.get(ctx, kind+"/"+path, &loaded.raw); err != nil {
+	if err := session.get(ctx, string(kind)+"/"+strconv.Itoa(title.ID), &loaded.raw); err != nil {
 		return loaded, err
 	}
-	if json.Unmarshal(loaded.raw, &loaded.detail) != nil || loaded.detail.ID != titleID {
+	if json.Unmarshal(loaded.raw, &loaded.detail) != nil || loaded.detail.ID != title.ID {
 		return loaded, errors.New("unexpected title")
 	}
 	servicePath := "service/radarr"
-	if kind == "tv" {
+	if kind == media.Series {
 		servicePath = "service/sonarr"
 	}
 	loaded.servicePath = servicePath
@@ -285,23 +284,23 @@ func (session *session) loadTitle(ctx context.Context, kind string, titleID int)
 	return loaded, nil
 }
 
-func (session *session) present(ctx context.Context, kind string, id, selected int) (presentation, error) {
-	loaded, err := session.loadTitle(ctx, kind, id)
+func (session *session) present(ctx context.Context, title media.TitleID, selected int) (presentation, error) {
+	loaded, err := session.loadTitle(ctx, title)
 	if err != nil {
 		return presentation{}, err
 	}
 	viewer, detail := loaded.viewer, loaded.detail
 	plan := presentation{
 		Details:     loaded.raw,
-		Requested:   []season{},
-		Remaining:   []season{},
+		Requested:   []media.Season{},
+		Remaining:   []media.Season{},
 		EditSeasons: []int{},
-		Profiles:    []profile{},
+		Profiles:    []media.Quality{},
 	}
 	plan.DeleteTitle, _ = loaded.deletion()
-	plan.Summary = detail.summary(kind)
+	plan.Summary = detail.summary(title.Kind)
 	ids := titleRequestIDs(detail.MediaInfo, selected)
-	items := session.titleRequests(ctx, ids, detail.ID, kind)
+	items := session.titleRequests(ctx, ids, title)
 	sortTitleRequests(items, selected)
 	if len(items) > 0 {
 		plan.Current = &items[0]
@@ -309,9 +308,9 @@ func (session *session) present(ctx context.Context, kind string, id, selected i
 	if selected > 0 && (plan.Current == nil || plan.Current.ID != selected) {
 		return presentation{}, rejection{status: http.StatusConflict}
 	}
-	plan.seasons(kind, detail.Seasons, items, len(ids) > len(items))
+	plan.seasons(title.Kind, detail.Seasons, items, len(ids) > len(items))
 	if item := plan.Current; item != nil {
-		plan.Edit = item.editable(viewer, kind)
+		plan.Edit = item.editable(viewer, title.Kind)
 		plan.DeleteRequest = plan.DeleteTitle == nil && item.removable(viewer)
 	}
 	session.quality(ctx, &plan, loaded)
@@ -349,17 +348,17 @@ func sortTitleRequests(items []mediaRequest, selected int) {
 	})
 }
 
-func (session *session) titleRequests(ctx context.Context, ids []int, titleID int, kind string) []mediaRequest {
+func (session *session) titleRequests(ctx context.Context, ids []int, title media.TitleID) []mediaRequest {
 	var items []mediaRequest
 	for _, id := range ids {
 		var item mediaRequest
 		if session.get(ctx, "request/"+strconv.Itoa(id), &item) != nil {
 			continue
 		}
-		if item.ID != id || item.Media == nil || item.Media.TMDB == nil || *item.Media.TMDB != titleID {
+		if item.ID != id || item.Media == nil || item.Media.TMDB == nil || *item.Media.TMDB != title.ID {
 			continue
 		}
-		if item.kind() != kind {
+		if item.kind() != title.Kind {
 			continue
 		}
 		item.prepare()
@@ -368,8 +367,8 @@ func (session *session) titleRequests(ctx context.Context, ids []int, titleID in
 	return items
 }
 
-func (session *session) deleteTitle(ctx context.Context, kind string, title, record int) error {
-	loaded, err := session.loadTitle(ctx, kind, title)
+func (session *session) deleteTitle(ctx context.Context, title media.TitleID, record int) error {
+	loaded, err := session.loadTitle(ctx, title)
 	if err != nil {
 		return err
 	}

@@ -106,14 +106,6 @@ public struct HealthSnapshot: Sendable, Equatable, Codable {
     public var serviceCountLabel: String { services.isEmpty ? "—" : "\(upCount)/\(services.count)" }
     public var isEmpty: Bool { services.isEmpty && hosts.isEmpty }
 
-    /// The share of endpoints currently passing, as a fraction. Nil rather than
-    /// 1.0 when nothing is being monitored, so an empty read cannot render as
-    /// a perfect score.
-    public var availability: Double? {
-        guard !services.isEmpty else { return nil }
-        return Double(upCount) / Double(services.count)
-    }
-
     /// The services that are down, worst-first ordering for a status strip.
     public var downServices: [ServiceHealth] {
         services.filter { !$0.isUp }.sorted { ($0.host, $0.name) < ($1.host, $1.name) }
