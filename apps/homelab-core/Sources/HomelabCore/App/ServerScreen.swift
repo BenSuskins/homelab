@@ -124,6 +124,22 @@ public struct ScreenClient: Sendable {
         try await send(path, method: "GET")
     }
 
+    /// Every screen that the server sends on this path, until one side hangs up.
+    public func updates<Screen: Decodable & Sendable>(_ path: String) -> AsyncThrowingStream<Screen, Error> {
+        AsyncThrowingStream { continuation in
+            let reader = Task {
+                do {
+                    guard let url = URL(string: "/" + path) else { throw URLError(.badURL) }
+                    for try await data in transport.updates(URLRequest(url: url)) {
+                        continuation.yield(try JSONDecoder().decode(Screen.self, from: data))
+                    }
+                    continuation.finish()
+                } catch { continuation.finish(throwing: error) }
+            }
+            continuation.onTermination = { _ in reader.cancel() }
+        }
+    }
+
     /// Posts and reads the screen that comes back.
     public func submit<Screen: Decodable>(_ path: String) async throws -> Screen {
         let data = try await send(path, method: "POST")

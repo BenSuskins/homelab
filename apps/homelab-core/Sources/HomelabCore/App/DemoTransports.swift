@@ -30,7 +30,7 @@ public actor DemoGitHubTransport: GitHubTransport {
     }
 }
 
-struct DemoMonitoring: HealthProviding, LogsProviding {
+struct DemoMonitoring: HealthProviding {
     func dashboard(_ window: MetricWindow) async throws -> HealthDashboard {
         let now = Date()
         let lines = ["Media", "Docker"].map { host in
@@ -44,15 +44,6 @@ struct DemoMonitoring: HealthProviding, LogsProviding {
                         ServiceHealth(name: "grafana", host: "Docker", isUp: true)]
         return HealthDashboard(snapshot: HealthSnapshot(services: services, hosts: history.currentHosts,
                                                         lastRefreshedAt: now), history: history)
-    }
-
-    func logs(_ filters: LogFilters, seconds: Int) async throws -> LogSnapshot {
-        let entry = LokiLogEntry(timestamp: Date(), labels: ["host": "Media", "container": "plex"], line: "level=info msg=Ready")
-        return LogSnapshot(entries: [entry], hosts: ["Media", "Docker"], containers: ["plex", "grafana"], lastRefreshedAt: Date())
-    }
-
-    func live(_ filters: LogFilters) -> AsyncThrowingStream<LokiLogEntry, Error> {
-        AsyncThrowingStream { $0.finish() }
     }
 }
 
@@ -104,6 +95,45 @@ public struct DemoHealthTransport: ServerTransport {
          "history":{"heading":"Resource history","detail":"Current","tiles":[\(tiles)]},
          "services":{"heading":"Services","title":"\(name)","status":{"label":"All up","tone":"positive"},
            "rows":[{"name":"\(service)","status":{"label":"Up","tone":"positive"}}]}}
+        """
+    }
+}
+
+public struct DemoLogTransport: ServerTransport {
+    public init() {}
+
+    public func send(_ request: URLRequest) async throws -> ServerResponse {
+        ServerResponse(statusCode: 200, headers: [:], data: Data(page.utf8))
+    }
+
+    private var page: String {
+        let ranges = [("hour", "1h"), ("sixHours", "6h"), ("day", "24h"), ("week", "7d")]
+        return """
+        {"detail":"2 containers · latest activity first","search":"Search message or container",
+         "filters":[\(filter("host", "Host", [("", "All hosts"), ("Docker", "Docker"), ("Media", "Media")])),
+                    \(filter("container", "Container", [("", "All containers"), ("grafana", "grafana"), ("plex", "plex")]))],
+         "range":\(filter("window", "Range", ranges, selected: "day")),"heading":"Recent entries",
+         "list":{"summary":"1 line","count":1,"rows":[\(row)],
+           "levels":[{"value":"","label":"All","tone":"secondary","count":1,"selected":true,"disabled":false},
+                     {"value":"info","label":"INFO","tone":"secondary","count":1,"selected":false,"disabled":false}]}}
+        """
+    }
+
+    private func filter(
+        _ name: String, _ label: String, _ options: [(String, String)], selected: String = ""
+    ) -> String {
+        let choices = options.map { #"{"value":"\#($0)","label":"\#($1)"}"# }.joined(separator: ",")
+        return #"{"name":"\#(name)","label":"\#(label)","selected":"\#(selected)","options":[\#(choices)]}"#
+    }
+
+    private var row: String {
+        let now = Date().timeIntervalSince1970
+        return """
+        {"id":"1","level":{"label":"INFO","tone":"secondary"},"source":"Media · plex","message":"Ready",
+         "code":false,"written":\(now),"detail":{"note":"declared","shape":"logfmt","title":"plex",
+           "isolate":{"label":"Only plex","name":"container","value":"plex"},"raw":"level=info msg=Ready",
+           "readings":[{"label":"Host","value":"Media"},{"label":"Written","time":\(now)}],
+           "tables":[{"heading":"Stream labels","rows":[{"key":"container","value":"plex"},{"key":"host","value":"Media"}]}]}}
         """
     }
 }

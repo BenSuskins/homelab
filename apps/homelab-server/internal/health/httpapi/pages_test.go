@@ -43,7 +43,7 @@ func TestOverviewPutsWhatNeedsAttentionInWords(test *testing.T) {
 		test.Error(tiles)
 	}
 	rows := page.Hosts.Rows
-	if rows[0].Detail != "CPU 50% · Memory 25%" || rows[0].Status != (status{"Healthy", positive}) {
+	if rows[0].Detail != "CPU 50% · Memory 25%" || rows[0].Status != (status{Label: "Healthy", Tone: positive}) {
 		test.Error(rows[0])
 	}
 	// An old reading stays in the chart but doesn't count as current.
@@ -77,7 +77,7 @@ func TestHostPage(test *testing.T) {
 	if page.Summary.Title != "Critical readings" || page.History.Detail != "1h · current" || len(page.History.Tiles) != 4 {
 		test.Errorf("%+v %+v", page.Summary, page.History)
 	}
-	if page.Services.Status != (status{"1 down", negative}) || page.Services.Rows[0].Status.Label != "Down" {
+	if page.Services.Status != (status{Label: "1 down", Tone: negative}) || page.Services.Rows[0].Status.Label != "Down" {
 		test.Errorf("%+v", page.Services)
 	}
 	if page := presentHost(report, "Calm", time.Now()); page.Services.Status.Label != "All up" ||

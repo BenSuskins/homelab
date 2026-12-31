@@ -2,13 +2,13 @@ package loki
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
+	"github.com/BenSuskins/homelab/apps/homelab-server/internal/logs"
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
 	"github.com/coder/websocket"
 )
@@ -18,29 +18,22 @@ func TestLiveLogFrames(test *testing.T) {
 	defer cancel()
 	provider := httptest.NewServer(liveTail(test, ctx))
 	defer provider.Close()
-	routes := http.NewServeMux()
-	for _, operation := range operations(addon.Connection{Origin: provider.URL, Transport: provider.Client().Transport}) {
-		routes.HandleFunc(operation.Pattern, operation.Handle)
-	}
-	server := httptest.NewServer(routes)
-	defer server.Close()
-	socket, _, err := websocket.Dial(ctx, server.URL+"/v1/addons/loki/live?host=lab%2Bone", nil)
-	if err != nil {
+	source := client{addon.Connection{Origin: provider.URL, Transport: provider.Client().Transport}}
+	listening := false
+	stop := errors.New("enough")
+	var rows []logs.Entry
+	err := source.Follow(ctx, logs.Query{Host: "lab+one"}, func() error {
+		listening = true
+		return nil
+	}, func(entries []logs.Entry) error {
+		rows = entries
+		return stop
+	})
+	if !errors.Is(err, stop) || !listening {
 		test.Fatal(err)
 	}
-	defer func() {
-		if err := socket.CloseNow(); err != nil {
-			test.Logf("socket close: %v", err)
-		}
-	}()
-	_, data, err := socket.Read(ctx)
-	if err != nil {
-		test.Fatal(err)
-	}
-	var rows []entry
-	if json.Unmarshal(data, &rows) != nil || len(rows) != 1 || rows[0].Timestamp != 1.25 ||
-		rows[0].Line != "hello" || rows[0].Labels["host"] != "lab+one" || strings.Contains(string(data), "streams") {
-		test.Fatalf("unexpected response %s", data)
+	if len(rows) != 1 || !rows[0].Time.Equal(time.Unix(1, 25e7)) || rows[0].Raw != "hello" || rows[0].Host() != "lab+one" {
+		test.Fatalf("unexpected lines %v", rows)
 	}
 }
 

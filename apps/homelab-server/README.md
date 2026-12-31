@@ -275,6 +275,14 @@ and watch history. Prometheus and Loki generate queries from metric IDs and
 filters. The server builds dashboards, streams log entries, calculates
 transfer progress and applies queue commands. GitHub recovery uses the device's own grant.
 
+### Logs
+
+`internal/logs` takes a line apart and finds its level, time, message and fields.
+Its `Source` port is for a product that collects logs, and `addons/loki` implements
+it. `GET /v1/logs` returns the Logs screen for a `window`, `host`, `container`,
+`level` and `search`. `GET /v1/logs/live` takes the same query over a WebSocket. It
+sends the whole list first, and then the new rows with updated counts.
+
 ### Media
 
 `internal/media` holds the rules for media and declares a port for each job a

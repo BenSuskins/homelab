@@ -60,7 +60,7 @@ public struct BackendManifest: Codable, Equatable, Sendable {
     }
 }
 
-public struct Backend: HealthProviding, LogsProviding, Codable, Equatable, Sendable, TokenProviding {
+public struct Backend: HealthProviding, Codable, Equatable, Sendable, TokenProviding {
     public let origin: URL
     public let manifest: BackendManifest
     private let credential: String
@@ -234,68 +234,5 @@ public struct Backend: HealthProviding, LogsProviding, Codable, Equatable, Senda
         }
         request.setValue("Bearer " + credential, forHTTPHeaderField: "Authorization")
         return request
-    }
-}
-
-extension Backend {
-    private func logRequest(_ filters: LogFilters, seconds: Int? = nil) throws -> URLRequest {
-        guard manifest.addons.contains(where: { $0.id == "loki" }),
-              var route = URLComponents(url: origin, resolvingAgainstBaseURL: false) else {
-            throw URLError(.resourceUnavailable)
-        }
-        route.path = seconds == nil ? "/v1/addons/loki/live" : "/v1/addons/loki/logs"
-        if seconds == nil { route.scheme = "wss" }
-        let values = [URLQueryItem(name: "host", value: filters.host),
-                      URLQueryItem(name: "container", value: filters.container),
-                      URLQueryItem(name: "seconds", value: seconds.map(String.init))]
-        route.percentEncodedQueryItems = QueryEncoding.encoded(values.filter { $0.value != nil })
-        guard let url = route.url else { throw URLError(.badURL) }
-        var request = URLRequest(url: url)
-        request.setValue("Bearer " + credential, forHTTPHeaderField: "Authorization")
-        return request
-    }
-
-    public func logs(_ filters: LogFilters, seconds: Int) async throws -> LogSnapshot {
-        struct Page: Decodable {
-            let entries: [LokiLogEntry]
-            let hosts, containers: [String]?
-            let lastRefreshedAt: Date
-        }
-        do {
-            let (data, response) = try await Self.network.data(for: logRequest(filters, seconds: seconds))
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .secondsSince1970
-            let page = try decoder.decode(Page.self, from: data)
-            return LogSnapshot(entries: page.entries, hosts: page.hosts ?? [], containers: page.containers ?? [],
-                               lastRefreshedAt: page.lastRefreshedAt)
-        } catch let error as URLError {
-            throw LogFailure.unreachable(error.localizedDescription)
-        }
-    }
-
-    public func live(_ filters: LogFilters) -> AsyncThrowingStream<LokiLogEntry, Error> {
-        AsyncThrowingStream { continuation in
-            let reader = Task {
-                do {
-                    let task = Self.network.webSocketTask(with: try logRequest(filters))
-                    let decoder = JSONDecoder()
-                    decoder.dateDecodingStrategy = .secondsSince1970
-                    task.resume()
-                    defer { task.cancel(with: .normalClosure, reason: nil) }
-                    while !Task.isCancelled {
-                        let data: Data
-                        switch try await task.receive() {
-                        case .data(let bytes): data = bytes
-                        case .string(let text): data = Data(text.utf8)
-                        @unknown default: continue
-                        }
-                        for entry in try decoder.decode([LokiLogEntry].self, from: data) { continuation.yield(entry) }
-                    }
-                    continuation.finish()
-                } catch { continuation.finish(throwing: error) }
-            }
-            continuation.onTermination = { _ in reader.cancel() }
-        }
     }
 }

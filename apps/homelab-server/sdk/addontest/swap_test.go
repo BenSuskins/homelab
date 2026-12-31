@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/BenSuskins/homelab/apps/homelab-server/addons/loki"
+	"github.com/BenSuskins/homelab/apps/homelab-server/internal/logs"
+	logsapi "github.com/BenSuskins/homelab/apps/homelab-server/internal/logs/httpapi"
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addontest"
 	"go.yaml.in/yaml/v4"
@@ -31,7 +33,9 @@ func TestSwapDuringLogQuery(test *testing.T) {
 	if err := yaml.Unmarshal([]byte("enabled: true\nurl: https://logs.example.org"), &config); err != nil {
 		test.Fatal(err)
 	}
-	integration, err := loki.Definition().Configure(*config.Content[0])
+	sources := new(logs.Products)
+	area := logsapi.Area(sources)
+	integration, err := loki.Definition(area, sources).Configure(*config.Content[0])
 	if err != nil {
 		test.Fatal(err)
 	}
@@ -48,17 +52,18 @@ func TestSwapDuringLogQuery(test *testing.T) {
 	})
 	integration, binding = addontest.Bind(integration, addontest.InMemory{Service: initial})
 	routes := http.NewServeMux()
-	for _, operation := range integration.Operations(addon.Connection{Origin: integration.Origin}) {
+	integration.Operations(addon.Connection{Origin: integration.Origin})
+	for _, operation := range area.Operations {
 		routes.HandleFunc(operation.Pattern, operation.Handle)
 	}
 	query := func() *httptest.ResponseRecorder {
 		response := httptest.NewRecorder()
-		routes.ServeHTTP(response, httptest.NewRequest("GET", "/v1/addons/loki/logs?seconds=3600", nil))
+		routes.ServeHTTP(response, httptest.NewRequest("GET", "/v1/logs?window=hour", nil))
 		return response
 	}
 	first := query()
-	if first.Code != 200 || !strings.Contains(first.Body.String(), `"hosts":["lab"]`) ||
-		!strings.Contains(first.Body.String(), `"containers":["app"]`) {
+	if first.Code != 200 || !strings.Contains(first.Body.String(), `"value":"lab"`) ||
+		!strings.Contains(first.Body.String(), `"value":"app"`) {
 		test.Fatalf("provider changed in flight: %s", first.Body)
 	}
 	if next := query(); next.Code != 502 {

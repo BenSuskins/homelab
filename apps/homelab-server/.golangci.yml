@@ -71,6 +71,19 @@ linters:
               desc: Dependencies point inwards. Health rules must not know about transport.
             - pkg: github.com/BenSuskins/homelab/apps/homelab-server/sdk
               desc: Health rules must not know how they are mounted or drawn.
+        logs:
+          files:
+            - "**/internal/logs/*.go"
+            - "!$test"
+          deny:
+            - pkg: net/http
+              desc: Log rules must not know about transport. Use a port.
+            - pkg: github.com/BenSuskins/homelab/apps/homelab-server/addons
+              desc: Dependencies point inwards. Products are adapters behind a port.
+            - pkg: github.com/BenSuskins/homelab/apps/homelab-server/internal/logs/httpapi
+              desc: Dependencies point inwards. Log rules must not know about transport.
+            - pkg: github.com/BenSuskins/homelab/apps/homelab-server/sdk
+              desc: Log rules must not know how they are mounted or drawn.
         sdk:
           files:
             - "**/sdk/**"

@@ -116,3 +116,9 @@ type Point struct {
 	Date  float64 `json:"date"`
 	Value float64 `json:"value"`
 }
+
+// Status is a word for how something is, with the tone to draw it in.
+type Status struct {
+	Label string `json:"label"`
+	Tone  string `json:"tone"`
+}

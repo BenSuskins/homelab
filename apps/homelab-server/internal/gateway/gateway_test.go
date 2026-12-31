@@ -205,10 +205,10 @@ func TestServerBuildsQueriesAndSummaries(test *testing.T) {
 		test.Fatal(err)
 	}
 	for _, route := range []string{
-		"prometheus/dashboard/sixHours?query=override",
-		"loki/logs?seconds=3600&host=lab%2Bone&container=quoted%22name&query=override",
+		"addons/prometheus/dashboard/sixHours?query=override",
+		"logs?window=hour&host=lab%2Bone&container=quoted%22name&query=override",
 	} {
-		path := "/v1/addons/" + route
+		path := "/v1/" + route
 		if request(handler, "GET", path, user, "").Code != 200 {
 			test.Error("user denied", path)
 		}
