@@ -161,6 +161,27 @@ struct HomelabMediaTests {
         #expect(fields["profile"] as? Int == 6)
     }
 
+    @Test("links to the first YouTube trailer for movies and TV", arguments: [
+        #"{"id":41,"title":"Arrival","relatedVideos":[{"site":"YouTube","type":"Teaser","key":"teaser"},{"site":"YouTube","type":"Trailer","key":"tFMo3UJ4B4g"},{"site":"YouTube","type":"Trailer","key":"second"}]}"#,
+        #"{"id":42,"name":"Severance","relatedVideos":[{"type":"Trailer","key":"other"},{"site":"YouTube","type":"Trailer","key":"tFMo3UJ4B4g"}]}"#,
+    ])
+    func linksToTrailer(json: String) throws {
+        let details = try JSONDecoder().decode(SeerrMediaDetails.self, from: Data(json.utf8))
+
+        #expect(details.trailerURL?.absoluteString == "https://www.youtube.com/watch?v=tFMo3UJ4B4g")
+    }
+
+    @Test("has no trailer link when Seerr lists no trailer", arguments: [
+        #"{"id":41,"title":"Arrival"}"#,
+        #"{"id":41,"title":"Arrival","relatedVideos":[]}"#,
+        #"{"id":41,"title":"Arrival","relatedVideos":[{"site":"YouTube","type":"Clip","key":"clip"},{"site":"YouTube","type":"Trailer","key":""}]}"#,
+    ])
+    func omitsMissingTrailer(json: String) throws {
+        let details = try JSONDecoder().decode(SeerrMediaDetails.self, from: Data(json.utf8))
+
+        #expect(details.trailerURL == nil)
+    }
+
     @Test("limits the request list to the signed-in Seerr user")
     func filtersRequestsToCurrentUser() async throws {
         let transport = FakeServerTransport(responses: [

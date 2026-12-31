@@ -20,10 +20,10 @@ struct SignInView: View {
             palette.canvas.ignoresSafeArea()
 
             ScrollView {
-            VStack(spacing: 24) {
-                VStack(spacing: 14) {
+            VStack(spacing: Metrics.sectionSpacing) {
+                VStack(spacing: 12) {
                     Image(systemName: "square.stack.3d.up")
-                        .font(.system(size: 34, weight: .light))
+                        .font(.largeTitle.weight(.light))
                         .foregroundStyle(palette.accent)
 
                     Text("Homelab")
@@ -35,14 +35,13 @@ struct SignInView: View {
                         .foregroundStyle(palette.textSecondary)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, 24)
                 }
 
                 VStack(spacing: 12) {
                     if let message = failure ?? message {
-                        HStack(spacing: 6) {
+                        HStack(spacing: 8) {
                             Image(systemName: "exclamationmark.triangle.fill")
-                                .font(.system(size: 10))
+                                .font(Typeface.caption)
                             Text(message)
                                 .font(Typeface.caption)
                                 .multilineTextAlignment(.leading)
@@ -60,7 +59,7 @@ struct SignInView: View {
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                        .textFieldStyle(.roundedBorder)
+                        .controlField()
                         .accessibilityLabel("Backend address")
                         .disabled(busy)
                     Button {
@@ -77,31 +76,21 @@ struct SignInView: View {
                         }
                     } label: {
                         Text(busy ? "Connecting…" : "Sign in with Authelia")
-                            .font(Typeface.body)
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 13)
-                            .background(
-                                RoundedRectangle(cornerRadius: Metrics.corner, style: .continuous)
-                                    .fill(palette.accent)
-                            )
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.homelabProminent)
                     .disabled(busy || address.isEmpty)
-                    .frame(minHeight: 52)
 
                     Button("Explore demo") { session.startDemo() }.disabled(busy)
                         .font(Typeface.body.weight(.semibold))
-                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .frame(maxWidth: .infinity, minHeight: Metrics.controlHeight)
 
                     Text("Enter the HTTPS address of your Homelab server.")
                         .font(Typeface.footnote)
                         .foregroundStyle(palette.textTertiary)
                         .multilineTextAlignment(.center)
                 }
-                .padding(.horizontal, 24)
-                .padding(.bottom, 24)
             }
+            .padding(.horizontal, Metrics.gutter)
             .frame(maxWidth: .infinity, minHeight: 520)
             .padding(.vertical, 24)
             }

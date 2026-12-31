@@ -51,26 +51,26 @@ struct PullRequestWidgetView: View {
     }
 
     private var small: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             WidgetHeader(title: "Pull requests", tint: tint, isStale: entry.isStale, refreshedAt: entry.refreshedAt)
 
             if entry.refreshedAt == nil {
-                Text("No GitHub reading").font(.body).foregroundStyle(palette.textSecondary)
+                Text("No GitHub reading").font(WidgetTypeface.body).foregroundStyle(palette.textSecondary)
             } else {
                 Text("\(entry.pullRequests.count)")
-                    .font(.system(size: 28, weight: .semibold).monospacedDigit())
+                    .font(WidgetTypeface.metric)
                     .foregroundStyle(palette.textPrimary)
             }
 
             Text(summary)
-                .font(.system(size: 11, weight: .medium))
+                .font(WidgetTypeface.detail.weight(.medium))
                 .foregroundStyle(entry.isStale || entry.mergeable.isEmpty ? palette.textSecondary : palette.accent)
 
             Spacer(minLength: 0)
 
             if let first = entry.mergeable.first ?? entry.pullRequests.first {
                 Text(first.title)
-                    .font(.system(size: 10))
+                    .font(WidgetTypeface.detail)
                     .foregroundStyle(palette.textTertiary)
                     .lineLimit(2)
             }
@@ -83,7 +83,7 @@ struct PullRequestWidgetView: View {
     }
 
     private var medium: some View {
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: 8) {
             WidgetHeader(
                 title: entry.refreshedAt == nil ? "Pull requests unavailable" : (entry.pullRequests.isEmpty
                     ? "No open pull requests"
@@ -96,27 +96,27 @@ struct PullRequestWidgetView: View {
             if entry.refreshedAt == nil {
                 Spacer(minLength: 0)
                 Text("Waiting for GitHub")
-                    .font(.subheadline)
+                    .font(WidgetTypeface.body)
                     .foregroundStyle(palette.textSecondary)
                 Spacer(minLength: 0)
             } else if entry.pullRequests.isEmpty {
                 Spacer(minLength: 0)
                 Text("Renovate will be along shortly.")
-                    .font(.system(size: 12))
+                    .font(WidgetTypeface.body)
                     .foregroundStyle(palette.textSecondary)
                 Spacer(minLength: 0)
             } else {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 8) {
                     ForEach(sorted.prefix(3)) { pullRequest in
-                        HStack(spacing: 7) {
+                        HStack(spacing: 8) {
                             Circle()
                                 .fill(pullRequest.canMerge ? palette.positive : palette.textTertiary)
-                                .frame(width: 5, height: 5)
+                                .frame(width: 8, height: 8)
                             Text("#\(pullRequest.number)")
-                                .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                                .font(WidgetTypeface.detail.weight(.semibold).monospacedDigit())
                                 .foregroundStyle(palette.textSecondary)
                             Text(pullRequest.title)
-                                .font(.system(size: 11))
+                                .font(WidgetTypeface.detail)
                                 .foregroundStyle(palette.textPrimary)
                                 .lineLimit(1)
                             Spacer(minLength: 0)
@@ -138,18 +138,18 @@ struct PullRequestWidgetView: View {
     }
 
     private var rectangular: some View {
-        VStack(alignment: .leading, spacing: 1) {
+        VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 4) {
                 Image(systemName: "arrow.trianglehead.pull")
-                    .font(.system(size: 11, weight: .medium))
+                    .font(WidgetTypeface.detail.weight(.medium))
                 Text("Pull requests")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(WidgetTypeface.body.weight(.semibold))
             }
             Text(inlineText)
-                .font(.system(size: 12))
+                .font(WidgetTypeface.body)
             if let first = sorted.first {
                 Text(first.title)
-                    .font(.system(size: 11))
+                    .font(WidgetTypeface.detail)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }

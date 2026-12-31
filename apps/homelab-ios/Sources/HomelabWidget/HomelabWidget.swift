@@ -112,6 +112,8 @@ struct WidgetSurface<Content: View>: View {
     var body: some View {
         content
             .homelabPalette(colorScheme)
+            // A widget cannot grow or scroll, so past this size it would drop rows.
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
             .widgetURL(URL(string: "homelab://\(route)"))
             .containerBackground(for: .widget) {
                 Palette.forScheme(colorScheme).canvas
@@ -130,22 +132,22 @@ struct WidgetHeader: View {
     var refreshedAt: Date? = nil
 
     var body: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 4) {
             Circle()
                 .fill(tint)
-                .frame(width: 7, height: 7)
+                .frame(width: 8, height: 8)
             Text(title)
-                .font(.system(size: 11, weight: .semibold))
+                .font(WidgetTypeface.detail.weight(.semibold))
                 .foregroundStyle(palette.textSecondary)
             Spacer(minLength: 0)
             if let refreshedAt {
                 Text(RelativeTime.ago(refreshedAt))
-                    .font(.system(size: 10))
+                    .font(WidgetTypeface.detail)
                     .foregroundStyle(palette.textTertiary)
             }
             if isStale {
                 Image(systemName: "clock.arrow.circlepath")
-                    .font(.system(size: 9))
+                    .font(WidgetTypeface.detail)
                     .foregroundStyle(palette.textSecondary)
                     .accessibilityLabel("Cached data")
             }

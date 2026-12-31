@@ -36,19 +36,19 @@ struct LogDetailView: View {
                 }
                 .padding(.horizontal, Metrics.gutter)
                 .padding(.top, 8)
-                .padding(.bottom, 32)
+                .padding(.bottom, Metrics.screenBottom)
             }
             .scrollIndicators(.hidden)
             .navigationTitle("Log line")
             .navigationBarTitleDisplayMode(.inline)
             .screenBackground()
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") { dismiss() }
                         .font(Typeface.caption)
                         .foregroundStyle(palette.accent)
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .topBarLeading) {
                     Menu {
                         Button("Copy message") { copy(record.message, as: "message") }
                         Button("Copy raw line") { copy(entry.line, as: "raw line") }
@@ -67,7 +67,7 @@ struct LogDetailView: View {
                     Text("Copied the \(copied)")
                         .font(Typeface.footnote)
                         .foregroundStyle(palette.textPrimary)
-                        .padding(.horizontal, 14)
+                        .padding(.horizontal, 16)
                         .padding(.vertical, 8)
                         .background(Capsule().fill(palette.surfaceRaised))
                         .overlay(Capsule().strokeBorder(palette.border, lineWidth: Metrics.hairline))
@@ -83,9 +83,9 @@ struct LogDetailView: View {
     // MARK: Status
 
     private var heading: some View {
-        Card(padding: 16) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 6) {
+        Card {
+            VStack(alignment: .leading, spacing: Metrics.rowSpacing) {
+                HStack(spacing: 8) {
                     Pill(text: record.level.label, tint: tint)
 
                     // Says whether the level is the line's own word or ours.
@@ -104,12 +104,12 @@ struct LogDetailView: View {
                     Button {
                         onIsolateContainer(container)
                     } label: {
-                        HStack(spacing: 5) {
+                        HStack(spacing: 4) {
                             Text(container)
                                 .font(Typeface.headline)
                                 .foregroundStyle(palette.textPrimary)
                             Image(systemName: "line.3.horizontal.decrease.circle")
-                                .font(.system(size: 11))
+                                .font(Typeface.footnote)
                                 .foregroundStyle(palette.accent)
                             Spacer(minLength: 0)
                         }
@@ -118,8 +118,8 @@ struct LogDetailView: View {
                 }
 
                 ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .top, spacing: 14) { timestamps }
-                    VStack(alignment: .leading, spacing: 10) { timestamps }
+                    HStack(alignment: .top, spacing: 16) { timestamps }
+                    VStack(alignment: .leading, spacing: 8) { timestamps }
                 }
 
                 Text(LogTime.stamp(entry.writtenAt))
@@ -141,63 +141,62 @@ struct LogDetailView: View {
     // MARK: Body
 
     private var message: some View {
-        Card(padding: 16) {
-            VStack(alignment: .leading, spacing: 10) {
-                SectionHeader("Message")
-                Text(record.message)
-                    .font(Typeface.mono)
-                    .foregroundStyle(palette.textPrimary)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
+        section {
+            SectionHeader("Message")
+        } content: {
+            Text(record.message)
+                .font(Typeface.mono)
+                .foregroundStyle(palette.textPrimary)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
     private var fields: some View {
-        Card(padding: 16) {
-            VStack(alignment: .leading, spacing: 10) {
-                SectionHeader("Fields") {
-                    Text("\(record.fields.count)")
-                        .font(Typeface.footnote)
-                        .foregroundStyle(palette.textTertiary)
-                }
-                KeyValueTable(pairs: record.fields)
+        section {
+            SectionHeader("Fields") {
+                Text("\(record.fields.count)")
+                    .font(Typeface.footnote)
+                    .foregroundStyle(palette.textTertiary)
             }
+        } content: {
+            KeyValueTable(pairs: record.fields)
         }
     }
 
     private var labels: some View {
-        Card(padding: 16) {
-            VStack(alignment: .leading, spacing: 10) {
-                SectionHeader("Stream labels")
-                KeyValueTable(
-                    pairs: entry.labels
-                        .sorted { $0.key < $1.key }
-                        .map { LogField(key: $0.key, value: $0.value) }
-                )
-            }
+        section {
+            SectionHeader("Stream labels")
+        } content: {
+            KeyValueTable(
+                pairs: entry.labels
+                    .sorted { $0.key < $1.key }
+                    .map { LogField(key: $0.key, value: $0.value) }
+            )
         }
     }
 
     /// Collapsed, because the whole point of the screen above it is that you
     /// should not have to read this. Open when the parse looks wrong.
     private var raw: some View {
-        Card(padding: 16) {
-            VStack(alignment: .leading, spacing: 8) {
-                Button {
-                    withAnimation(.easeInOut(duration: 0.15)) { isShowingRaw.toggle() }
-                } label: {
-                    HStack {
-                        SectionHeader("Raw line")
-                        Image(systemName: isShowingRaw ? "chevron.up" : "chevron.down")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(palette.textTertiary)
-                    }
+        VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.15)) { isShowingRaw.toggle() }
+            } label: {
+                SectionHeader("Raw line") {
+                    Image(systemName: isShowingRaw ? "chevron.up" : "chevron.down")
+                        .font(Typeface.footnote.weight(.semibold))
+                        .foregroundStyle(palette.textTertiary)
                 }
-                .buttonStyle(.plain)
+                .frame(minHeight: Metrics.touchTarget)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(isShowingRaw ? "Shown" : "Hidden")
 
-                if isShowingRaw {
+            if isShowingRaw {
+                Card {
                     Text(entry.line)
                         .font(Typeface.monoSmall)
                         .foregroundStyle(palette.textSecondary)
@@ -206,6 +205,16 @@ struct LogDetailView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
+        }
+    }
+
+    private func section<Header: View, Content: View>(
+        @ViewBuilder header: () -> Header,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: Metrics.cardSpacing) {
+            header()
+            Card(content: content)
         }
     }
 
@@ -228,7 +237,7 @@ private struct KeyValueTable: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        Grid(alignment: .topLeading, horizontalSpacing: 10, verticalSpacing: 6) {
+        Grid(alignment: .topLeading, horizontalSpacing: 12, verticalSpacing: 8) {
             ForEach(pairs) { pair in
                 GridRow {
                     Text(pair.key)

@@ -42,19 +42,12 @@ struct DeploymentsView: View {
                     }
                 }
             }
-            .padding(.horizontal, Metrics.gutter)
-            .padding(.bottom, 28)
+            .screenMargins()
         }
         .scrollBounceBehavior(.always, axes: .vertical)
         .scrollIndicators(.hidden)
-        .toolbar(.hidden, for: .navigationBar)
-        .screenBackground()
-        .safeAreaInset(edge: .top, spacing: 0) {
+        .pinnedHeader {
             ScreenHeader(title: "Deployments", profileAction: { isShowingProfile = true })
-                .padding(.horizontal, Metrics.gutter)
-                .padding(.top, 2)
-                .padding(.bottom, 8)
-                .background(palette.canvas)
         }
         .refreshable {
             state.invalidateHistory()
@@ -105,7 +98,7 @@ struct PullRequestsView: View {
                 RequestFailure(message: error) { await state.refresh() }
             }
             if state.snapshot.lastRefreshedAt == nil {
-                if state.isRefreshing { ProgressView("Loading pull requests…") }
+                if state.isRefreshing { LoadingRow("Loading pull requests…") }
                 else if state.snapshot.errorMessage == nil {
                     EmptyState(title: "Pull requests not loaded", message: "Refresh to read GitHub.")
                 }
@@ -125,7 +118,7 @@ struct PullRequestsView: View {
             }
         }
         .padding(.horizontal, embedded ? 0 : Metrics.gutter)
-        .padding(.bottom, embedded ? 0 : 28)
+        .padding(.bottom, embedded ? 0 : Metrics.screenBottom)
     }
 
 }
@@ -137,12 +130,12 @@ private struct PullRequestCard: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        Card(padding: 16) {
+        Card {
             VStack(alignment: .leading, spacing: 8) {
                 NavigationLink {
                     PullRequestDetailScreen(pullRequest: pullRequest)
                 } label: {
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    HStack(alignment: .firstTextBaseline, spacing: Metrics.rowSpacing) {
                         Image(systemName: symbol)
                             .foregroundStyle(tint)
                             .accessibilityHidden(true)
@@ -152,10 +145,7 @@ private struct PullRequestCard: View {
                             .multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        Image(systemName: "chevron.right")
-                            .font(Typeface.footnote.weight(.semibold))
-                            .foregroundStyle(palette.textTertiary)
-                            .accessibilityHidden(true)
+                        RowAccessory()
                     }
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
@@ -202,21 +192,11 @@ private struct PullRequestCard: View {
         Button {
             Task { await state.merge(pullRequest) }
         } label: {
-            HStack(spacing: 5) {
-                Image(systemName: "arrow.triangle.merge")
-                    .font(.system(size: 10, weight: .bold))
-                Text("Merge")
-                    .font(Typeface.footnote)
-            }
-            .foregroundStyle(palette.accent)
-            .padding(.horizontal, 10)
-            .frame(minHeight: 44)
-            .background(
-                Capsule().fill(palette.accentMuted)
-            )
+            Label("Merge", systemImage: "arrow.triangle.merge")
+                .labelStyle(.titleAndIcon)
         }
-        .buttonStyle(.plain)
-            .accessibilityLabel("Squash merge #\(pullRequest.number). Starts deployment.")
+        .buttonStyle(.homelabCompact)
+        .accessibilityLabel("Squash merge #\(pullRequest.number). Starts deployment.")
     }
 
     private var symbol: String {
@@ -251,19 +231,13 @@ private struct PullRequestDetailScreen: View {
 
     var body: some View {
         PullRequestDescriptionView(pullRequest: pullRequest)
-            .toolbar(.hidden, for: .navigationBar)
-            .screenBackground()
-            .safeAreaInset(edge: .top, spacing: 0) {
+            .pinnedHeader {
                 ScreenHeader(
                     title: "Pull request #\(pullRequest.number)",
                     backTitle: "Deployments",
                     onBack: { dismiss() },
                     profileAction: { isShowingProfile = true }
                 )
-                .padding(.horizontal, Metrics.gutter)
-                .padding(.top, 2)
-                .padding(.bottom, 8)
-                .background(palette.canvas)
             }
             .sheet(isPresented: $isShowingProfile) { ProfileView() }
     }

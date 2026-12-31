@@ -26,9 +26,21 @@ totp:
 webauthn:
   disable: false
   display_name: Homelab
-  enable_passkey_login: false
+  enable_passkey_login: true
+  # Lets a passkey checked with a fingerprint, face or PIN satisfy two_factor
+  # with no password. Authelia will replace this option with custom policies and
+  # then refuse to start while it is set, so read the release notes on updates.
+  experimental_enable_passkey_uv_two_factors: true
+  # Safari does not always say that a new credential is a passkey. This accepts
+  # such credentials, including ones registered before passkey login was on.
+  experimental_enable_passkey_upgrade: true
   attestation_conveyance_preference: indirect
   timeout: 60s
+  selection_criteria:
+    discoverability: required
+    # Not required: a security key without a PIN would then stop working as the
+    # second factor after a password.
+    user_verification: preferred
 
 authentication_backend:
   password_reset:

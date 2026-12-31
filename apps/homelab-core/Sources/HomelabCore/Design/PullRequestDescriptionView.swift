@@ -4,6 +4,7 @@ import SwiftUI
 public struct PullRequestDescriptionView: View {
     public let pullRequest: PullRequestSummary
     @Environment(AppState.self) private var state
+    @Environment(\.palette) private var palette
     @State private var description: PullRequestDescription?
     @State private var failure: GitHubFailure?
     @State private var isLoading = false
@@ -18,39 +19,43 @@ public struct PullRequestDescriptionView: View {
 
     public var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: Metrics.sectionSpacing) {
                 Text(pullRequest.title).font(.title2.weight(.semibold))
                 Text("#\(pullRequest.number) · \(pullRequest.authorLogin) · \(RelativeTime.ago(pullRequest.createdAt))")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(palette.textSecondary)
                 if let description {
-                    Text("Target: \(description.baseBranch)").font(.subheadline).foregroundStyle(.secondary)
+                    Text("Target: \(description.baseBranch)").font(.subheadline).foregroundStyle(palette.textSecondary)
                 }
                 if let current {
                     Text(current.isDraft ? "Draft" : readiness(current.readiness))
                         .font(.subheadline.weight(.medium))
                     if current.canMerge {
                         Text("Squash merge starts Update Homelab on \(state.repository.defaultBranch).")
-                            .font(.subheadline).foregroundStyle(.secondary)
+                            .font(.subheadline).foregroundStyle(palette.textSecondary)
                         Button("Squash merge #\(current.number)") {
                             Task { await state.merge(current) }
                         }
+                        #if os(iOS)
+                        .buttonStyle(.homelabProminent)
+                        #else
                         .buttonStyle(.borderedProminent)
+                        #endif
                         .disabled(state.isBusy(pullRequest: current.number))
                     }
                 } else {
                     Text("This pull request is no longer in the open list.")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(palette.textSecondary)
                 }
                 if state.isBusy(pullRequest: pullRequest.number) { ProgressView("Submitting merge…") }
                 if let failure = state.actionFailure {
                     HStack(alignment: .top, spacing: 12) {
                         Label(failure.displayMessage, systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.red)
+                            .foregroundStyle(palette.negative)
                         Button("Dismiss") { state.clearActionFailure() }
                     }
                 }
                 Link("Open on GitHub", destination: pullRequest.url)
-                Divider()
+                Divider().overlay(palette.border)
                 if isLoading { ProgressView("Loading description…") }
                 if let failure {
                     Label(failure.displayMessage, systemImage: "exclamationmark.triangle")
@@ -58,7 +63,7 @@ public struct PullRequestDescriptionView: View {
                 }
                 if let description {
                     if description.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        Text("No description provided").foregroundStyle(.secondary)
+                        Text("No description provided").foregroundStyle(palette.textSecondary)
                     } else {
                         DescriptionMarkdown(source: description.body, baseURL: pullRequest.url)
                     }
@@ -66,7 +71,11 @@ public struct PullRequestDescriptionView: View {
             }
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(20)
+            .padding(.horizontal, Metrics.gutter)
+            .padding(.bottom, Metrics.screenBottom)
+            #if os(macOS)
+            .padding(.top, Metrics.gutter)
+            #endif
         }
         .navigationTitle("Pull request #\(pullRequest.number)")
         .task { await load() }
@@ -100,7 +109,7 @@ private struct DescriptionMarkdown: View {
     @Environment(\.palette) private var palette
 
     var bodyView: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
                 switch block {
                 case .text(let text):
@@ -112,11 +121,11 @@ private struct DescriptionMarkdown: View {
                     ScrollView(.horizontal) {
                         Text(text).font(.callout.monospaced()).padding(12)
                     }
-                    .background(.quaternary, in: .rect(cornerRadius: 8))
+                    .background(palette.surfaceRaised, in: .rect(cornerRadius: Metrics.innerCorner))
                 case .quote(let text):
                     HStack(alignment: .top) {
                         Rectangle().fill(.secondary).frame(width: 3)
-                        Text(inline(text)).foregroundStyle(.secondary)
+                        Text(inline(text)).foregroundStyle(palette.textSecondary)
                     }
                     .fixedSize(horizontal: false, vertical: true)
                 case .table(let rows):
@@ -156,10 +165,10 @@ private struct DescriptionMarkdown: View {
             spacing: 12
         ) {
             ForEach(cells.indices, id: \.self) { index in
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 4) {
                     Text(inline(cells[index].0))
                         .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(palette.textSecondary)
                     Text(inline(cells[index].1))
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -167,7 +176,7 @@ private struct DescriptionMarkdown: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(palette.surfaceRaised, in: .rect(cornerRadius: 12))
+        .background(palette.surfaceRaised, in: .rect(cornerRadius: Metrics.innerCorner))
     }
 
     private var blocks: [Block] {
