@@ -1,6 +1,5 @@
 -- +goose Up
--- Databases from before Goose already have this table, so it must stay IF NOT EXISTS.
-CREATE TABLE IF NOT EXISTS events (
+CREATE TABLE events (
 	id            INTEGER PRIMARY KEY,
 	source        TEXT NOT NULL,
 	key           TEXT NOT NULL,
@@ -14,4 +13,4 @@ CREATE TABLE IF NOT EXISTS events (
 	changed_at    INTEGER NOT NULL,
 	UNIQUE (source, key)
 );
-CREATE INDEX IF NOT EXISTS events_newest ON events (changed_at DESC, id DESC);
+CREATE INDEX events_newest ON events (changed_at DESC, id DESC);
