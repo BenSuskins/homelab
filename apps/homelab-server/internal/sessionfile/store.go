@@ -7,11 +7,11 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"os"
 	"path/filepath"
 
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/session"
+	"github.com/google/renameio/v2"
 )
 
 type Store struct {
@@ -98,24 +98,5 @@ func (store *Store) Save(record session.Record) error {
 	}
 	name := record.App + ".session"
 	data := store.seal.Seal(nil, nil, payload, []byte(name))
-	file, err := os.CreateTemp(store.dir, ".pending-")
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if err := os.Remove(file.Name()); err != nil && !errors.Is(err, os.ErrNotExist) {
-			slog.Warn("temporary session file cleanup failed")
-		}
-	}()
-	if _, err = file.Write(data); err == nil {
-		err = file.Sync()
-	}
-	closeErr := file.Close()
-	if err != nil {
-		return err
-	}
-	if closeErr != nil {
-		return closeErr
-	}
-	return os.Rename(file.Name(), filepath.Join(store.dir, name))
+	return renameio.WriteFile(filepath.Join(store.dir, name), data, 0o600)
 }
