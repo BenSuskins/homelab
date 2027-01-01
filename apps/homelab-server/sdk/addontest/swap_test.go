@@ -12,6 +12,7 @@ import (
 	logsapi "github.com/BenSuskins/homelab/apps/homelab-server/internal/logs/httpapi"
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addontest"
+	"github.com/go-chi/chi/v5"
 	"go.yaml.in/yaml/v4"
 )
 
@@ -51,7 +52,7 @@ func TestSwapDuringLogQuery(test *testing.T) {
 		addontest.Loki{Line: "before"}.ServeHTTP(response, request)
 	})
 	integration, binding = addontest.Bind(integration, addontest.InMemory{Service: initial})
-	routes := http.NewServeMux()
+	routes := chi.NewRouter()
 	integration.Operations(addon.Connection{Origin: integration.Origin})
 	for _, operation := range area.Operations {
 		routes.HandleFunc(operation.Pattern, operation.Handle)

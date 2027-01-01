@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"sync"
 	"time"
@@ -18,6 +19,8 @@ import (
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/observability"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/session"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/sessionfile"
+	"github.com/go-chi/chi/v5"
+	chimiddleware "github.com/go-chi/chi/v5/middleware"
 	"golang.org/x/oauth2"
 )
 
@@ -109,24 +112,49 @@ func respond(response http.ResponseWriter, value any) {
 }
 
 func (gateway *server) routes() http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /v1/bootstrap", func(response http.ResponseWriter, request *http.Request) {
-		respond(response, map[string]any{"version": 1, "issuer": gateway.config.Issuer})
+	router := chi.NewRouter()
+	router.Use(observability.Default.Middleware, guard, chimiddleware.GetHead)
+	router.Group(func(router chi.Router) {
+		router.Use(decodePathValues)
+		router.HandleFunc("GET /v1/bootstrap", func(response http.ResponseWriter, request *http.Request) {
+			respond(response, map[string]any{"version": 1, "issuer": gateway.config.Issuer})
+		})
+		router.HandleFunc("GET /v1/login", gateway.login)
+		router.HandleFunc("GET /v1/callback", gateway.callback)
+		router.HandleFunc("POST /v1/session", gateway.exchange)
+		if gateway.events != nil {
+			router.HandleFunc("POST /v1/events/{addon}", gateway.receive)
+		}
+		gateway.protectedRoutes(router)
 	})
-	mux.HandleFunc("GET /v1/login", gateway.login)
-	mux.HandleFunc("GET /v1/callback", gateway.callback)
-	mux.HandleFunc("POST /v1/session", gateway.exchange)
-	if gateway.events != nil {
-		mux.HandleFunc("POST /v1/events/{addon}", gateway.receive)
-	}
-	mux.Handle("/v1/", gateway.protectedRoutes())
-	return observability.Default.Middleware(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+	return router
+}
+
+func guard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 		response.Header().Set("Cache-Control", "no-store")
 		response.Header().Set("X-Content-Type-Options", "nosniff")
 		response.Header().Set("Referrer-Policy", "no-referrer")
 		request.Body = http.MaxBytesReader(response, request.Body, 1<<20)
-		mux.ServeHTTP(response, request)
-	}))
+		next.ServeHTTP(response, request)
+	})
+}
+
+// decodePathValues undoes percent-encoding, which chi leaves in place. It must run after routing.
+func decodePathValues(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		if request.URL.RawPath != "" {
+			for _, name := range chi.RouteContext(request.Context()).URLParams.Keys {
+				value, err := url.PathUnescape(request.PathValue(name))
+				if err != nil {
+					response.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				request.SetPathValue(name, value)
+			}
+		}
+		next.ServeHTTP(response, request)
+	})
 }
 
 func (gateway *server) login(response http.ResponseWriter, request *http.Request) {

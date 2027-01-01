@@ -14,6 +14,7 @@ import (
 	"github.com/BenSuskins/homelab/apps/homelab-server/addons"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/gateway"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/observability"
+	"github.com/go-chi/chi/v5"
 )
 
 func main() {
@@ -42,9 +43,9 @@ func main() {
 		slog.Error("metrics listener failed", "category", observability.Category(err))
 		os.Exit(1)
 	}
-	metricsMux := http.NewServeMux()
-	metricsMux.Handle("GET /metrics", observability.Default.Metrics())
-	metricsServer := http.Server{Handler: metricsMux, ReadHeaderTimeout: 5 * time.Second}
+	metricsRouter := chi.NewRouter()
+	metricsRouter.Handle("GET /metrics", observability.Default.Metrics())
+	metricsServer := http.Server{Handler: metricsRouter, ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		if err := metricsServer.Serve(metricsListener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			slog.Error("metrics server stopped", "category", observability.Category(err))
