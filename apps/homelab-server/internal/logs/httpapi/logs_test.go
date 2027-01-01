@@ -12,6 +12,7 @@ import (
 
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/logs"
 	"github.com/coder/websocket"
+	"github.com/go-chi/chi/v5"
 )
 
 var plex = map[string]string{"host": "Media", "container": "plex"}
@@ -84,7 +85,7 @@ func serve(test *testing.T, source logs.Source) string {
 	if source != nil {
 		products.UseSource(source)
 	}
-	routes := http.NewServeMux()
+	routes := chi.NewRouter()
 	for _, operation := range Area(products).Operations {
 		routes.HandleFunc(operation.Pattern, operation.Handle)
 	}

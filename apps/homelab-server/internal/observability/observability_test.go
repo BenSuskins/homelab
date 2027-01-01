@@ -13,19 +13,19 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/go-chi/chi/v5"
 )
 
 func TestRequestMetricsAndLogsDoNotContainRequestData(t *testing.T) {
 	var logs bytes.Buffer
 	observer := New(slog.New(slog.NewJSONHandler(&logs, nil)))
-	inner := http.NewServeMux()
-	inner.HandleFunc("GET /v1/items/{id}", func(w http.ResponseWriter, request *http.Request) { w.WriteHeader(502) })
-	outer := http.NewServeMux()
-	outer.Handle("/v1/", inner)
+	router := chi.NewRouter()
+	router.Use(observer.Middleware)
+	router.HandleFunc("GET /v1/items/{id}", func(w http.ResponseWriter, request *http.Request) { w.WriteHeader(502) })
 	request := httptest.NewRequest("GET", "/v1/items/private-title?token=private-query", nil)
 	request.Header.Set("Authorization", "Bearer private-token")
 	response := httptest.NewRecorder()
-	observer.Middleware(outer).ServeHTTP(response, request)
+	router.ServeHTTP(response, request)
 	metrics := httptest.NewRecorder()
 	observer.Metrics().ServeHTTP(metrics, httptest.NewRequest("GET", "/metrics", nil))
 	output := logs.String() + metrics.Body.String()
@@ -67,8 +67,9 @@ func TestUpstreamMetricsAndSafeErrors(t *testing.T) {
 
 func TestWebSocketStillUpgrades(t *testing.T) {
 	observer := New(slog.New(slog.NewTextHandler(io.Discard, nil)))
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /stream", func(w http.ResponseWriter, request *http.Request) {
+	router := chi.NewRouter()
+	router.Use(observer.Middleware)
+	router.HandleFunc("GET /stream", func(w http.ResponseWriter, request *http.Request) {
 		conn, err := websocket.Accept(w, request, nil)
 		if err != nil {
 			return
@@ -82,7 +83,7 @@ func TestWebSocketStillUpgrades(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	server := httptest.NewServer(observer.Middleware(mux))
+	server := httptest.NewServer(router)
 	defer server.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()

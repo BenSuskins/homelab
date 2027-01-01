@@ -45,15 +45,16 @@ func (observer *Observer) Metrics() http.Handler {
 	return promhttp.HandlerFor(observer.registry, promhttp.HandlerOpts{})
 }
 
-// Route labels are registered ServeMux patterns, never raw request paths.
+// Middleware must run inside the router, which sets the pattern on the request it passes on.
+// Route labels are registered patterns, never raw request paths.
 func (observer *Observer) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
 		metrics := httpsnoop.CaptureMetrics(next, w, request)
-		route := request.Pattern
-		if route == "" {
-			route = "unmatched"
-		}
 		method := safeMethod(request.Method)
+		route := "unmatched"
+		if request.Pattern != "" {
+			route = method + " " + request.Pattern
+		}
 		status := strconv.Itoa(metrics.Code)
 		observer.requests.WithLabelValues(route, method, status).Inc()
 		observer.duration.WithLabelValues(route, method).Observe(metrics.Duration.Seconds())

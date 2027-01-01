@@ -10,10 +10,19 @@ import (
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/session"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/upstream"
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
+	"github.com/go-chi/chi/v5"
 )
 
-func (server *server) protectedRoutes() http.Handler {
-	mux := http.NewServeMux()
+func (server *server) protectedRoutes(router chi.Router) {
+	registered := map[string]bool{}
+	mount := func(operation addon.Operation) {
+		// The router would let the second one replace the first without a word.
+		if registered[operation.Pattern] {
+			panic("two operations use " + operation.Pattern)
+		}
+		registered[operation.Pattern] = true
+		router.HandleFunc(operation.Pattern, server.authorize(operation.Audience, operation.Handle))
+	}
 	for _, instance := range server.config.Addons {
 		connection := addon.Connection{
 			Origin:    instance.URL,
@@ -21,27 +30,26 @@ func (server *server) protectedRoutes() http.Handler {
 			Transport: observability.Default.Transport(instance.ID, upstream.Transport),
 		}
 		for _, operation := range instance.integration.Operations(connection) {
-			mux.HandleFunc(operation.Pattern, server.authorize(operation.Audience, operation.Handle))
+			mount(operation)
 		}
 	}
 	for _, area := range server.config.areas() {
 		for _, operation := range area.Operations {
-			mux.HandleFunc(operation.Pattern, server.authorize(operation.Audience, operation.Handle))
+			mount(operation)
 		}
 	}
-	mux.HandleFunc("GET /v1/manifest", server.authenticated(server.manifest))
+	router.HandleFunc("GET /v1/manifest", server.authenticated(server.manifest))
 	if server.events != nil {
-		mux.HandleFunc("GET /v1/events", server.authorize(addon.Members, server.feed))
+		router.HandleFunc("GET /v1/events", server.authorize(addon.Members, server.feed))
 	}
-	mux.HandleFunc("DELETE /v1/session", server.logout)
-	mux.HandleFunc(
-		"/v1/addons/",
+	router.HandleFunc("DELETE /v1/session", server.logout)
+	router.HandleFunc(
+		"/v1/addons/*",
 		server.authorize(
 			addon.Members,
 			func(response http.ResponseWriter, _ *http.Request) { response.WriteHeader(http.StatusForbidden) },
 		),
 	)
-	return mux
 }
 
 func (config Config) areas() []*addon.Area {

@@ -4,33 +4,23 @@ package eventstore
 import (
 	"context"
 	"database/sql"
+	"embed"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"time"
 
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
+	"github.com/georgysavva/scany/v2/sqlscan"
+	"github.com/pressly/goose/v3"
 	_ "modernc.org/sqlite"
 )
 
-const schema = `
-CREATE TABLE IF NOT EXISTS events (
-	id            INTEGER PRIMARY KEY,
-	source        TEXT NOT NULL,
-	key           TEXT NOT NULL,
-	type          TEXT NOT NULL,
-	symbol        TEXT NOT NULL,
-	title         TEXT NOT NULL,
-	detail        TEXT NOT NULL,
-	status_label  TEXT NOT NULL,
-	status_symbol TEXT NOT NULL,
-	status_tone   TEXT NOT NULL,
-	changed_at    INTEGER NOT NULL,
-	UNIQUE (source, key)
-);
-CREATE INDEX IF NOT EXISTS events_newest ON events (changed_at DESC, id DESC);`
+//go:embed migrations/*.sql
+var migrations embed.FS
 
 // A repeated message leaves its row alone, so a retry can't move it to the top.
 const upsert = `
@@ -75,6 +65,17 @@ type Row struct {
 	Status  addon.Component
 }
 
+type record struct {
+	ID           int64
+	ChangedAt    int64
+	Symbol       string
+	Title        string
+	Detail       string
+	StatusLabel  string
+	StatusSymbol string
+	StatusTone   string
+}
+
 func Open(ctx context.Context, dir string) (*Store, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("create data directory: %w", err)
@@ -85,10 +86,26 @@ func Open(ctx context.Context, dir string) (*Store, error) {
 	}
 	// One connection, so a write and a read never find the file locked.
 	database.SetMaxOpenConns(1)
-	if _, err := database.ExecContext(ctx, "PRAGMA journal_mode = WAL;"+schema); err != nil {
+	if err := prepare(ctx, database); err != nil {
 		return nil, errors.Join(fmt.Errorf("prepare events: %w", err), database.Close())
 	}
 	return &Store{database}, nil
+}
+
+func prepare(ctx context.Context, database *sql.DB) error {
+	if _, err := database.ExecContext(ctx, "PRAGMA journal_mode = WAL"); err != nil {
+		return err
+	}
+	files, err := fs.Sub(migrations, "migrations")
+	if err != nil {
+		return err
+	}
+	provider, err := goose.NewProvider(goose.DialectSQLite3, database, files)
+	if err != nil {
+		return err
+	}
+	_, err = provider.Up(ctx)
+	return err
 }
 
 func (store *Store) Close() error { return store.database.Close() }
@@ -116,21 +133,25 @@ func (store *Store) Record(ctx context.Context, source string, changed time.Time
 }
 
 // Before returns the rows that come after the given cursor, newest first.
-func (store *Store) Before(ctx context.Context, cursor Cursor, limit int) (page []Row, err error) {
-	rows, err := store.database.QueryContext(ctx, newest, cursor.changed, cursor.id, limit)
-	if err != nil {
+func (store *Store) Before(ctx context.Context, cursor Cursor, limit int) ([]Row, error) {
+	var records []record
+	if err := sqlscan.Select(ctx, store.database, &records, newest, cursor.changed, cursor.id, limit); err != nil {
 		return nil, err
 	}
-	defer func() { err = errors.Join(err, rows.Close()) }()
-	for rows.Next() {
-		var row Row
-		var changed int64
-		if err := rows.Scan(&row.ID, &changed, &row.Symbol, &row.Title, &row.Detail,
-			&row.Status.Label, &row.Status.Symbol, &row.Status.Tone); err != nil {
-			return nil, err
-		}
-		row.Changed = time.UnixMilli(changed)
-		page = append(page, row)
+	var page []Row
+	for _, record := range records {
+		page = append(page, Row{
+			ID:      record.ID,
+			Changed: time.UnixMilli(record.ChangedAt),
+			Symbol:  record.Symbol,
+			Title:   record.Title,
+			Detail:  record.Detail,
+			Status: addon.Component{
+				Label:  record.StatusLabel,
+				Symbol: record.StatusSymbol,
+				Tone:   record.StatusTone,
+			},
+		})
 	}
-	return page, rows.Err()
+	return page, nil
 }
