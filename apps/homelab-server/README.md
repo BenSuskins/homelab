@@ -54,36 +54,20 @@ the full media experience. Plex library requests target the configured server.
 
 ## Observability
 
-The server writes JSON logs to stdout; Alloy collects the Docker stream in
-Loki under `{container="homelab-server"}`. Request logs contain the registered
-route pattern, method, status and elapsed time. Provider failures include the
-addon and a safe failure category; Plex library failures also include the
-failed stage. The server does not log request URLs, query strings, headers,
-credentials, response bodies, identities or upstream error text. Successful
-bootstrap probes are omitted from logs. To investigate the recent additions
-error, retry it and look for `plex library operation failed`; `stage` identifies
-identity, authorization or arrivals, while `category` and `upstream_status`
-help distinguish connectivity, access and response failures.
+Logs, metrics, trace IDs, profiles and redaction come from the shared
+[telemetry package](internal/telemetry/README.md), which says how to find a request and take a
+profile. Grafana's Go Services dashboard shows this server beside the others.
 
-Prometheus metrics are served separately on container port 9090 at `/metrics`,
-not on the app listener or Traefik route. The Homelab deployment publishes it
-on the Docker host's LAN address at port 8794, without authentication; restrict
-that host port to trusted monitoring networks. Prometheus scrapes the service
-entry every 60 seconds. Compose publishes the port on localhost for inspection.
-Useful queries include:
+Alloy collects the JSON logs from Docker, so Loki has them under `{container="homelab-server"}`.
+A call to an addon's provider is named after the addon, such as `sonarr`. To investigate a problem
+with recent additions, look for `plex library operation failed`: `stage` identifies identity,
+authorization or arrivals, while `category` and `upstream_status` tell connectivity, access and
+response failures apart.
 
-```promql
-up{job="homelab-server"}
-sum by (route, status) (rate(homelab_http_requests_total[5m]))
-sum by (addon, outcome) (rate(homelab_upstream_requests_total[5m]))
-histogram_quantile(0.95, sum by (le, route) (rate(homelab_http_request_duration_seconds_bucket[5m])))
-```
-
-The metrics also include Go runtime and process metrics. Request labels use
-registered route patterns, not user-supplied paths. WebSocket request duration
-covers the lifetime of the connection. Check Prometheus Targets for the
-`homelab-server` job and Grafana Explore for the Loki stream after deployment.
-A request that never reaches the server cannot appear in these logs.
+Metrics and profiles are on container port 9090, not on the app listener or Traefik route. The
+Homelab deployment publishes it on the Docker host's LAN address at port 8794, without
+authentication; restrict that host port to trusted monitoring networks. Compose publishes it on
+localhost.
 
 The image publish and infrastructure workflows run independently. If the
 infrastructure update runs before the new image is published, the scrape will

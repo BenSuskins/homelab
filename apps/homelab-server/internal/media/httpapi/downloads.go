@@ -183,7 +183,7 @@ func (d downloads) notes(ctx context.Context, response http.ResponseWriter, requ
 	notes, err := d.catalogue.Imports(ctx, session)
 	response.Header().Set(sessionHeader, session.Token)
 	if err != nil {
-		slog.Warn("library readings for downloads unavailable")
+		slog.WarnContext(ctx, "library readings for downloads unavailable")
 		return nil
 	}
 	return notes

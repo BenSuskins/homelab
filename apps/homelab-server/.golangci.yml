@@ -17,6 +17,7 @@ linters:
     - noctx
     - nolintlint
     - revive
+    - sloglint
     - staticcheck
     - unparam
     - unused
@@ -142,6 +143,12 @@ linters:
       rules:
         - name: max-control-nesting
           arguments: [3]
+    sloglint:
+      # A log line needs the context to carry its trace ID, and a fixed message to be searchable.
+      context: scope
+      static-msg: true
+      msg-style: lowercased
+      key-naming-case: snake
   exclusions:
     rules:
       - path: _test\.go

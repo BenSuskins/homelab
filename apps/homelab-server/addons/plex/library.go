@@ -15,7 +15,7 @@ import (
 	"strings"
 
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/media"
-	"github.com/BenSuskins/homelab/apps/homelab-server/internal/observability"
+	"github.com/BenSuskins/homelab/apps/homelab-server/internal/upstream"
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
 )
 
@@ -51,11 +51,11 @@ func (client library) read(ctx context.Context, endpoint string, target any) err
 	request.Header = client.headers.Clone()
 	result, err := client.Transport.RoundTrip(request)
 	if err != nil {
-		return libraryFailure{category: observability.Category(err)}
+		return libraryFailure{category: upstream.Category(err)}
 	}
 	defer func() {
 		if err := result.Body.Close(); err != nil {
-			slog.Error("Failed to close connection")
+			slog.ErrorContext(ctx, "failed to close connection")
 		}
 	}()
 	if result.StatusCode != http.StatusOK {

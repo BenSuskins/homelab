@@ -232,6 +232,8 @@ dashboard uses to identify a host.
   from `up` — host metrics arrive via Alloy's `remote_write` and never produce
   an `up` series.
 - Later variables narrow within it, broadest scope first.
+- **Go Services** leads with `service`, the Prometheus job, because its services
+  share their metric names. A service's own dashboard shows only its own subject.
 - Single-host dashboards (Home Assistant, Tailscale) and non-host ones (Logs,
   Pubgolf) do not get a `host` variable. A dropdown with one entry that can only
   filter things to nothing teaches you to ignore the picker row.

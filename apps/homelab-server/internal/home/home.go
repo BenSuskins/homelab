@@ -99,7 +99,7 @@ func (f *front) show(response http.ResponseWriter, request *http.Request) {
 	now := time.Now()
 	response.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(response).Encode(present(f.read(request.Context(), now), now)); err != nil {
-		slog.Error("write home response failed")
+		slog.ErrorContext(request.Context(), "write home response failed")
 	}
 }
 

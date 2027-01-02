@@ -76,7 +76,7 @@ func live(source logs.Source, chosen selection, response http.ResponseWriter, re
 			return
 		}
 		if err := socket.CloseNow(); err != nil {
-			slog.Debug("log viewer was already gone")
+			slog.DebugContext(ctx, "log viewer was already gone")
 		}
 	}()
 	var buffer logs.Buffer

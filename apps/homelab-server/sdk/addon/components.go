@@ -27,7 +27,7 @@ func (view View) ComponentOperation(id string, connection Connection, options ma
 			}
 			response.Header().Set("Content-Type", "application/json")
 			if err := json.NewEncoder(response).Encode(rows); err != nil {
-				slog.Error("write addon components")
+				slog.ErrorContext(request.Context(), "write addon components")
 			}
 		},
 	}

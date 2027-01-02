@@ -90,7 +90,7 @@ func (outbound Request) Send(response http.ResponseWriter, request *http.Request
 	}
 	defer func() {
 		if err := result.Body.Close(); err != nil {
-			slog.Warn("upstream response close failed")
+			slog.WarnContext(request.Context(), "upstream response close failed")
 		}
 	}()
 	if result.StatusCode < 200 || result.StatusCode >= 300 && result.StatusCode < 400 {
@@ -103,6 +103,6 @@ func (outbound Request) Send(response http.ResponseWriter, request *http.Request
 	}
 	response.WriteHeader(result.StatusCode)
 	if _, err := io.Copy(response, result.Body); err != nil {
-		slog.Warn("upstream response forwarding failed")
+		slog.WarnContext(request.Context(), "upstream response forwarding failed")
 	}
 }

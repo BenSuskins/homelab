@@ -48,7 +48,7 @@ func (provider client) fetch(ctx context.Context, route string, params url.Value
 	}
 	defer func() {
 		if err := response.Body.Close(); err != nil {
-			slog.Error("Failed to close connection")
+			slog.ErrorContext(ctx, "failed to close connection")
 		}
 	}()
 	var payload struct {

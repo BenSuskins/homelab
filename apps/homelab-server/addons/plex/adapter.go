@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/media"
-	"github.com/BenSuskins/homelab/apps/homelab-server/internal/observability"
+	"github.com/BenSuskins/homelab/apps/homelab-server/internal/upstream"
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
 )
 
@@ -99,7 +99,7 @@ func (l Library) Artwork(ctx context.Context, access media.LibraryAccess, artwor
 	request.Header.Set("Accept", "image/*")
 	result, err := l.connection.Transport.RoundTrip(request)
 	if err != nil {
-		logFailure(ctx, "artwork", libraryFailure{category: observability.Category(err)})
+		logFailure(ctx, "artwork", libraryFailure{category: upstream.Category(err)})
 		return media.Image{}, media.ErrUnavailable
 	}
 	if result.StatusCode != http.StatusOK {

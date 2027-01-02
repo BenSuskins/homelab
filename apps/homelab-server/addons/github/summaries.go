@@ -35,7 +35,7 @@ func (provider client) fetch(ctx context.Context, method, route string, body io.
 	}
 	defer func() {
 		if err := result.Body.Close(); err != nil {
-			slog.Error("Failed to close connection")
+			slog.ErrorContext(ctx, "failed to close connection")
 		}
 	}()
 	if result.StatusCode != 200 {

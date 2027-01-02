@@ -48,7 +48,7 @@ func (server *server) feed(response http.ResponseWriter, request *http.Request) 
 	// One extra row shows whether there is another page.
 	rows, err := server.events.Before(request.Context(), cursor, eventsPageSize+1)
 	if err != nil {
-		slog.Error("read events failed", "error", err)
+		slog.ErrorContext(request.Context(), "read events failed", "error", err)
 		response.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
@@ -75,7 +75,7 @@ func (server *server) feed(response http.ResponseWriter, request *http.Request) 
 // Authelia session and prove themselves with the shared token instead.
 func (server *server) receive(response http.ResponseWriter, request *http.Request) {
 	if !server.trusts(request) {
-		response.WriteHeader(http.StatusUnauthorized)
+		refuse(response, request, http.StatusUnauthorized, "events token is not valid")
 		return
 	}
 	source := request.PathValue("addon")
@@ -88,12 +88,12 @@ func (server *server) receive(response http.ResponseWriter, request *http.Reques
 	}
 	entries, err := read(server.config.Addons[index].definition.Events, request)
 	if err != nil {
-		slog.Warn("event message rejected", "addon", source, "error", err)
+		slog.WarnContext(request.Context(), "event message rejected", "addon", source, "error", err)
 		response.WriteHeader(http.StatusBadRequest)
 		return
 	}
 	if err := server.events.Record(request.Context(), source, time.Now(), entries); err != nil {
-		slog.Error("record events failed", "addon", source, "error", err)
+		slog.ErrorContext(request.Context(), "record events failed", "addon", source, "error", err)
 		response.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}

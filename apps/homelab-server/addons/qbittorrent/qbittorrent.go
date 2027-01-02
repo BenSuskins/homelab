@@ -62,7 +62,7 @@ func (c *client) call(ctx context.Context, path string, fields url.Values) ([]by
 	}
 	defer func() {
 		if err := result.Body.Close(); err != nil {
-			slog.Error("Failed to close connection")
+			slog.ErrorContext(ctx, "failed to close connection")
 		}
 	}()
 	if result.StatusCode != http.StatusOK || strings.HasPrefix(result.Header.Get("Content-Type"), "text/html") {

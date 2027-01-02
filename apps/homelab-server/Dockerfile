@@ -14,5 +14,9 @@ COPY --from=build /homelab /homelab
 COPY --from=build --chown=65532:65532 /sessions /sessions
 COPY --from=build --chown=65532:65532 /data /data
 USER 65532:65532
+# Names the release in logs and metrics. It is last, so a new commit keeps the layers above.
+ARG VERSION=dev
+ENV SERVICE_VERSION=$VERSION
+# 9090 serves metrics and profiles. Never route public traffic to it.
 EXPOSE 8080 9090
 ENTRYPOINT ["/homelab"]

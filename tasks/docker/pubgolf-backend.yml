@@ -43,6 +43,8 @@
       - "{{ base_dir }}/pubgolf-go:/data"
     ports:
       - "8080:8080"
+      # Metrics and Go profiles. Only the home network may reach this port.
+      - "{{ inventory_hostname }}:8796:9090"
     env:
       DATABASE_PATH: /data/pubgolf-go.db
 
@@ -61,8 +63,7 @@
       proxied: true
       path_prefix: /api/v1
       metrics: true
-      metrics_port: 8080
-      metrics_path: /actuator/prometheus
+      metrics_port: 8796
 
 - name: PUBGOLF-BACKEND - Append to docker_services
   ansible.builtin.set_fact:
