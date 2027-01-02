@@ -1,4 +1,9 @@
 apiVersion: 1
+# Grafana keeps a rule that only disappears from this file, so name the old ones here.
+deleteRules:
+  - { orgId: 1, uid: pubgolf-5xx-rate }
+  - { orgId: 1, uid: pubgolf-latency-p95 }
+
 groups:
   - orgId: 1
     name: infrastructure
@@ -206,15 +211,15 @@ groups:
     folder: Alerts
     interval: 1m
     rules:
-      - uid: pubgolf-5xx-rate
-        title: PubGolf backend 5xx rate high
+      - uid: service-5xx-rate
+        title: Service requests failing
         condition: C
-        for: 2m
+        for: 1m
         noDataState: OK
         execErrState: Error
         isPaused: false
         labels: { severity: warning }
-        annotations: { summary: "More than 5% of pubgolf-backend requests are failing with 5xx responses" }
+        annotations: { summary: "More than 5% of {{ $labels.job }} requests failed in the last 10 minutes, and at least 5" }
         data:
           - refId: A
             relativeTimeRange: { from: 600, to: 0 }
@@ -224,7 +229,8 @@ groups:
               instant: true
               intervalMs: 1000
               maxDataPoints: 43200
-              expr: (sum(rate(http_server_requests_seconds_count{job="pubgolf-backend", uri!~".*(/stream|/actuator/.*)", status=~"5.."}[5m])) or on() vector(0)) / sum(rate(http_server_requests_seconds_count{job="pubgolf-backend", uri!~".*(/stream|/actuator/.*)"}[5m]))
+              # increase() misses the first value of a new series, so that value is used as it is.
+              expr: (sum by (job) (((http_server_request_duration_seconds_count{http_route!~".*/(stream|live)", http_response_status_code=~"5.."} unless last_over_time(http_server_request_duration_seconds_count{http_route!~".*/(stream|live)", http_response_status_code=~"5.."}[1d] offset 10m)) or increase(http_server_request_duration_seconds_count{http_route!~".*/(stream|live)", http_response_status_code=~"5.."}[10m]))) >= 5) / sum by (job) (((http_server_request_duration_seconds_count{http_route!~".*/(stream|live)"} unless last_over_time(http_server_request_duration_seconds_count{http_route!~".*/(stream|live)"}[1d] offset 10m)) or increase(http_server_request_duration_seconds_count{http_route!~".*/(stream|live)"}[10m])))
           - refId: C
             datasourceUid: __expr__
             model:
@@ -234,15 +240,15 @@ groups:
               conditions:
                 - evaluator: { type: gt, params: [0.05] }
 
-      - uid: pubgolf-latency-p95
-        title: PubGolf backend p95 latency high
+      - uid: service-latency-p95
+        title: Service responses slow
         condition: C
-        for: 2m
+        for: 1m
         noDataState: OK
         execErrState: Error
         isPaused: false
         labels: { severity: warning }
-        annotations: { summary: "pubgolf-backend 95th percentile non-stream response time is over 1 second" }
+        annotations: { summary: "The 95th percentile response time of {{ $labels.job }} is over 1 second" }
         data:
           - refId: A
             relativeTimeRange: { from: 600, to: 0 }
@@ -252,7 +258,7 @@ groups:
               instant: true
               intervalMs: 1000
               maxDataPoints: 43200
-              expr: histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{job="pubgolf-backend", uri!~".*(/stream|/actuator/.*)"}[5m])))
+              expr: histogram_quantile(0.95, sum by (job, le) (rate(http_server_request_duration_seconds_bucket{http_route!~".*/(stream|live)"}[10m]))) and on (job) sum by (job) (((http_server_request_duration_seconds_count{http_route!~".*/(stream|live)"} unless last_over_time(http_server_request_duration_seconds_count{http_route!~".*/(stream|live)"}[1d] offset 10m)) or increase(http_server_request_duration_seconds_count{http_route!~".*/(stream|live)"}[10m]))) >= 20
           - refId: C
             datasourceUid: __expr__
             model:
@@ -261,6 +267,34 @@ groups:
               expression: A
               conditions:
                 - evaluator: { type: gt, params: [1] }
+
+      - uid: worker-failing
+        title: Background worker failing
+        condition: C
+        for: 1m
+        noDataState: OK
+        execErrState: Error
+        isPaused: false
+        labels: { severity: warning }
+        annotations: { summary: "The {{ $labels.worker }} worker of {{ $labels.job }} failed at least twice in the last hour" }
+        data:
+          - refId: A
+            relativeTimeRange: { from: 3600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              expr: sum by (job, worker) (((worker_run_duration_seconds_count{outcome="error"} unless last_over_time(worker_run_duration_seconds_count{outcome="error"}[1d] offset 1h)) or increase(worker_run_duration_seconds_count{outcome="error"}[1h])))
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [1.5] }
 
   - orgId: 1
     name: monitoring

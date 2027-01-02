@@ -70,7 +70,7 @@ func (a Accounts) pin(ctx context.Context, method, suffix, device string) (plexP
 	}
 	defer func() {
 		if err := result.Body.Close(); err != nil {
-			slog.Error("Failed to close connection")
+			slog.ErrorContext(ctx, "failed to close connection")
 		}
 	}()
 	// Plex forgets a code once it expires.

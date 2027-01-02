@@ -76,7 +76,7 @@ func (a activity) downloads(ctx context.Context, client *media.Downloads) activi
 	}
 	items, err := client.List(ctx)
 	if err != nil {
-		slog.Warn("downloads for media activity unavailable")
+		slog.WarnContext(ctx, "downloads for media activity unavailable")
 		return row
 	}
 	active := 0
@@ -95,7 +95,7 @@ func (a activity) requests(ctx context.Context, catalogue media.Catalogue) activ
 	row := activityRow{View: "media.requests", Title: "Requests", Symbol: "list.bullet", Tone: "requests"}
 	page, err := catalogue.Requests(ctx, a.session, media.RequestQuery{Status: media.AnyStatus})
 	if err != nil {
-		slog.Warn("requests for media activity unavailable")
+		slog.WarnContext(ctx, "requests for media activity unavailable")
 		return row
 	}
 	waiting := 0

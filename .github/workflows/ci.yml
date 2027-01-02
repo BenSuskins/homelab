@@ -47,6 +47,7 @@ jobs:
       image: ghcr.io/bensuskins/homelab-server
       context: ./apps/homelab-server
       push: ${{ github.ref == 'refs/heads/main' }}
+      build-args: VERSION=${{ github.sha }}
       tags: |
         main
         ${{ github.sha }}

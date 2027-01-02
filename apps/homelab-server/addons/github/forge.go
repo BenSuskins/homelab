@@ -138,7 +138,7 @@ func (f forge) change(ctx context.Context, method, route string, fields map[stri
 	}
 	defer func() {
 		if err := result.Body.Close(); err != nil {
-			slog.Error("Failed to close connection")
+			slog.ErrorContext(ctx, "failed to close connection")
 		}
 	}()
 	switch result.StatusCode {

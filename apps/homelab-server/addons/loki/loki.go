@@ -94,7 +94,7 @@ func fetch[Data any](ctx context.Context, provider client, path string, params u
 	}
 	defer func() {
 		if err := response.Body.Close(); err != nil {
-			slog.Error("Failed to close connection")
+			slog.ErrorContext(ctx, "failed to close connection")
 		}
 	}()
 	err = json.NewDecoder(io.LimitReader(response.Body, 16<<20)).Decode(&payload)
@@ -123,11 +123,11 @@ func (provider client) Read(ctx context.Context, query logs.Query) (logs.Snapsho
 	}
 	hosts, err := fetch[[]string](ctx, provider, "label/host/values", window)
 	if err != nil {
-		slog.Warn("Loki host labels unavailable")
+		slog.WarnContext(ctx, "loki host labels unavailable")
 	}
 	containers, err := fetch[[]string](ctx, provider, "label/container/values", window)
 	if err != nil {
-		slog.Warn("Loki container labels unavailable")
+		slog.WarnContext(ctx, "loki container labels unavailable")
 	}
 	return logs.Snapshot{Entries: entries(data.Result), Hosts: hosts, Containers: containers}, nil
 }
@@ -150,7 +150,7 @@ func (provider client) Follow(
 	}
 	defer func() {
 		if err := source.CloseNow(); err != nil {
-			slog.Debug("log stream was already closed")
+			slog.DebugContext(ctx, "log stream was already closed")
 		}
 	}()
 	source.SetReadLimit(8 << 20)

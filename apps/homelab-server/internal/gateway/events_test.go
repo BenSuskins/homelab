@@ -18,14 +18,14 @@ import (
 const eventsToken = "shared-token"
 
 type eventsLab struct {
-	test    *testing.T
+	test    testing.TB
 	gateway *server
 	handler http.Handler
 	reader  string
 	widget  string
 }
 
-func newEventsLab(test *testing.T) *eventsLab {
+func newEventsLab(test testing.TB) *eventsLab {
 	test.Helper()
 	gateway, _ := fixture(test)
 	gateway.config.EventsToken = eventsToken
@@ -259,5 +259,14 @@ func TestEventsViewNeedsDataDirectory(test *testing.T) {
 	}
 	if _, err := loadFixtureConfig(data); err == nil {
 		test.Error("accepted a feed placement without storage")
+	}
+}
+
+// Run it with: go test -run '^$' -bench . -benchmem ./internal/gateway
+func BenchmarkEventsFeed(b *testing.B) {
+	lab := newEventsLab(b)
+	lab.seed(0, 100)
+	for b.Loop() {
+		lab.page("")
 	}
 }

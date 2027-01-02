@@ -63,7 +63,7 @@ func (session *session) call(ctx context.Context, method, route string, body, ta
 	}
 	defer func() {
 		if err := result.Body.Close(); err != nil {
-			slog.Warn("failed to close Seerr response")
+			slog.WarnContext(ctx, "failed to close Seerr response")
 		}
 	}()
 	session.acceptCookies(result)

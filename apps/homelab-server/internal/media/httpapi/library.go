@@ -112,7 +112,7 @@ func (l library) artwork(response http.ResponseWriter, request *http.Request) {
 	}
 	defer func() {
 		if err := image.Body.Close(); err != nil {
-			slog.Warn("close library artwork failed")
+			slog.WarnContext(request.Context(), "close library artwork failed")
 		}
 	}()
 	if !strings.HasPrefix(image.ContentType, "image/") {
@@ -121,7 +121,7 @@ func (l library) artwork(response http.ResponseWriter, request *http.Request) {
 	}
 	response.Header().Set("Content-Type", image.ContentType)
 	if _, err := io.Copy(response, image.Body); err != nil {
-		slog.Warn("send library artwork failed")
+		slog.WarnContext(request.Context(), "send library artwork failed")
 	}
 }
 

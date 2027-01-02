@@ -13,10 +13,10 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/BenSuskins/homelab/apps/homelab-server/internal/telemetry"
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
 	"github.com/georgysavva/scany/v2/sqlscan"
 	"github.com/pressly/goose/v3"
-	_ "modernc.org/sqlite"
 )
 
 //go:embed migrations/*.sql
@@ -80,7 +80,7 @@ func Open(ctx context.Context, dir string) (*Store, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("create data directory: %w", err)
 	}
-	database, err := sql.Open("sqlite", filepath.Join(dir, "events.db"))
+	database, err := telemetry.OpenDatabase(filepath.Join(dir, "events.db"))
 	if err != nil {
 		return nil, fmt.Errorf("open events: %w", err)
 	}
@@ -88,6 +88,9 @@ func Open(ctx context.Context, dir string) (*Store, error) {
 	database.SetMaxOpenConns(1)
 	if err := prepare(ctx, database); err != nil {
 		return nil, errors.Join(fmt.Errorf("prepare events: %w", err), database.Close())
+	}
+	if err := telemetry.WatchDatabase(database); err != nil {
+		return nil, errors.Join(fmt.Errorf("watch events: %w", err), database.Close())
 	}
 	return &Store{database}, nil
 }
@@ -118,7 +121,7 @@ func (store *Store) Record(ctx context.Context, source string, changed time.Time
 	}
 	defer func() {
 		if err := transaction.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
-			slog.Error("event rollback failed")
+			slog.ErrorContext(ctx, "event rollback failed")
 		}
 	}()
 	for _, entry := range entries {

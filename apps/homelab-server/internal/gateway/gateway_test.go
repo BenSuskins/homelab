@@ -23,7 +23,7 @@ func loadFixtureConfig(data []byte) (Config, error) {
 	return Load(data, addons.Builtins)
 }
 
-func fixture(test *testing.T) (*server, []byte) {
+func fixture(test testing.TB) (*server, []byte) {
 	test.Helper()
 	for _, name := range []string{"AUTHELIA_CLIENT_SECRET", "GITHUB_TOKEN", "QBITTORRENT_API_KEY", "SONARR_API_KEY", "RADARR_API_KEY"} {
 		test.Setenv(name, "sensitive-"+name)

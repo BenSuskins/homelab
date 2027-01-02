@@ -16,9 +16,9 @@ import (
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/access"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/authelia"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/eventstore"
-	"github.com/BenSuskins/homelab/apps/homelab-server/internal/observability"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/session"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/sessionfile"
+	"github.com/BenSuskins/homelab/apps/homelab-server/internal/telemetry"
 	"github.com/go-chi/chi/v5"
 	chimiddleware "github.com/go-chi/chi/v5/middleware"
 	"golang.org/x/oauth2"
@@ -98,7 +98,7 @@ func New(ctx context.Context, config Config) (http.Handler, error) {
 			return nil, err
 		}
 		if config.EventsToken == "" {
-			slog.Warn("no events will be accepted", "missing", "HOMELAB_EVENTS_TOKEN")
+			slog.WarnContext(ctx, "no events will be accepted", "missing", "HOMELAB_EVENTS_TOKEN")
 		}
 	}
 	return gateway.routes(), nil
@@ -113,7 +113,8 @@ func respond(response http.ResponseWriter, value any) {
 
 func (gateway *server) routes() http.Handler {
 	router := chi.NewRouter()
-	router.Use(observability.Default.Middleware, guard, chimiddleware.GetHead)
+	// Gatus calls the bootstrap route to check that the server is up.
+	router.Use(telemetry.Middleware("/v1/bootstrap"), guard, chimiddleware.GetHead)
 	router.Group(func(router chi.Router) {
 		router.Use(decodePathValues)
 		router.HandleFunc("GET /v1/bootstrap", func(response http.ResponseWriter, request *http.Request) {
@@ -187,12 +188,12 @@ func (server *server) callback(response http.ResponseWriter, request *http.Reque
 	state := request.URL.Query().Get("state")
 	cookie, err := request.Cookie("__Host-login")
 	if err != nil || cookie.Value != state {
-		response.WriteHeader(http.StatusForbidden)
+		refuse(response, request, http.StatusForbidden, "sign-in cookie does not match")
 		return
 	}
 	pending, ok := server.pending.consume(state)
 	if !ok {
-		response.WriteHeader(http.StatusForbidden)
+		refuse(response, request, http.StatusForbidden, "sign-in has expired")
 		return
 	}
 
@@ -201,14 +202,17 @@ func (server *server) callback(response http.ResponseWriter, request *http.Reque
 	code := request.URL.Query().Get("code")
 	user, refreshToken, err := server.provider.Exchange(ctx, code, pending.verifier, state)
 	if err != nil {
-		response.WriteHeader(http.StatusUnauthorized)
+		slog.WarnContext(ctx, "sign-in exchange failed", "error", err)
+		refuse(response, request, http.StatusUnauthorized, "sign-in provider rejected the code")
 		return
 	}
 	if server.config.Groups.Role(user.Groups) == access.Denied {
+		telemetry.Refused(ctx, "no group assigned")
 		http.Error(response, "No Homelab group assigned", http.StatusForbidden)
 		return
 	}
 	if refreshToken == "" {
+		telemetry.Refused(ctx, "offline access was not granted")
 		http.Error(response, "Authelia must grant offline_access", http.StatusForbidden)
 		return
 	}
@@ -231,7 +235,7 @@ func (gateway *server) exchange(response http.ResponseWriter, request *http.Requ
 	ticket, ok := gateway.codes.consume(input.Code)
 	hash := sha256.Sum256([]byte(input.Verifier))
 	if !ok || ticket.challenge != base64.RawURLEncoding.EncodeToString(hash[:]) {
-		response.WriteHeader(401)
+		refuse(response, request, http.StatusUnauthorized, "sign-in code is not valid")
 		return
 	}
 	app, widget, err := gateway.sessions.Start(ticket.user, ticket.refreshToken)

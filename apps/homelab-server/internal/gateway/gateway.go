@@ -6,8 +6,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/BenSuskins/homelab/apps/homelab-server/internal/observability"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/session"
+	"github.com/BenSuskins/homelab/apps/homelab-server/internal/telemetry"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/upstream"
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
 	"github.com/go-chi/chi/v5"
@@ -27,7 +27,7 @@ func (server *server) protectedRoutes(router chi.Router) {
 		connection := addon.Connection{
 			Origin:    instance.URL,
 			Secret:    instance.Token,
-			Transport: observability.Default.Transport(instance.ID, upstream.Transport),
+			Transport: telemetry.Transport(instance.ID, upstream.Transport),
 		}
 		for _, operation := range instance.integration.Operations(connection) {
 			mount(operation)
@@ -47,7 +47,9 @@ func (server *server) protectedRoutes(router chi.Router) {
 		"/v1/addons/*",
 		server.authorize(
 			addon.Members,
-			func(response http.ResponseWriter, _ *http.Request) { response.WriteHeader(http.StatusForbidden) },
+			func(response http.ResponseWriter, request *http.Request) {
+				refuse(response, request, http.StatusForbidden, "unknown addon route")
+			},
 		),
 	)
 }
@@ -97,7 +99,7 @@ func (server *server) authorize(audience addon.Audience, handler http.HandlerFun
 	return server.authenticated(
 		func(response http.ResponseWriter, request *http.Request, principal session.Principal) {
 			if !principal.Role.Permits(audience, principal.Widget) {
-				response.WriteHeader(http.StatusForbidden)
+				refuse(response, request, http.StatusForbidden, "role does not permit this")
 				return
 			}
 			if principal.Role.Permits(addon.Administrators, principal.Widget) {
@@ -114,12 +116,12 @@ func (server *server) authenticated(
 	return func(response http.ResponseWriter, request *http.Request) {
 		key, ok := strings.CutPrefix(request.Header.Get("Authorization"), "Bearer ")
 		if !ok {
-			response.WriteHeader(http.StatusUnauthorized)
+			refuse(response, request, http.StatusUnauthorized, "missing bearer token")
 			return
 		}
 		principal, err := server.sessions.Authenticate(request.Context(), key)
 		if err != nil {
-			sessionError(response, err)
+			sessionError(response, request, err)
 			return
 		}
 		next(response, request, principal)
@@ -129,20 +131,25 @@ func (server *server) authenticated(
 func (server *server) logout(response http.ResponseWriter, request *http.Request) {
 	token, ok := strings.CutPrefix(request.Header.Get("Authorization"), "Bearer ")
 	if !ok {
-		response.WriteHeader(http.StatusUnauthorized)
+		refuse(response, request, http.StatusUnauthorized, "missing bearer token")
 		return
 	}
 	if err := server.sessions.Logout(token); err != nil {
-		sessionError(response, err)
+		sessionError(response, request, err)
 		return
 	}
 	response.WriteHeader(http.StatusNoContent)
 }
 
-func sessionError(response http.ResponseWriter, err error) {
+func sessionError(response http.ResponseWriter, request *http.Request, err error) {
 	if errors.Is(err, session.ErrRevoked) {
-		response.WriteHeader(http.StatusUnauthorized)
+		refuse(response, request, http.StatusUnauthorized, "session has ended")
 		return
 	}
 	response.WriteHeader(http.StatusServiceUnavailable)
+}
+
+func refuse(response http.ResponseWriter, request *http.Request, status int, reason string) {
+	telemetry.Refused(request.Context(), reason)
+	response.WriteHeader(status)
 }

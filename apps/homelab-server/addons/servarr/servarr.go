@@ -64,7 +64,7 @@ func (c Client) call(ctx context.Context, method, path string, body []byte, targ
 	}
 	defer func() {
 		if err := response.Body.Close(); err != nil {
-			slog.Warn("searcher response close failed")
+			slog.WarnContext(ctx, "searcher response close failed")
 		}
 	}()
 	switch {
