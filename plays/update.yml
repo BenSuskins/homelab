@@ -134,6 +134,13 @@
       run_once: true
       tags: [docs]
 
+    - name: UPDATE - Schedule app data backups
+      ansible.builtin.include_tasks:
+        file: "../tasks/other/backup.yml"
+        apply:
+          tags: [backup]
+      tags: [backup]
+
     - name: UPDATE - Check if the OS requires a reboot
       ansible.builtin.stat:
         path: /var/run/reboot-required

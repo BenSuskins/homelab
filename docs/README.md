@@ -188,6 +188,11 @@ Linux clients need `tailscale up --accept-routes`; iOS, Android and macOS accept
 advertised routes by default. There is no `tailscale` binary on the host itself — use
 `docker exec tailscale tailscale status`.
 
+## Backups
+
+Every host backs up its app data to TrueNAS each night. See [BACKUPS.md](BACKUPS.md)
+for what is covered, the one-time setup and how to restore.
+
 ## Architecture
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the system diagram, the unified

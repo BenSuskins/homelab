@@ -34,3 +34,15 @@ containers:
   # Infrastructure
   - adguard
   - tailscale
+
+backup_postgres:
+  - container: wedding-db
+    user: postgres
+    database: wedding
+
+backup_excludes:
+  # Saved as a dump instead. A copy of a running database can't be restored.
+  - wedding-db/data
+  # Every DNS lookup made at home, which nothing needs restored.
+  - adguard/data/data/querylog.json
+  - adguard/data/data/querylog.json.1

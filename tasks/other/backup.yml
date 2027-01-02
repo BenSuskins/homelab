@@ -1,0 +1,163 @@
+---
+- name: BACKUP - Check vault secrets
+  ansible.builtin.assert:
+    that:
+      - BACKUP_PASSWORD is defined
+      - BACKUP_PASSWORD | length >= 20
+      - BACKUP_SMB_PASSWORD is defined
+      - BACKUP_SMB_PASSWORD | length > 0
+    fail_msg: >-
+      BACKUP_PASSWORD (20+ characters) and BACKUP_SMB_PASSWORD must be set in the
+      vault. See docs/BACKUPS.md.
+    quiet: true
+
+- name: BACKUP - Install packages
+  ansible.builtin.apt:
+    name:
+      - restic
+      - cifs-utils
+    state: present
+
+- name: BACKUP - Create private directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  loop:
+    - /etc/homelab-backup
+    - /var/lib/homelab-backup
+    - "{{ backup_mount }}"
+
+- name: BACKUP - Create metrics directory
+  ansible.builtin.file:
+    path: "{{ base_dir }}/alloy/textfile"
+    state: directory
+    owner: "{{ username }}"
+    group: "{{ username }}"
+    mode: "0750"
+
+- name: BACKUP - Write share credentials
+  ansible.builtin.copy:
+    content: |
+      username={{ backup_share_user }}
+      password={{ BACKUP_SMB_PASSWORD }}
+    dest: /etc/homelab-backup/share
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+
+# noauto: the script mounts it only while it runs, so a NAS outage can't hold up
+# a boot, and nothing else on the host can reach the backups in between.
+- name: BACKUP - Define NAS mount
+  ansible.posix.mount:
+    src: "{{ backup_share }}"
+    path: "{{ backup_mount }}"
+    fstype: cifs
+    opts: "credentials=/etc/homelab-backup/share,vers=3.1.1,uid=0,gid=0,file_mode=0600,dir_mode=0700,rw,noauto,_netdev,noexec,nosuid,nodev"
+    state: present
+
+- name: BACKUP - Write repository password
+  ansible.builtin.copy:
+    content: "{{ BACKUP_PASSWORD }}"
+    dest: /etc/homelab-backup/password
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+
+- name: BACKUP - Write config
+  ansible.builtin.copy:
+    content: "{{ backup_config | to_nice_json }}\n"
+    dest: /etc/homelab-backup/config.json
+    owner: root
+    group: root
+    mode: "0600"
+  vars:
+    backup_config:
+      name: "{{ group_names | first }}"
+      source: "{{ base_dir }}"
+      staging: /var/lib/homelab-backup/databases
+      mount: "{{ backup_mount }}"
+      password_file: /etc/homelab-backup/password
+      metric: "{{ base_dir }}/alloy/textfile/backup.prom"
+      excludes: "{{ backup_excludes }}"
+      postgres: "{{ backup_postgres }}"
+      keep: "{{ backup_keep }}"
+
+- name: BACKUP - Install script
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../config/backup/homelab-backup.py"
+    dest: /usr/local/sbin/homelab-backup
+    owner: root
+    group: root
+    mode: "0755"
+
+# Starts the alert's clock, so a host whose first backup never works still alerts.
+- name: BACKUP - Start the missed backup timer
+  ansible.builtin.copy:
+    content: "backup_last_success_timestamp_seconds {{ now().timestamp() | int }}\n"
+    dest: "{{ base_dir }}/alloy/textfile/backup.prom"
+    force: false
+    mode: "0644"
+
+- name: BACKUP - Write systemd units
+  ansible.builtin.copy:
+    content: "{{ item.content }}"
+    dest: "/etc/systemd/system/{{ item.name }}"
+    mode: "0644"
+  loop:
+    - name: homelab-backup.service
+      content: |
+        [Unit]
+        Description=Back up app data to the NAS
+        Wants=network-online.target
+        After=network-online.target docker.service
+
+        [Service]
+        Type=oneshot
+        ExecStart=/usr/local/sbin/homelab-backup run
+        TimeoutStartSec=6h
+        Nice=10
+        IOSchedulingClass=idle
+    - name: homelab-backup.timer
+      content: |
+        [Unit]
+        Description=Back up app data every night
+
+        [Timer]
+        OnCalendar=*-*-* 02:15
+        # Spreads the hosts out, because the NAS has slow disks.
+        RandomizedDelaySec=45m
+        FixedRandomDelay=true
+        Persistent=true
+
+        [Install]
+        WantedBy=timers.target
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: BACKUP - Enable nightly timer
+  ansible.builtin.systemd_service:
+    name: homelab-backup.timer
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: BACKUP - Remove the old wedding database job
+  when: inventory_hostname in groups['docker']
+  block:
+    - name: BACKUP - Remove the old cron entry
+      ansible.builtin.cron:
+        name: wedding-db-backup
+        state: absent
+
+    - name: BACKUP - Remove the old script and metric
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - "{{ base_dir }}/wedding-db/backup.sh"
+        - "{{ base_dir }}/alloy/textfile/wedding_backup.prom"
