@@ -1132,7 +1132,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "{container=~\"$service\"} | json | level=~\"WARN|ERROR\""
+          "expr": "{container=~\"$service\"} | json | level=~\"WARN|ERROR\" | line_format \"{{.service}} {{.level}} {{.msg}} {{.method}} {{.route}} {{.status}} {{.operation}} {{.dependency}} {{.worker}} {{.reason}} {{.error}} trace_id={{.trace_id}}\""
         }
       ],
       "id": 29
