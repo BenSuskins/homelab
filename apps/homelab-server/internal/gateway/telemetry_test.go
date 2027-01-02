@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BenSuskins/homelab/apps/homelab-server/internal/telemetry"
+	"github.com/BenSuskins/go-libs/telemetry"
 	"github.com/coder/websocket"
 	"github.com/go-chi/chi/v5"
 )

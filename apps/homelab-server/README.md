@@ -55,7 +55,7 @@ the full media experience. Plex library requests target the configured server.
 ## Observability
 
 Logs, metrics, trace IDs, profiles and redaction come from the shared
-[telemetry package](internal/telemetry/README.md), which says how to find a request and take a
+[telemetry package](https://github.com/BenSuskins/go-libs/blob/main/telemetry/README.md), which says how to find a request and take a
 profile. Grafana's Go Services dashboard shows this server beside the others.
 
 Alloy collects the JSON logs from Docker, so Loki has them under `{container="homelab-server"}`.

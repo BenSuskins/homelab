@@ -6,8 +6,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/BenSuskins/go-libs/telemetry"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/session"
-	"github.com/BenSuskins/homelab/apps/homelab-server/internal/telemetry"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/upstream"
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
 	"github.com/go-chi/chi/v5"

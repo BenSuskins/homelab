@@ -1,3 +1,5 @@
+github.com/BenSuskins/go-libs v0.1.0 h1:i8/0JS/8CWf4OeM3OjcEDfC/Rj9nyUuhGUZm1hVz8Cc=
+github.com/BenSuskins/go-libs v0.1.0/go.mod h1:xq+FVCJS3iICE9bWCafMpyff802Hd7Bgs5rRfJ0z2l0=
 github.com/XSAM/otelsql v0.44.0 h1:KxCiv26Fh4okTPlgROE2BWk+lgi20pdgMGxuSwgbRls=
 github.com/XSAM/otelsql v0.44.0/go.mod h1:FySZIr4R4WWMqvIjf2Iah7C0LAlpKvs9XRkaX7rE608=
 github.com/beorn7/perks v1.0.1 h1:VlbKKnNfV8bJzeqoa4cOKqO6bYr3WgKZxO8Z16+hsOM=

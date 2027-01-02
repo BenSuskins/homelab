@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/BenSuskins/go-libs/telemetry"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/session"
-	"github.com/BenSuskins/homelab/apps/homelab-server/internal/telemetry"
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
 )
