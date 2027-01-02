@@ -12,9 +12,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/BenSuskins/go-libs/telemetry"
 	"github.com/BenSuskins/homelab/apps/homelab-server/addons"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/gateway"
-	"github.com/BenSuskins/homelab/apps/homelab-server/internal/telemetry"
 )
 
 // Docker kills a container 10 seconds after asking it to stop.

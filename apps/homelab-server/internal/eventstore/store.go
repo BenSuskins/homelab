@@ -13,7 +13,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/BenSuskins/homelab/apps/homelab-server/internal/telemetry"
+	"github.com/BenSuskins/go-libs/telemetry"
 	"github.com/BenSuskins/homelab/apps/homelab-server/sdk/addon"
 	"github.com/georgysavva/scany/v2/sqlscan"
 	"github.com/pressly/goose/v3"

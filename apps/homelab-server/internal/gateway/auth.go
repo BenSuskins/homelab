@@ -13,12 +13,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BenSuskins/go-libs/telemetry"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/access"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/authelia"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/eventstore"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/session"
 	"github.com/BenSuskins/homelab/apps/homelab-server/internal/sessionfile"
-	"github.com/BenSuskins/homelab/apps/homelab-server/internal/telemetry"
 	"github.com/go-chi/chi/v5"
 	chimiddleware "github.com/go-chi/chi/v5/middleware"
 	"golang.org/x/oauth2"
